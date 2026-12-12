@@ -269,6 +269,9 @@ fn build(out: &Path, next: bool, en: bool) {
                 md(lead)
             )
         };
+        if slug == "handoff" {
+            body.insert_str(0, &handoff::draft_chart(en));
+        }
         let search_label = t("搜索手册", "Search manual");
         let mut page = include_str!("page.html").to_string();
         for (key, value) in [
