@@ -2,7 +2,9 @@
 
 **Can a new designer revise the project without the conversation that produced it?** A simulated M-01 commission compares Arachne CLI and Blender MCP on finished quality, editability and token use.
 
-Design v1 · Trials pending · [Download the Chinese prompts and pairing schedule](assets/handoff-v1.json) · [Previous results](benchmark.html)
+**Trials started on 13 December 2026.** Each of the eight pairs starts with the same neutral M-01 asset. Both native projects reopened with 80 mesh objects, six cameras and three lights. The calibration cases covered swapped sides, global recoloring, flattened text and missing rig data. Cost per accepted commission awaits revisions and independent blind review.
+
+[Run settings and SHA-256 hashes](assets/handoff-freeze-v1.json) · [Download the Chinese prompts and pairing schedule](assets/handoff-v1.json) · [Previous results](benchmark.html)
 
 ## Stage one · Design a livery
 

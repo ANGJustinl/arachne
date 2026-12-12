@@ -50,10 +50,17 @@ for folder in [root, root/"en", root/"next", root/"next/en"]:
         assert item["command"] in (folder/"cli.md").read_text()
     assert {p.stem for p in folder.glob("*.html")} == {p.stem for p in Path("zh").glob("*.md")}
 
-# The neutral pair of native files still needs calibration. This verifies
-# only the public reference archive and the empty study sheets.
+# Verify the published protocol against its pre-run commitment. Native files
+# and individual receipts stay with the coordinator during blind review.
 assets = root / 'assets'
 plan = json.loads((assets / 'handoff-v1.json').read_text())
+freeze = json.loads((assets / 'handoff-freeze-v1.json').read_text())
+assert freeze['protocol'] == plan['id']
+assert set(freeze['models']) == set(plan['model_slots'])
+assert freeze['hashes']['handoff-v1.json'] == sha256((assets / 'handoff-v1.json').read_bytes()).hexdigest()
+for key in ['scene.arcd', 'scene.blend', 'regions.json', 'regions.png', 'grade.py', 'check.json']:
+    assert re.fullmatch('[0-9a-f]{64}', freeze['hashes'][key])
+assert re.fullmatch('[0-9a-f]{64}', freeze['review_commitment'])
 ref = plan['reference']
 assert sha256((assets / Path(ref['archive']).name).read_bytes()).hexdigest() == ref['sha256']
 with (assets / 'handoff-runs.csv').open() as f:

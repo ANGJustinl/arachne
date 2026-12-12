@@ -71,7 +71,12 @@ fn main() {
             }
         }
     }
-    for file in ["study-20261204.json", "q4-20261213.json", "handoff-v1.json"] {
+    for file in [
+        "study-20261204.json",
+        "q4-20261213.json",
+        "handoff-v1.json",
+        "handoff-freeze-v1.json",
+    ] {
         fs::copy(file, assets.join(file)).unwrap();
     }
     handoff::write_sheets(&assets);
