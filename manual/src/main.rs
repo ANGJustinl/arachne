@@ -1,3 +1,4 @@
+mod handoff;
 mod study;
 use pulldown_cmark::{html, Event, Options, Parser};
 use serde_json::{json, Value};
@@ -16,6 +17,7 @@ const CHAPTERS: &[(&str, &str, &str, &str)] = &[
     ("r17", "box", "R17 潮位站", "R17 tide station"),
     ("cli", "terminal", "AI 协作与 CLI", "Agents and CLI"),
     ("benchmark", "list", "CLI 与 MCP 实验", "CLI vs MCP"),
+    ("handoff", "file", "涂装交接实验", "Livery handoff"),
     ("shortcuts", "keys", "快捷键速查", "Shortcuts"),
     ("help", "help", "常见问题", "Troubleshooting"),
 ];
@@ -69,9 +71,10 @@ fn main() {
             }
         }
     }
-    for file in ["study-20261204.json", "q4-20261213.json"] {
+    for file in ["study-20261204.json", "q4-20261213.json", "handoff-v1.json"] {
         fs::copy(file, assets.join(file)).unwrap();
     }
+    handoff::write_sheets(&assets);
     for path in [
         "workbench/console/public/arachne-menubar.svg",
         "workbench/console/public/welcome-m01.jpg",

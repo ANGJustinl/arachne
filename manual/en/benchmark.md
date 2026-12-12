@@ -6,6 +6,8 @@ These results describe a pre-release build. The new study below has yet to run o
 
 [Lens rework retest](#s5) · Direct edits passed on all four full project copies.
 
+[New study design · Livery handoff](handoff.html)
+
 ## Six tasks
 
 Four attempts per side. Relative to Blender MCP, bars to the right show CLI savings. Bars to the left show extra tokens used by the CLI.
@@ -33,17 +35,13 @@ The same Mac and model (logged as `gpt-6.2-sol`, medium) ran all trials with Ble
 2. Read each request using `request_columns`. Total tokens equal input plus output, including repeated context. Cached tokens are part of input and reasoning tokens are part of output. Count each once. Sessions may share cached prefixes. Token counts alone do not establish monetary savings.
 3. A denotes Arachne CLI and B denotes Blender MCP. For totals and outputs separately, calculate `(1 − A ÷ B) × 100%` within each pair, then take the median per task. At most four pairs per task support descriptive results only. Comparing different hosts with one model cannot isolate protocol effects.
 
-## Next study
+## New study · Livery handoff
 
-**Calibration underway. Paired trials pending.** Test routine revisions first and assess visual parity separately. Publish new results by version alongside earlier failures.
+**One agent designs a livery. A fresh agent revises it using only the project.** Compare the finished work, continued editability and tokens per accepted delivery.
 
-1. **Calibrate assets.** Prepare equivalent native projects for R17, M-01 and an independent inspection drone. Match units, colors, shared materials, cameras and lights. Test the grader against known correct and deliberately damaged projects. Report unsupported tasks as capability gaps.
-2. **Fix the tasks.** On each asset, locate a target and mask, change only a paint color, edit a subset sharing one material and move parts along a local axis. Independently reopen every edit. Allow 1/255 per color channel, 0.001 for material scalars and 0.05 mm for positions. Preserve unrelated parts, textures, masks, cameras and lights. Queries must leave the project untouched.
-3. **Freeze the setup.** Publish briefs, asset and grader hashes, versions, permissions, randomized order and budgets before starting. Run two models on both interfaces. Each task has four pairs per asset and model, two starting with each interface. This gives 3 × 4 × 2 × 4 = 96 pairs across 192 fresh sessions. Allow 600 seconds each, native help, scripts and batching. Isolate the other interface.
-4. **Grade first.** Report passes, collateral damage, timeouts and human interventions per model and task. Human repairs count as failures. The primary measure divides all tokens spent on discovery, checks, retries and failed or successful attempts by passes. Also report output, uncached input, paired savings and elapsed time. Zero passes yield no unit cost.
-5. **Decide per group.** Claim CLI token savings only if both sides have passes, the CLI pass rate is at least as high, collateral damage is no more frequent and tokens per pass are lower. Break results down by asset and report model disagreements. Use these three pilot assets to plan independent validation. Assess open-ended work separately with blinded designers, fixed views and randomized left/right order.
+[See both briefs, handoff rules and blind scoring](handoff.html) · [Download the pilot plan](assets/handoff-v1.json)
 
-To isolate protocol effects, run both interfaces against the same Arachne backend with identical operations, parameters, receipts, permissions and grading.
+This eight-pair M-01 pilot replaces the proposed 96 pairs of isolated tasks. The pilot has not started. The earlier measurements and fixed-command retest remain separate.
 
 ## Lens rework retest · December 13, 2026
 
@@ -59,4 +57,4 @@ All five full projects yielded byte-identical model files. The lens and ring eac
 arachne part transform --archive scene.zip --output revised.zip --name Lens --name "Lens rim" --relative-to "Lens mount" --translate=0,-0.002,0 --json
 ```
 
-[Inspect individual checks and file hashes](assets/q4-20261213.json). Fixed commands tested project integrity. This check did not measure agent tool choice or token use. It leaves the original results intact and falls outside the 96 planned pairs.
+[Inspect individual checks and file hashes](assets/q4-20261213.json). Fixed commands tested project integrity. This check did not measure agent tool choice or token use. It leaves the original results intact and falls outside the livery handoff pilot.

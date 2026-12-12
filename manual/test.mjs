@@ -66,9 +66,14 @@ try{
  await chartSnap('#s5 figure','retest');
  await page.goto(base+'benchmark.html');
  await snap('benchmark');
+ await el('article a[href="handoff.html"]').first().click();
+ await page.waitForURL(/handoff.html/);
+ assert.equal(await el('blockquote').count(),2);
+ assert.match(await el('article').innerText(),/32 个独立会话/);
+ await snap('handoff');
  for(const width of [320,390,768,960,1280,1440]){
    await page.setViewportSize({width,height:850});
-   for(const p of ['','en/','next/en/','en/cli.html','benchmark.html','next/en/benchmark.html','next/model.html','shortcuts.html','render.html','m01.html']){
+   for(const p of ['','en/','next/en/','en/cli.html','benchmark.html','next/en/benchmark.html','handoff.html','next/en/handoff.html','next/model.html','shortcuts.html','render.html','m01.html']){
      await page.goto(base+p);
      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
      assert.equal(overflow,false,width+' '+p);

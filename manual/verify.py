@@ -2,6 +2,8 @@
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
+import csv
+from hashlib import sha256
 import json
 import re
 
@@ -47,4 +49,22 @@ for folder in [root, root/"en", root/"next", root/"next/en"]:
     for item in commands:
         assert item["command"] in (folder/"cli.md").read_text()
     assert {p.stem for p in folder.glob("*.html")} == {p.stem for p in Path("zh").glob("*.md")}
-print(f"Verified {len(pages)} pages and {len(links)} HTML links")
+
+# The neutral pair of native files still needs calibration. This verifies
+# only the public reference archive and the empty study sheets.
+assets = root / 'assets'
+plan = json.loads((assets / 'handoff-v1.json').read_text())
+ref = plan['reference']
+assert sha256((assets / Path(ref['archive']).name).read_bytes()).hexdigest() == ref['sha256']
+with (assets / 'handoff-runs.csv').open() as f:
+    runs = list(csv.DictReader(f))
+assert len(runs) == 32
+assert {(r['pair'], r['interface'], r['stage']) for r in runs} == {
+    (p['id'], side, stage) for p in plan['pairs']
+    for side in ('A', 'B') for stage in ('draft', 'revision')
+}
+with (assets / 'handoff-review.csv').open() as f:
+    reviews = list(csv.DictReader(f))
+assert len(reviews) == 32 and all(not any(r.values()) for r in reviews)
+assert not {'pair', 'interface', 'model'} & set(reviews[0])
+print(f"Verified {len(pages)} pages, {len(links)} HTML links, M-01 reference and handoff sheets")

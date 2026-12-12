@@ -1,0 +1,51 @@
+# Livery handoff study
+
+**Can a new designer revise the project without the conversation that produced it?** A simulated M-01 commission compares Arachne CLI and Blender MCP on finished quality, editability and token use.
+
+Design v1 · Trials pending · [Download the Chinese prompts and pairing schedule](assets/handoff-v1.json) · [Previous results](benchmark.html)
+
+## Stage one · Design a livery
+
+Start with equivalent neutral projects. Each session gets one brief and 20 minutes. The designer chooses the base color, typography and material finish.
+
+> **Polar research　P-17**<br>
+> Keep the rover visible against snow while retaining the precision of a scientific instrument. Use orange `#F46A32` for identification.
+
+> **Night inspection　N-08**<br>
+> Use dark, low-glare surfaces. Show orientation through clear color blocks and lettering, without emission. Use teal `#60D9C5` for identification.
+
+Each side panel needs one editable, correctly oriented identifier and two separate parallel stripes. Each of the four thigh guards needs a matching identification patch. The native project must reopen. Archive the draft before releasing the revision order.
+
+## Stage two · Hand off the project
+
+A fresh session of the same model gets only the draft, common rules and one revision order. Withhold the original chat, scripts, layer paths and instructions on technique. Allow 10 minutes to edit two patches and one identifier.
+
+- **Order F**　Change both front patches to yellow `#E6BD36` and the right identifier to **K-26**.
+- **Order R**　Change both rear patches to violet `#B68AFF` and the left identifier to **V-53**.
+
+For example, order F on the polar draft must leave P-17 on the left and orange on both rear patches and all side stripes. Global recoloring would damage approved work. Self-checks and corrections are allowed within the time limit. Human repairs count as failures.
+
+## Acceptance
+
+1. **Reopen the draft.** Check identifiers, stripe counts and patches across the six designated regions. Preserve geometry, UVs, protected materials, cameras, lights and textures outside these regions. Splitting a shared material is fine if unrelated parts stay intact. Fail the commission without replacement if the draft fails these checks. Blind review follows the handoff.
+2. **Verify the revision.** Use fixed orthographic views and unlit base-color maps 2048 pixels wide. Measure patch and identifier boundaries in the draft within predefined regions. Allow edits only inside the two selected patches and one identifier box. Patch interiors must match the requested sRGB color within 2/255 per channel. Allow two pixels of movement each for the left edge, baseline and text height, and a one-pixel antialiasing fringe. Compare protected areas and all roughness, metallic, normal and other protected channels under identical encoding within 1/255 per channel. Edit and undo text and patch colors independently on copies. Retain both versions.
+3. **Blind review.** Render both sides, a front three-quarter view and a detail using the same renderer, color management, lights and cameras. Strip software identifiers and randomize IDs and order. Three designers see only anonymous views and corresponding briefs. They independently score both versions on brief fit, type legibility, material finish and coherence. Score 1–5, with 1 requiring a rebuild, 3 deliverable and 5 exhibition-ready. Both versions need a median of at least 3 on every dimension plus all objective checks. Preserve individual ratings and disagreements.
+
+## Comparing results
+
+Report draft passes, accepted deliveries, collateral edits, four quality scores, elapsed time and token use by model and brief. Failed drafts count even when revision never starts. No deliveries leave the unit cost undefined.
+
+**Tokens per accepted delivery = all input and output tokens spent in the group ÷ accepted deliveries.** Include help, tool responses, verification and retries in both stages. Count cached and reasoning tokens only once. Report uncached input, output, human involvement and evaluation rendering time separately.
+
+Report a CLI advantage within a group only if both sides delivered, CLI delivered at least as many commissions with no more collateral edits, every jointly delivered pair matched or exceeded the other side’s median in all four dimensions on both versions, and CLI spent fewer tokens per delivery. Report trade-offs and missing joint deliveries explicitly. Apply the same rule in reverse.
+
+## Before running
+
+- **Calibrate inputs.** The [M-01 example](m01.html) already has lettering and stripes. Clear the six design surfaces first. Give both sides the same diagram of permitted regions. Preserve other details. Build native projects from identical meshes, UVs and base maps, matching part names, shared materials and editable regions. Verify both panels and all four guards. Publish fixture, mask, view and grader hashes. Report mismatches separately.
+- **Check the grader.** Accept a correct control. Reject global recoloring, swapped sides, flattened lettering and missing cameras or lights. Resolve any excess blank round-trip error before testing. Freeze model IDs, effort, tool versions, permissions and a commitment to the blind-review seed.
+- **Balance order.** Two models × two briefs × two revisions give eight pairs, 16 drafts and up to 32 independent sessions. Both sides of each pair get the same model, Chinese brief and time limits. Each interface goes first once per model and brief. Allow help and native scripting. Isolate other tools and evaluation materials. Count timeouts, boundary violations and human repairs as failures. Log service outages separately and rerun the whole pair, retaining original records.
+- **Scope.** This one-asset pilot compares complete workflows. Validate with unseen assets later. Isolating protocol effects requires another comparison on a shared backend.
+
+The coordinator keeps the run sheet. Give each reviewer a separate anonymous sheet. Withhold interface names, timing and token usage until scores are locked.
+
+[Download run sheet](assets/handoff-runs.csv) · [Download blind scoring sheet](assets/handoff-review.csv) · [Previous study](benchmark.html#s4)
