@@ -41,7 +41,7 @@ The same Mac and model (logged as `gpt-6.2-sol`, medium) ran all trials with Ble
 
 [See both briefs, handoff rules and blind scoring](handoff.html) · [Download the pilot plan](assets/handoff-v1.json)
 
-This eight-pair M-01 pilot replaces the proposed 96 pairs of isolated tasks. Trials started on 13 December 2026. Token use per accepted commission will be compared after handoff and blind review. The earlier measurements and fixed-command retest remain separate.
+The M-01 pilot ended early on 13 December 2026 with 16 drafts and two revisions submitted. Incomplete checks and the absence of blind review prevent a comparison of tokens per accepted commission. The earlier measurements and fixed-command retest remain separate.
 
 ## Lens rework retest · December 13, 2026
 

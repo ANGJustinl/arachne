@@ -2,7 +2,9 @@
 
 **Can a new designer revise the project without the conversation that produced it?** A simulated M-01 commission compares Arachne CLI and Blender MCP on finished quality, editability and token use.
 
-**Trials started on 13 December 2026.** Each of the eight pairs starts with the same neutral M-01 asset. Both native projects reopened with 80 mesh objects, six cameras and three lights. The calibration cases covered swapped sides, global recoloring, flattened text and missing rig data. Cost per accepted commission awaits revisions and independent blind review.
+**The pilot ended early on 13 December 2026.** Each workflow delivered eight drafts. Two revisions were submitted. A connection failure required a rerun of the fourth pair. Only the rerun counts. One revision was interrupted at cutoff and excluded.
+
+Across eight drafts per workflow, Arachne CLI used 10,241,933 tokens and Blender MCP used 9,525,667, including cached input. Objective checks were incomplete and blind review did not take place, so cost per accepted commission cannot be compared. The original protocol follows.
 
 [Run settings and SHA-256 hashes](assets/handoff-freeze-v1.json) · [Download the Chinese prompts and pairing schedule](assets/handoff-v1.json) · [Previous results](benchmark.html)
 
