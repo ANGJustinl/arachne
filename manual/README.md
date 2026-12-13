@@ -34,3 +34,5 @@ python3 -m http.server 8784 --bind 127.0.0.1 --directory public
 [H06、H07 复测](https://avroracl.github.io/arachne/handoff.html#paired) 使用 `paired-v5.json` 的顺序和 `paired-receipts.json` 的逐次用量。每端按模型取三次中位数，再相加。默认扣除缓存输入，输出中已经包含推理用量。图表的差异为相对 Blender MCP 的增减百分比，负值表示 CLI 较低。缺少回执时保留该轮，相关中位数和合计显示为破折号。原实验和早期仅复测 CLI 的记录单列。
 
 首稿对照下方的字高来自 `paired-lettering.json`，以 1024 × 768 正交原图测量。两侧按同一比例裁切显示。该项属于事后检查，不改变原始回执、配对或用量统计。
+
+[UV 拉伸修复前后](https://avroracl.github.io/arachne/handoff.html#uv-fix) 使用 `uv-lettering.json` 和 `screens/handoff/uv-*.png`。每轮包含修复前、按原字距修复、统一字距和相对文字框三组左右视图。发布图去掉渲染日志和本机路径，保留原图的压缩像素数据。核对时用 `source_sha256` 对应原始 PNG，用 `published_sha256` 对应公开文件。

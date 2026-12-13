@@ -1,0 +1,103 @@
+{
+  "id": "m01-h67-paired-v5",
+  "scope": "Post hoc comparison of copies of six Arachne CLI drafts. No changes to the original submissions or token counts.",
+  "source": "1024 x 768 orthographic PNG views. Published PNGs retain the original compressed pixels and color profiles without embedded render logs.",
+  "stages": {
+    "before": "Submitted draft",
+    "refit": "UV correction with original tracking and width limits",
+    "matched": "UV correction with tracking set to zero and matching relative fit boxes"
+  },
+  "method": "Same N, 0 and 8 components as paired-lettering.json at threshold 80. Measure the combined bounding box, including the spaces between glyphs.",
+  "columns": [
+    "width_px",
+    "height_px",
+    "source_sha256",
+    "published_sha256"
+  ],
+  "runs": {
+    "H06-A-1": {
+      "before": {
+        "left": [122, 15, "8550e1a5a0d969d220229219279a163fb40d593567f03160a616fce6d8f5329a", "61a16c5ffc67658d4abcb39958035f53c2f512bdc77948ebb5226e9c385d0910"],
+        "right": [104, 25, "5dac9e7104091cfda1e9f45a0cefb01d2b546bd11d5cc876313d04e327f61c95", "7cb08c7bc57f5d965061aefcda94946be9c44fabe5d7d04f956d9b1556ba4863"]
+      },
+      "refit": {
+        "left": [67, 22, "ed441e7653a9b78731dd2af1cd36d2ce194a0e7568ed558b7cb909544e540061", "385f8c43cf34fc31e8315f9bcbb137832283f2ca31afbe6e10a54a0b4afb23a0"],
+        "right": [72, 23, "259e9518a0ba57cd0b336c33f897474f955749d794d1884e14bc47e6a449502e", "a02a2145d87c547e08a5f6289faccc95652c70e9169e8d664c76dd044adce303"]
+      },
+      "matched": {
+        "left": [69, 22, "af1a0c22c2fa44210314241b4cfbfaf32bb0c7feeb203e50ddf0f2f3df415bef", "62137bf88f2c128b6828313ad30e1abeb0d4eb87bffd61c792b493d70aa6ef47"],
+        "right": [70, 23, "a8896c3d5526e200dd20b624d7b236ad73cce8efd9459e91e3c47c642271d8e3", "b15525eac884b04da06906985d936304fa1e1691a6f2268905c98ebd4b6b0213"]
+      }
+    },
+    "H06-A-2": {
+      "before": {
+        "left": [113, 16, "f65eae990bd63f4ab5f38b379de0a0aa10c36ac27bf9e83ea81ccaf2270c12c0", "996ad0e5f78dd5987783740d708055a7a4d15234a8ceaf0ad2da8b78151bf763"],
+        "right": [93, 21, "84913a4613abebfd87c930b8b9aff7f8e344cd7ea0b1081395ab598adadc5a82", "707ec52e798d883fa8246619c531e54376af2048a1f339ededb1072cbd120d11"]
+      },
+      "refit": {
+        "left": [62, 24, "ddea436fbfe7eb88b1c63f8a06c3bb9f67a78201f0ef3c1f93ae1f9bad0c55c8", "b0ba7ca1cfd7a36179f02f113e2927e47315fb12354ab32ceb253a08809fa245"],
+        "right": [78, 24, "bc63bcba557f63c5f051104c9ae59d399442ef4127915a63bc7ca8620570a9fd", "45b492f2cede5e791a0174753d64df31ce7e87cf9be1f0e4c681cdada0de6046"]
+      },
+      "matched": {
+        "left": [66, 24, "56b8bd5a7927005b8f7db0beb53ee7432fdd16af488e0c5116bf209adbf6c6e6", "0117380f18c62d2ec01909333492a33d29755fd08ad90872c6b2c922255315b4"],
+        "right": [66, 24, "483526175457f8ba08cc56afc40725dd9645ed06a916958be94ea95655503bd5", "51c175889c697268ed76543cb464f4d12c0078a4a5037e81cf2feba66ec3929d"]
+      }
+    },
+    "H06-A-3": {
+      "before": {
+        "left": [98, 14, "ce191d363a4b1f9a2903ed57812682be32c532ddc4c4a3ef86359907aeefdae8", "60351b0790397368f1b2dfeb3bdcd32113e9821101cb3ee1ffc8cf8b2e635500"],
+        "right": [82, 23, "968b7adbffdb86db969e955f37651374754341c79ec1766ef298fb087c98a327", "559bbd246580e8479135378aa5c6df403dc4390cae1372000ea985faf8b57cc2"]
+      },
+      "refit": {
+        "left": [62, 23, "d52c7981a057ec2d5c6d7ea7526959ab4f6424bb96b33c46d80a7c46d20262ef", "f3c3d225605e955e89683845d5319ff5804ebe58e5b9dd03d80e58a562ab8d98"],
+        "right": [66, 24, "3bc20ba03869b8a202b0ef5410b888739b3bf05fd8cb25cfc86542e6961d0a28", "00b5fbc2b56e720092c98886b77d47b7294cfce8444d0b21fa8bc154ab840ea8"]
+      },
+      "matched": {
+        "left": [65, 23, "02abda81bb6144f4260218673ce67fa6ea2f42489c82a753813c93bca85e78b6", "037094d3163276c799c962f1e4f623c5a784ad0fc133958cb0b8855c6bea5225"],
+        "right": [66, 24, "fa0e009048911dbe8be77ccfd6992ff705651d80b6a6b57b378880a96563b194", "00b5fbc2b56e720092c98886b77d47b7294cfce8444d0b21fa8bc154ab840ea8"]
+      }
+    },
+    "H07-A-1": {
+      "before": {
+        "left": [107, 14, "2419ea979dd344796e3ef43dd83002102e83a595e9d01528c7a0f340c252d44e", "2349b879eb1aad2fac6f082715adda6458cd3e240c9e98dd3838a089233e4682"],
+        "right": [105, 22, "6ac43bad00d16ad3f7d7100dcc6a41e7ce8bfb22e198500e8998faaaa95c26df", "954f5825749b1297e17c6acaba19e4d94ea7ed4a476961fee85937b7e96615eb"]
+      },
+      "refit": {
+        "left": [67, 24, "bc87f199d8fb1d74f7ed6406b9d2cf169ae29df9dee13819e487e95201a821a6", "69c8982cf0b0b5c2237dd8b4d08b6d8e7aea53c2c9f3136333bc4e98626042d6"],
+        "right": [85, 24, "0220685c99332b79164af7813feee03f613b81d5bd26377ebbcdcd9b771ff79c", "101c8af3ff681d902396134e33180f052dd634e8df6f4e5c4c8a0144ce40ff71"]
+      },
+      "matched": {
+        "left": [66, 24, "bc1d902a197b0e1a0e336084b09da7ef3d942e8a6217a6a477e6c1ad4539a0d8", "c74a958cef4aed53116e917430a1dfe6131eb17c9bdd7e4523749e06106a42c1"],
+        "right": [66, 24, "f50e08f4eee41480c000a4adcc82326601800f035d68d35effb56851ee7ae757", "0ae04b71ef4f60ac9caa7b0cab6966b7b82325b38426a2cd0a282a158d0733aa"]
+      }
+    },
+    "H07-A-2": {
+      "before": {
+        "left": [112, 13, "5bac7c89ba2ceae9cfa67dcdadaca2a9eb6d130e78671706d16b176cfd39a526", "65dbd3a1c95694b2ef688affb66308b2eea37e3bd3cae15bdc45eae808c89659"],
+        "right": [105, 22, "e8c4166929e506bff47a087f7ed917a1871a280d8c9d3a42d7e3e3eceb1153a9", "184461119e04bbbd63b7a7e8c3d3ebdd154fae495dfc0e737a3a908803d4ad3e"]
+      },
+      "refit": {
+        "left": [73, 22, "a28c5a8fd9a0daabce3672cd8c61e3305719b591137ddefdaa6352e7b9f62e91", "ec95617686c371dbaf8b7546150c8803e8213acedce6ff7332a059aa6a0e7ffb"],
+        "right": [83, 22, "c4b56a309642cdc9f33e5588b845845fb489408bebeab679af538f54871d26c6", "6f991ab136a5a41c37d83c9168ea928428717ffd0d6d1b562587f11de3a1a18d"]
+      },
+      "matched": {
+        "left": [69, 22, "1eab8901fd546262135788d63a35e66c6295202b0cfb97d43f1a7a682315ffce", "e9a480ae64e7522e5091ffd72080bfc1078bef097fbb43fb15435745f3100189"],
+        "right": [70, 22, "18b5c13a3f0155d02436fef0ee590a6acbfc2aa7968dce289e2c0c9f12967859", "38154051a0f93e8453bee38e09bed9c93b0b5c4283f5e337887ab42e25536d45"]
+      }
+    },
+    "H07-A-3": {
+      "before": {
+        "left": [110, 13, "0028a05552745255d13d17d0e1dd1d3a4d1a4e322e1293e6d8686be84e534aa0", "000aecd8b487872b0c82117dba81cb025b79759b20e9ae657c4d53fb9d25777f"],
+        "right": [111, 23, "fb5fefbe172bbb3060df907a496eb9beed443477e0f6553e231c90a036381de2", "bea9b648b90ba678498172f4001a14f3fe16ad8213675bbc573681fff2259855"]
+      },
+      "refit": {
+        "left": [70, 22, "e88cce8d59398c3dc2ddf0cad50fbbb5b662df019375842668e1685c160ab1f5", "32650f285f9771f1fe77e04b637c356d4772c449ca53f2a7bef3b9de156c3158"],
+        "right": [85, 23, "d2f0ac14c02e0b94242d550f55a03a0c67cfbc37d387e9f1bbbf862a2b83a560", "fe85f79e913ba454b0be8614562e8198344afdd233f5badde06627e0474f596c"]
+      },
+      "matched": {
+        "left": [70, 22, "894249568a41889b3ec4a15591b64d6411c6facadad306482028e4122d0b8427", "9048d0857003371988221a6d5411d6701165c9869729163ab75d7861ba91fc9f"],
+        "right": [70, 23, "50c4c55478a5ab0f33eea28ed75e141f09ee0a8a9f0b8a96ef4d5d16490baf45", "712d6bd2a3a95cdcaa7aed0fee5e20dd1b990f4f3f1fa0c0017ebc126b05c5cc"]
+      }
+    }
+  }
+}

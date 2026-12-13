@@ -8,6 +8,8 @@ Select “Three paired rounds” to see the submitted drafts with cached input e
 
 Select an image to enlarge it. In the pilot, H01 compares drafts with revisions and H06 and H07 include a CLI-only rerun. Use the left and right arrow keys to change pairs and 1–4 to change views. All images share Blender Cycles cameras, lighting and exposure. CLI renders use 2048 px textures exported from the native projects.
 
+[Compare the H06 and H07 renders before and after UV correction](handoff.html#uv-fix)
+
 ## H06 and H07 · Three paired rounds
 
 **Arachne used fewer uncached tokens in all six pairs.** The two model medians sum to 65,669 for Arachne and 139,727 for Blender MCP, a 53.0% reduction. The test covers one brief. The designs have yet to be reviewed blind.
@@ -20,13 +22,17 @@ Select an image to enlarge it. In the pilot, H01 compares drafts with revisions 
 
 **Lettering**　In the 1024 × 768 orthographic renders, the N-08 labels on all six CLI drafts looked flatter on the left. They measured 13–16 pixels high on the left and 21–25 on the right. The five Blender drafts differed by at most one pixel between sides. This post hoc check carries no score. Expand the comparison below to see the IDs at the same scale.
 
-**Development build follow-up**　After UV stretch correction on copies of the six CLI drafts, left and right label heights differed by at most one pixel. The original tracking varied between sides, so overall widths still differed. With matching tracking and relative boxes, both width and height differed by at most one pixel in all six pairs of N-08 labels. We used the same cameras and resolution. The original renders and token counts are unchanged.
-
 The full acceptance procedures differ across workflows. We changed both IDs together. No fresh session took over a revision. These results cannot establish equal-quality costs or isolate the effect of either protocol.
 
 Click a round to inspect the matching views. Earlier results below are separate.
 
 [Download this protocol](assets/paired-v5.json) · [Individual usage and project hashes](assets/paired-receipts.json)
+
+## Before and after UV stretch correction
+
+**The left–right height gap fell from 5–10 px to 0–1 px across six N-08 pairs.** We corrected the glyphs on copies of the CLI drafts using the development build. Keeping the original letter spacing left a difference in overall width. Matching the spacing and relative text boxes reduced that gap to 0–1 px too.
+
+Choose a round and click a crop for the full view. Both sides use the same scale. Sizes are width × height. We kept the same cameras and left the original submissions and token counts unchanged. [View measurements](assets/uv-lettering.json)
 
 ## Pilot · Draft tokens and time
 

@@ -102,6 +102,11 @@ pub fn images() -> Vec<String> {
     let mut names = vec![];
     for k in MODELS {
         for r in 1..=3 {
+            for stage in UV_STAGES {
+                for view in UV_SIDES {
+                    names.push(format!("uv-{stage}-{k}-A-{r}-{view}.png"));
+                }
+            }
             let both = pair(&rows, k, r);
             if both.iter().any(|v| v.returned) {
                 names.push(format!("{k}-{r}-thumb.jpg"));
@@ -317,6 +322,70 @@ pub fn lettering(en: bool) -> String {
         t("测量方法与原图校验值", "Method and PNG checksums")
     )
     .unwrap();
+    html
+}
+
+const UV_STAGES: [&str; 3] = ["before", "refit", "matched"];
+const UV_SIDES: [&str; 2] = ["left", "right"];
+
+// These are follow-up renders of CLI copies only. Keep selection independent
+// of the submitted works gallery, including the missing H07 Blender draft.
+pub fn uv_comparison(en: bool) -> String {
+    let t = |zh, eng| if en { eng } else { zh };
+    let data: Value = serde_json::from_str(include_str!("../uv-lettering.json")).unwrap();
+    let captions = [
+        t("修复前", "Before"),
+        t("修复后 · 原字距", "Fixed · Original spacing"),
+        t("修复后 · 统一排版", "Fixed · Matched layout"),
+    ];
+    let mut html = format!(
+        r#"<div class="uv-comparison id-grid" role="group" aria-label="{}">"#,
+        t("选择编号对比轮次", "Choose a lettering comparison round")
+    );
+    for model in MODELS {
+        for round in 1..=3 {
+            let key = format!("{model}-A-{round}");
+            let label = if en {
+                format!("{model} · Round {round}")
+            } else {
+                format!("{model} · 第 {round} 轮")
+            };
+            let checked = if model == MODELS[0] && round == 1 {
+                " checked"
+            } else {
+                ""
+            };
+            write!(html, r#"<input type="radio" class="sr-only" name="uv-round" id="uv-{key}"{checked}><label for="uv-{key}">{label}</label><div class="uv-round">"#).unwrap();
+            for (stage, caption) in UV_STAGES.into_iter().zip(captions) {
+                let sizes = UV_SIDES.map(|side| {
+                    let entry = &data["runs"][&key][stage][side];
+                    [0, 1].map(|axis| entry[axis].as_u64().unwrap())
+                });
+                let [w, h] = [0, 1].map(|axis| sizes[0][axis].abs_diff(sizes[1][axis]));
+                let delta = if en {
+                    format!("ΔW {w} · ΔH {h} px")
+                } else {
+                    format!("宽差 {w} · 高差 {h} px")
+                };
+                write!(
+                    html,
+                    r#"<div class="id-sample"><span><b>{caption}</b><small>{delta}</small></span>"#
+                )
+                .unwrap();
+                for ((side, name), [width, height]) in UV_SIDES
+                    .into_iter()
+                    .zip([t("左侧", "Left"), t("右侧", "Right")])
+                    .zip(sizes)
+                {
+                    let file = format!("assets/handoff/uv-{stage}-{key}-{side}.png");
+                    write!(html,r#"<a href="{file}" target="_blank" rel="noopener"><span><img loading="lazy" width="1024" height="768" alt="{label} · {caption} · {name}" src="{file}"></span>{name} · {width} × {height} px</a>"#).unwrap();
+                }
+                html.push_str("</div>");
+            }
+            html.push_str("</div>");
+        }
+    }
+    html.push_str("</div>");
     html
 }
 

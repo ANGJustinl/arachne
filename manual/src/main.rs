@@ -80,6 +80,7 @@ fn main() {
         "paired-v5.json",
         "paired-receipts.json",
         "paired-lettering.json",
+        "uv-lettering.json",
     ] {
         fs::copy(file, assets.join(file)).unwrap();
     }
@@ -263,8 +264,12 @@ fn build(out: &Path, next: bool, en: bool) {
                         md(summary) + &paired::chart(en) + &md(method) + &paired::lettering(en),
                     )
                 }
-                ("handoff", 2) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
-                ("handoff", 3) => (
+                ("handoff", 2) => (
+                    "uv-fix".to_owned(),
+                    md(content) + &paired::uv_comparison(en),
+                ),
+                ("handoff", 3) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
+                ("handoff", 4) => (
                     "retest".to_owned(),
                     md(content) + &handoff::retest_chart(en),
                 ),

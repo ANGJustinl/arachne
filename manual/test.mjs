@@ -153,13 +153,32 @@ try{
  await checkFrames(roundFiles('H07',2,'detail'));
  await chartSnap('.livery','paired-round2');
  await el('#lettering summary').click();
- const ids=el('.id-sample img');
+ const ids=el('#lettering .id-sample img');
  assert.deepEqual(await ids.evaluateAll(images=>images.map(im=>im.src.split('/').pop())),
    ['H06','H07'].flatMap(k=>[1,2,3].map(i=>[k,i])).flatMap(([pair,round])=>roundFiles(pair,round,'left').flatMap(file=>[file,file.replace('-left.','-right.')])));
  await ids.evaluateAll(images=>Promise.all(images.map(im=>im.decode())));
  assert.ok(await ids.evaluateAll(images=>images.every(im=>im.naturalWidth===1024&&im.naturalHeight===768)));
- await chartSnap('.id-sample:first-child','paired-ids');
+ await chartSnap('#lettering .id-sample:first-child','paired-ids');
  await el('#lettering summary').click();
+ const uv=JSON.parse(readFileSync(new URL('uv-lettering.json',import.meta.url))).runs;
+ for(const [key,stages] of Object.entries(uv)){
+   await el('label[for="uv-'+key+'"]').click();
+   const panel=el('#uv-fix .uv-round:visible');
+   assert.equal(await panel.count(),1);
+   const links=panel.locator('a');
+   assert.equal(await links.count(),6);
+   await panel.locator('img').evaluateAll(images=>Promise.all(images.map(im=>im.decode())));
+   const actual=await links.evaluateAll(links=>links.map(a=>[a.href.split('/').pop(),a.href===a.querySelector('img').src,a.textContent]));
+   const expected=['before','refit','matched'].flatMap(stage=>['left','right'].map(side=>{
+     const [w,h]=stages[stage][side];
+     return ['uv-'+stage+'-'+key+'-'+side+'.png',true,(side==='left'?'左侧':'右侧')+' · '+w+' × '+h+' px'];
+   }));
+   assert.deepEqual(actual,expected);
+ }
+ await chartSnap('#uv-fix','uv-comparison');
+ await page.keyboard.press('ArrowLeft');
+ assert.ok(await el('#uv-H07-A-2').isChecked());
+ await checkFrames(roundFiles('H07',2,'detail'));
  await el('[data-batch=pilot]').click();
  await pairs.nth(8).click();
  for(const side of ['A','B']){
@@ -194,13 +213,17 @@ try{
        await checkFrames(['H06-A-1-right.jpg','H06-B-1-right.jpg']);
        if(width===390 && p==='handoff.html') await chartSnap('figure.paired','paired-mobile');
        await el('#lettering summary').click();
-       const cards=el('.id-sample');
+       await el('label[for=uv-H07-A-3]').click();
+       assert.ok(await el('#uv-H07-A-3').isChecked());
+       if(width===390 && p==='handoff.html') await chartSnap('#uv-fix','uv-comparison-mobile');
+       const cards=el('.id-sample:visible');
+       assert.equal(await cards.count(),14);
        assert.ok(await cards.evaluateAll(samples=>samples.every(c=>{
          const [left,right]=[...c.querySelectorAll('img')];
          return c.scrollWidth<=c.clientWidth+1&&Math.abs(left.width-right.width)<=1
            &&Math.abs(left.width/left.parentElement.getBoundingClientRect().width-1024/216)<.02;
        })),width+' '+p+' lettering');
-       if(width===390 && p==='handoff.html') await chartSnap('.id-sample:first-child','paired-ids-mobile');
+       if(width===390 && p==='handoff.html') await chartSnap('#lettering .id-sample:first-child','paired-ids-mobile');
        for (const key of ['net','gross','time']) {
          await el('label[for=paired-'+key+']').click();
          await el('.plot-'+key+' summary').click();

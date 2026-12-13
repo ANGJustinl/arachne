@@ -117,4 +117,26 @@ for name, side, height, width_n, height_n, dim, bright, sha in lettering["rows"]
     assert 0 < bright <= height <= dim <= 51
     assert re.fullmatch("[a-f0-9]{64}", sha)
 assert not expected_ids
+# Published copies omit Blender metadata. Bind each crop to its own input
+# and verify the original submissions against the earlier measurements.
+uv = json.loads((assets / "uv-lettering.json").read_text())
+assert uv["id"] == paired["id"]
+assert set(uv["runs"]) == {f"{k}-A-{r}" for k, r, side in expected if side == "A"}
+drafts = {(r[0], r[1]): (r[2], r[-1]) for r in lettering["rows"]}
+for key, stages in uv["runs"].items():
+    assert set(stages) == {"before", "refit", "matched"}
+    for stage, views in stages.items():
+        assert set(views) == {"left", "right"}
+        for side, (width, height, original, published) in views.items():
+            assert 0 < width <= 190 and 0 < height <= 51
+            png = (assets / "handoff" / f"uv-{stage}-{key}-{side}.png").read_bytes()
+            assert sha256(png).hexdigest() == published
+            assert png[:8] == b"\x89PNG\r\n\x1a\n" and png[16:24] == bytes.fromhex("0000040000000300")
+            assert b"/private/" not in png and b"/Users/" not in png
+            if stage == "before":
+                assert drafts[key, side] == (height, original)
+        dw, dh = (abs(views["left"][i] - views["right"][i]) for i in (0, 1))
+        assert (5 <= dh <= 10 if stage == "before" else dh <= 1)
+        if stage == "matched":
+            assert dw <= 1
 print(f"Verified {len(pages)} pages, {len(links)} HTML links, M-01 reference and handoff sheets")

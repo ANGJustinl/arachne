@@ -320,3 +320,24 @@ main>p{overflow-wrap:anywhere}
  .id-sample{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
  .id-sample>span{grid-column:1/-1;display:flex;justify-content:space-between}
 }
+
+/* Native round selection keeps the comparison usable in the offline manual. */
+#uv-fix{container-type:inline-size}
+.uv-comparison{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;position:relative}
+.uv-comparison label{cursor:pointer;text-align:center;background:var(--base);color:var(--soft);font-weight:550;padding:8px 0;border-radius:7px}
+.uv-comparison label:hover{color:white}
+.uv-comparison input:checked+label{background:#353f4d;color:#cce2ff}
+.uv-comparison input:focus-visible+label{outline:2px solid var(--link)}
+.uv-round{display:none;order:1;grid-column:1/-1;margin-top:10px}
+.uv-comparison input:checked+label+.uv-round{display:block}
+.uv-round .id-sample{grid-template-columns:132px repeat(2,minmax(0,1fr))}
+.uv-round small{color:var(--soft);font-size:12px}
+.uv-round .id-sample:last-child small{color:#6ddac3}
+.uv-round img{height:auto}
+@container (max-width:700px){
+ .uv-comparison{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:560px){
+ .uv-round .id-sample{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .uv-comparison label{font-size:12px}
+}
