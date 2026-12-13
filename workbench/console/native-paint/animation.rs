@@ -10,15 +10,96 @@ pub struct Clip {
     pub end: u32,
     pub fps: u32,
     tracks: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    markers: Vec<Marker>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    preview: Option<[u32; 2]>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Marker {
+    frame: u32,
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    camera: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bookmark: Option<String>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Route {
+    start: u32,
+    end: u32,
+    points: Vec<[f64; 3]>,
+    #[serde(skip)]
+    distance: Vec<f64>,
+}
+impl Route {
+    fn prepare(&mut self) -> Result<(), String> {
+        if self.start >= self.end
+            || self.end > 100000
+            || !(2..=256).contains(&self.points.len())
+            || self
+                .points
+                .iter()
+                .flatten()
+                .any(|v| !v.is_finite() || v.abs() > 1e6)
+        {
+            return Err("运动路径无效".into());
+        }
+        self.distance.push(0.);
+        let mut length = 0.;
+        for pair in self.points.windows(2) {
+            length += (0..3)
+                .map(|i| (pair[1][i] - pair[0][i]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            self.distance.push(length);
+        }
+        if length < 1e-8 {
+            return Err("路径没有位移，请先设置不同位置".into());
+        }
+        Ok(())
+    }
+    fn position(&self, frame: f64) -> [f64; 3] {
+        let u = ((frame - self.start as f64) / (self.end - self.start) as f64).clamp(0., 1.);
+        let d = u * self.distance.last().unwrap();
+        let j = self.distance.partition_point(|v| *v <= d);
+        if j >= self.points.len() {
+            return *self.points.last().unwrap();
+        }
+        let f = (d - self.distance[j - 1]) / (self.distance[j] - self.distance[j - 1]);
+        std::array::from_fn(|i| self.points[j - 1][i] * (1. - f) + self.points[j][i] * f)
+    }
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Track {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    route: Option<Route>,
     kind: String,
     target: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     parent: Option<String>,
     keys: Vec<Key>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    locked: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    muted: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    solo: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    path: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aim: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    limits: Option<[[f64; 2]; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rest: Option<Vec<f64>>,
+    #[serde(skip)]
+    lanes: Vec<Vec<usize>>,
+    #[serde(skip)]
+    packed_only: bool,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -28,6 +109,22 @@ struct Key {
     interpolation: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ease: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    channels: Option<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    curves: std::collections::BTreeMap<usize, Curve>,
+}
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Curve {
+    mode: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    left: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    right: Option<[f64; 2]>,
 }
 fn name(s: &str) -> bool {
     !s.trim().is_empty() && s.len() <= 1024 && !s.chars().any(char::is_control)
@@ -56,7 +153,7 @@ fn valid(kind: &str, v: &[f64]) -> bool {
 }
 impl Clip {
     pub fn read(value: Value) -> Result<Self, String> {
-        let clip: Self = serde_json::from_value(value).map_err(|_| "动画数据格式无效")?;
+        let mut clip: Self = serde_json::from_value(value).map_err(|_| "动画数据格式无效")?;
         if !(1..=120).contains(&clip.fps)
             || clip.start > clip.end
             || clip.end > 100000
@@ -65,9 +162,26 @@ impl Clip {
         {
             return Err("动画帧范围、帧率或轨道数量超限".into());
         }
+        let mut marks = HashSet::new();
+        if clip
+            .preview
+            .is_some_and(|[a, b]| a > b || a < clip.start || b > clip.end)
+            || clip.markers.len() > 2048
+            || clip.markers.iter().any(|m| {
+                !name(&m.name)
+                    || m.frame > 100000
+                    || !marks.insert(m.frame)
+                    || m.bookmark
+                        .as_ref()
+                        .is_some_and(|id| !name(id) || m.camera.is_none())
+                    || m.camera.as_ref().is_some_and(|v| !valid("camera", v))
+            })
+        {
+            return Err("预览范围或时间标记无效".into());
+        }
         let mut seen = HashSet::new();
         let mut parents = HashMap::new();
-        for t in &clip.tracks {
+        for t in &mut clip.tracks {
             if !name(&t.target)
                 || !seen.insert((&t.kind, &t.target))
                 || (t.kind == "camera" && t.target != "view")
@@ -81,8 +195,58 @@ impl Clip {
                 }
                 parents.insert(&t.target, p);
             }
+            if let Some(route) = &mut t.route {
+                if !matches!(t.kind.as_str(), "object" | "camera") {
+                    return Err("仅物体和摄像机可使用路径".into());
+                }
+                route.prepare()?;
+            }
+            let size = t.keys[0].values.len();
+            if size > 12
+                || t.rest.as_ref().is_some_and(|v| !valid(&t.kind, v))
+                || (t.path && !matches!(t.kind.as_str(), "camera" | "object"))
+                || t.aim
+                    .as_ref()
+                    .is_some_and(|s| !name(s) || t.kind != "camera")
+                || t.limits.is_some_and(|l| {
+                    t.kind != "object"
+                        || l.iter()
+                            .any(|[lo, hi]| lo > hi || lo.abs() > 1e6 || hi.abs() > 1e6)
+                })
+            {
+                return Err("动画约束或初始值无效".into());
+            }
+            t.packed_only = !t.path
+                && t.route.is_none()
+                && t.limits.is_none()
+                && t.keys
+                    .iter()
+                    .all(|k| k.channels.is_none() && k.curves.is_empty());
+            t.lanes = vec![Vec::new(); size];
             let mut prev = None;
-            for k in &t.keys {
+            for (n, k) in t.keys.iter().enumerate() {
+                if k.channels.as_ref().is_some_and(|ch| {
+                    ch.is_empty()
+                        || ch.iter().any(|i| *i >= size)
+                        || ch.windows(2).any(|v| v[0] >= v[1])
+                }) || k.curves.iter().any(|(i, c)| {
+                    *i >= size
+                        || !matches!(
+                            c.mode.as_str(),
+                            "auto" | "bezier" | "linear" | "step" | "smooth" | "in" | "out"
+                        )
+                        || [c.left, c.right]
+                            .into_iter()
+                            .flatten()
+                            .any(|[x, y]| !(0.001..=0.5).contains(&x) || y.abs() > 1e6)
+                }) {
+                    return Err("动画分量或曲线手柄无效".into());
+                }
+                for (i, lane) in t.lanes.iter_mut().enumerate() {
+                    if k.channels.as_ref().is_none_or(|v| v.contains(&i)) {
+                        lane.push(n);
+                    }
+                }
                 if k.frame > 100000
                     || prev.is_some_and(|p| p >= k.frame)
                     || !valid(&t.kind, &k.values)
@@ -124,7 +288,29 @@ impl Clip {
             .collect::<Vec<_>>()))
     }
     pub fn sample(&self, frame: f64) -> Value {
-        Value::Array(self.tracks.iter().map(|t|json!({"kind":t.kind,"target":t.target,"parent":t.parent,"values":t.at(frame)})).collect())
+        let solo = self.tracks.iter().any(|t| t.solo);
+        let cut = self
+            .markers
+            .iter()
+            .filter(|m| m.camera.is_some() && m.frame as f64 <= frame)
+            .max_by_key(|m| m.frame);
+        let mut result = Vec::new();
+        for t in self.tracks.iter().filter(|t| !t.muted && (!solo || t.solo)) {
+            let mut v =
+                json!({"kind":t.kind,"target":t.target,"parent":t.parent,"values":t.at(frame)});
+            if t.kind == "camera" {
+                if let Some(m) = cut {
+                    v["values"] = json!(m.camera);
+                } else if let Some(aim) = &t.aim {
+                    v["aim"] = json!(aim);
+                }
+            }
+            result.push(v);
+        }
+        if let Some(m) = cut.filter(|_| !solo && !self.tracks.iter().any(|t| t.kind == "camera")) {
+            result.push(json!({"kind":"camera","target":"view","values":m.camera}));
+        }
+        Value::Array(result)
     }
 }
 // Interpolate the radius and elevation separately from azimuth so opposite
@@ -146,7 +332,142 @@ fn orbit(a: &[f64], b: &[f64], w: f64, out: &mut [f64]) {
     out[2] = out[5] + r * e.cos() * az.cos();
 }
 impl Track {
+    // Full legacy tracks retain spherical camera interpolation. Sparse keys
+    // are indexed once at read time and never rescan the track per sample.
     fn at(&self, frame: f64) -> Vec<f64> {
+        let mut out = self.packed(frame);
+        if self.packed_only {
+            return out;
+        }
+        for (i, lane) in self.lanes.iter().enumerate() {
+            if lane.is_empty() {
+                out[i] = self.rest.as_ref().unwrap_or(&self.keys[0].values)[i];
+                continue;
+            }
+            let n = lane.partition_point(|&j| self.keys[j].frame as f64 <= frame);
+            let key = |j: usize| &self.keys[lane[j]];
+            let a = key(n.saturating_sub(1));
+            let av = a.values[i];
+            if n == 0 || n == lane.len() || a.frame as f64 == frame {
+                out[i] = av;
+                continue;
+            }
+            let b = key(n);
+            let bv = b.values[i];
+            let mode = a
+                .curves
+                .get(&i)
+                .map_or(a.interpolation.as_str(), |c| c.mode.as_str());
+            let dt = (b.frame - a.frame) as f64;
+            let u = (frame - a.frame as f64) / dt;
+            let auto = mode == "auto" || (self.path && i < 3 && mode != "step");
+            if auto {
+                let tangent = |j: usize| {
+                    let p = key(j.saturating_sub(1));
+                    let q = key((j + 1).min(lane.len() - 1));
+                    let k = key(j);
+                    if (k.values[i] - p.values[i]) * (q.values[i] - k.values[i]) <= 0.0 {
+                        return 0.0;
+                    }
+                    let slope = (q.values[i] - p.values[i]) / (q.frame - p.frame) as f64;
+                    slope.signum()
+                        * slope
+                            .abs()
+                            .min(
+                                3.0 * ((k.values[i] - p.values[i]) / (k.frame - p.frame) as f64)
+                                    .abs(),
+                            )
+                            .min(
+                                3.0 * ((q.values[i] - k.values[i]) / (q.frame - k.frame) as f64)
+                                    .abs(),
+                            )
+                };
+                out[i] = av
+                    + (bv - av) * u * u * (3. - 2. * u)
+                    + dt * u * (1. - u) * ((1. - u) * tangent(n - 1) - u * tangent(n));
+            } else if mode == "bezier"
+                && (a.curves.contains_key(&i) || b.curves.get(&i).is_some_and(|c| c.left.is_some()))
+            {
+                let [x1, y1] = a
+                    .curves
+                    .get(&i)
+                    .and_then(|c| c.right)
+                    .unwrap_or([1. / 3., 0.]);
+                let [x2, y2] = b
+                    .curves
+                    .get(&i)
+                    .and_then(|c| c.left)
+                    .unwrap_or([1. / 3., 0.]);
+                let cubic = |t: f64, a: f64, b: f64, c: f64, d: f64| {
+                    let s = 1. - t;
+                    s * s * s * a + 3. * s * s * t * b + 3. * s * t * t * c + t * t * t * d
+                };
+                let (mut lo, mut hi) = (0., 1.);
+                for _ in 0..20 {
+                    let m = (lo + hi) * 0.5;
+                    if cubic(m, 0., x1, 1. - x2, 1.) < u {
+                        lo = m
+                    } else {
+                        hi = m
+                    }
+                }
+                out[i] = cubic((lo + hi) * 0.5, av, av + y1, bv + y2, bv);
+            } else if lane.len() != self.keys.len() || a.curves.contains_key(&i) {
+                let w = match mode {
+                    "step" => 0.,
+                    "linear" => u,
+                    "in" => u * u,
+                    "out" => u * (2. - u),
+                    "bezier" => {
+                        let [s, e] = a.ease.unwrap_or([0., 1.]);
+                        3. * (1. - u) * (1. - u) * u * s + 3. * (1. - u) * u * u * e + u * u * u
+                    }
+                    _ => u * u * (3. - 2. * u),
+                };
+                out[i] = if self.kind == "camera" && i == 11 {
+                    av
+                } else {
+                    av + (bv - av) * w
+                };
+            }
+        }
+        if let Some(route) = &self.route {
+            out[..3].copy_from_slice(&route.position(frame));
+        }
+        if let Some(limits) = self.limits {
+            for (i, [lo, hi]) in limits.into_iter().enumerate() {
+                out[i + 3] = out[i + 3].clamp(lo, hi);
+            }
+        }
+        match self.kind.as_str() {
+            "object" => {
+                for v in &mut out[6..] {
+                    *v = v.max(0.0001)
+                }
+            }
+            "material" | "opacity" => {
+                for v in &mut out {
+                    *v = v.clamp(0., 1.)
+                }
+            }
+            "light" => {
+                for v in &mut out[..3] {
+                    *v = v.clamp(-12., 12.)
+                }
+                out[3] = out[3].clamp(0., 20.)
+            }
+            "camera" => {
+                out[9] = out[9].clamp(5., 120.);
+                out[10] = out[10].max(0.0001);
+                if !valid("camera", &out) {
+                    return self.packed(frame);
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+    fn packed(&self, frame: f64) -> Vec<f64> {
         let n = self.keys.partition_point(|k| k.frame as f64 <= frame);
         let a = &self.keys[n.saturating_sub(1)];
         if n == 0 || n == self.keys.len() || a.interpolation == "step" || frame == a.frame as f64 {
@@ -219,6 +540,15 @@ mod tests {
             assert_eq!(c.sample(25.)[0]["values"][0], 1.);
             assert_eq!(c.sample(0.)[0]["values"][0], 0.);
         }
+    }
+    #[test]
+    fn route_is_distance_parameterized() {
+        let mut v = clip("linear");
+        v["tracks"][0] = json!({"kind":"object","target":"Body","keys":[{"frame":1,"values":[0,0,0,0,0,0,1,1,1],"interpolation":"linear"}],
+            "route":{"start":1,"end":11,"points":[[0,0,0],[0,0,0],[1,0,0],[1,3,0]]}});
+        let c = Clip::read(v).unwrap();
+        assert_eq!(c.tracks[0].at(6.)[..3], [1., 1., 0.]);
+        assert_eq!(c.tracks[0].at(25.)[..3], [1., 3., 0.]);
     }
     #[test]
     fn reject_invalid_keys() {

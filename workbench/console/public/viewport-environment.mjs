@@ -122,6 +122,11 @@ export function createViewportEnvironment({renderer, scene, host, bounds, reques
     },
     sync,
     get: () => settings,
+    drawTransparent(draw){
+      const background=scene.background,visible=floor.visible;
+      scene.background=null;floor.visible=false;
+      try{draw();}finally{scene.background=background;floor.visible=visible;}
+    },
     drawWireframe(through,draw){
       const depthTest=grid.material.depthTest,background=scene.background,floorVisible=floor.visible;
       if(settings.background===SCENE_DEFAULTS.background&&settings.backgroundColor===SCENE_DEFAULTS.backgroundColor&&settings.backgroundTop===SCENE_DEFAULTS.backgroundTop)

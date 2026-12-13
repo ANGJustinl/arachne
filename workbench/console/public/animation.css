@@ -105,3 +105,34 @@ dialog.motion-export{color:#eee;background:#2b2b2e;width:min(350px,94vw);border:
 .motion-export .motion-inspector{padding:0;overflow:visible}
 .motion-export .motion-actions{margin-top:15px}
 .motion-export::backdrop{background:#0006}
+
+.motion-body{--motion-side:clamp(194px,18%,270px)}
+.motion-channel,.motion-key-field{display:flex;align-items:center;min-width:0;gap:1px}
+.motion-channel{height:var(--motion-row);background:#303031;box-shadow:inset 0 -1px #202020}
+.motion-channel:has(.motion-track[aria-pressed=true]){background:#3b5374}
+#workspace .motion-channel button:not(.motion-track),#workspace button.motion-channel-child{
+  background:transparent;border:0;min-width:18px;min-height:0;height:var(--motion-row);padding:0 2px;
+  color:#b3b5b9;font:11px system-ui;display:grid;place-items:center
+}
+#workspace .motion-tracks .motion-channel button.motion-track{flex:1;width:0;min-width:0;padding:0 4px;gap:5px;background:transparent}
+#workspace .motion-channel button[data-flag][aria-pressed=true]{background:#765830;color:#ffda91}
+.motion-channel button[data-flag] svg{width:14px;height:14px}
+#workspace button.motion-channel-child{width:100%;padding-left:35px;justify-content:start;justify-items:start;color:#ddd}
+#workspace button.motion-channel-child::before{content:"";position:absolute;left:24px;height:12px;width:3px;background:#e07373}
+#workspace button.motion-channel-child[data-axis="1"]::before{background:#8ccc8e}
+#workspace button.motion-channel-child[data-axis="2"]::before{background:#699cef}
+#workspace .motion-channel button:hover,#workspace button.motion-channel-child:hover{background:#ffffff19}
+#workspace .motion-bar button.motion-auto{color:#ff7777;font-size:14px}
+#workspace .motion-bar button.motion-auto[aria-pressed=true]{color:white;background:#ad4146}
+#workspace .motion-inspector button.motion-dot{background:none;min-width:23px;width:23px;color:#a9a9ac;padding:0}
+#workspace .motion-inspector button.motion-dot[data-on=true]{color:#ffc370}
+.motion-section{margin:10px 0}
+.motion-section summary{cursor:pointer;margin:7px 0}
+.motion-inspector .motion-actions button[aria-pressed=true],.motion-section button[aria-pressed=true]{background:#456b9c}
+.motion-export .motion-row{margin-top:7px}
+.motion-export{max-height:90vh;overflow:auto}
+@container(max-width:990px){
+  .motion-bar .motion-trail{display:none}
+  .motion-body{--motion-side:181px}
+}
+.motion-export .motion-row[hidden]{display:none}

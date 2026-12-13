@@ -169,6 +169,7 @@ pub(super) enum Request {
     Catalog,
     Curve { clip: Value, index: usize, count: u32 },
     Sample { clip: Value, frame: f64 },
+    Frames { clip: Value, frame: f64, step: f64, count:u32 },
     Edit {
         state: Object,
         command: Object,
@@ -217,6 +218,11 @@ impl Request {
     pub(super) fn apply(self, catalog: &Catalog) -> Result<Value> {
         match self {
             Self::Curve { clip, index, count } => crate::animation::Clip::read(clip)?.curve(index,count),
+            Self::Frames { clip, frame, step, count } => {
+                let c=crate::animation::Clip::read(clip)?;
+                if !(1..=128).contains(&count){return Err("动画采样批次无效".into());}
+                Ok(Value::Array((0..count).map(|i|c.sample(frame+step*f64::from(i))).collect()))
+            }
             Self::Sample { clip, frame } => Ok(crate::animation::Clip::read(clip)?.sample(frame)),
             Self::Catalog => Ok(json!(FIELDS)),
             Self::Edit {

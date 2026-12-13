@@ -1,3 +1,4 @@
+import {hasChannel,keyId} from './animation-keys.mjs';
 import {animationCurve} from './paint-delivery-options.mjs';
 import {same,labels} from './animation-session.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
@@ -45,6 +46,8 @@ export function mountSheet(ctx,s,groups){
   footer.append(clock,help,zoom);ctx.host.append(body,footer);
   let graph=false,valueMode=false,component=0,cache=null,drag=null,handles=[],points=[],w,h,left,span;
   let tracks=[],range,limits='',hover=null,listKey;
+  const expanded=new Set();
+  const selected=(t,n)=>s.selection.has(keyId(t,n))||s.selection.has(keyId(t,n,t.axis));
   const x=n=>left+(n-range.start)*span;
   const inverse=px=>clamp(Math.round((px-left)/span)+range.start,range.start,range.end);
   const visible=n=>n>=range.start&&n<=range.end;
@@ -64,10 +67,18 @@ export function mountSheet(ctx,s,groups){
     tracks=s.clip.tracks.slice();
     if(!s.track()&&s.current.target)tracks.push({...s.current,keys:[]});
     const title=t=>t.kind==='camera'?'摄像机':s.title(t);
-    if(query)tracks=tracks.filter(t=>(labels[t.kind]+' '+title(t)+' '+t.target).toLowerCase().includes(query));
+    if(query)tracks=tracks.filter(s.matches);
     list.replaceChildren();
-    for(const t of tracks){
+    const parents=tracks;tracks=[];
+    for(const t of parents){
+      tracks.push(t);
       const name=title(t),active=same(t,s.current);
+      const line=el('div','motion-channel'),id=keyId(t,0),open=expanded.has(id);
+      const fold=action((open?'折叠':'展开')+name,()=>{
+        if(open)expanded.delete(id);else expanded.add(id);
+        draw('all');
+      },open?'▾':'▸');
+      line.append(fold);
       const b=action(labels[t.kind]+' · '+name,()=>{
         if(!active)s.select(t.kind,t.target);
         canvas.focus({preventScroll:true});
@@ -75,17 +86,33 @@ export function mountSheet(ctx,s,groups){
       b.className='motion-track';b.dataset.kind=t.kind;b.setAttribute('aria-pressed',active);
       b.append(el('span','',name));
       const count=el('small','',String(t.keys.length));count.title=t.keys.length+' 个关键帧';
-      b.append(count);list.append(b);
+      b.append(count);line.append(b);
+      for(const [prop,label,icon] of [['muted','静音','M'],['solo','独显','S'],['locked','锁定',workspaceIcons[t.locked?'lock':'unlock']]]){
+        const btn=action(label+' · '+name,()=>s.patchTrack(t,{[prop]:!t[prop]}),icon);
+        btn.disabled=!t.keys.length;btn.dataset.flag=prop;btn.setAttribute('aria-pressed',!!t[prop]);line.append(btn);
+      }
+      list.append(line);
+      if(open)for(const [label,i] of groups[t.kind]){
+        const axis={...t,axis:i,keys:t.keys.filter(k=>hasChannel(k,i))};
+        tracks.push(axis);
+        const child=action(name+' · '+label,()=>{
+          if(!active)s.select(t.kind,t.target);
+          ctx.tools.querySelector('select[aria-label="曲线通道"]')?.dispatchEvent(new CustomEvent('motionaxis',{detail:i}));
+          canvas.focus({preventScroll:true});
+        });
+        child.className='motion-channel-child';child.textContent=label;
+        child.dataset.axis=i%3;list.append(child);
+      }
     }
     if(!tracks.length)list.append(el('div','motion-none',query?'没有匹配的通道':'请选择动画目标'));
     list.scrollTop=old;
-    const active=list.querySelector('[aria-pressed=true]');
+    const active=list.querySelector('.motion-track[aria-pressed=true]')?.parentElement;
     if(active&&list.clientHeight){
       if(active.offsetTop<list.scrollTop)list.scrollTop=active.offsetTop;
       else if(active.offsetTop+row>list.scrollTop+list.clientHeight)list.scrollTop=active.offsetTop+row-list.clientHeight;
     }
   }
-  filter.oninput=()=>draw('filter');list.onscroll=()=>draw();
+  filter.oninput=()=>{s.filterTracks(filter.value.trim().toLowerCase());draw('filter');};list.onscroll=()=>draw();
   function status(){
     const {start,end,fps}=s.clip;
     clock.textContent=s.missing||((s.frame-start)/fps).toFixed(2)+' s  /  '+((end-start+1)/fps).toFixed(2)+' s';
@@ -148,28 +175,45 @@ export function mountSheet(ctx,s,groups){
     const count=clamp(Math.round(w-left),2,4096);
     const low=h-17,high=top+18;
     if(!cache||cache.t!==t||cache.index!==component||cache.count!==count||cache.range!==range){
-      const series=animationCurve({...s.clip,...range,tracks:[t]},component,count);
-      let min=Math.min(...series),max=Math.max(...series);
-      if(max-min<.0001){max+=.5;min-=.5;}
-      cache={series,min,max,t,index:component,count,range};
+      const axes=groups[t.kind].map(([,i])=>i).filter(i=>Math.floor(i/3)===Math.floor(component/3));
+      const series=axes.map(i=>({i,values:animationCurve({...s.clip,...range,tracks:[t],preview:undefined,markers:[]},i,count)}));
+      const values=series.flatMap(o=>o.values);
+      let min=Math.min(...values),max=Math.max(...values);
+      const pad=Math.max(.05,(max-min)*.17);
+      cache={series,min:min-pad,max:max+pad,t,index:component,count,range};
     }
     const {series,min,max}=cache;
-    const y=v=>low-(v-min)*(low-high)/(max-min);
-
+    const scalar=(max-min)/Math.max(1,low-high),y=v=>low-(v-min)/scalar;
     for(let i=0;i<=4;i++){
       const v=min+(max-min)*i/4,py=y(v);
       text(String(Number(v.toFixed(3))),7,py+4);
       line(left,py,w,py,'#ffffff12');
     }
-    g.strokeStyle=['#df7777','#8dce91','#6babeb'][component%3];g.lineWidth=2;g.beginPath();
-    for(let i=0;i<count;i++)g.lineTo(left+(x(range.end)-left)*i/(count-1),y(series[i]));
-    g.stroke();
-    for(const k of t.keys){
+    for(const {values,i} of series){
+      g.strokeStyle=['#df7777','#8dce91','#6babeb'][i%3];g.lineWidth=i===component?2:1;
+      g.globalAlpha=i===component?1:.58;g.beginPath();
+      for(let j=0;j<count;j++)g.lineTo(left+(x(range.end)-left)*j/(count-1),y(values[j]));
+      g.stroke();g.globalAlpha=1;
+    }
+    const keys=t.keys.filter(k=>hasChannel(k,component));
+    for(const [j,k] of keys.entries()){
       if(!visible(k.frame))continue;
       const px=x(k.frame),py=y(k.values[component]);
-      points.push({t,px,py,n:k.frame,scalar:(max-min)/(low-high),initial:k.values[component]});
-      if(drag?.n===k.frame&&drag.value!=null)diamond(x(drag.next),y(drag.value),true);
-      if(!drag?.t||drag.n!==k.frame||drag.value==null)diamond(drag?.n===k.frame?x(drag.next):px,py,s.frame===k.frame);
+      points.push({t,px,py,n:k.frame,scalar,axis:component,initial:k.values[component]});
+      if(k.frame===s.frame&&(k.curves?.[component]?.mode??k.interpolation)==='bezier'){
+        for(const [side,neighbor] of [['left',keys[j-1]],['right',keys[j+1]]]){
+          if(!neighbor)continue;
+          const width=x(neighbor.frame)-px;
+          const [dx,dy]=(drag?.side===side&&drag.handle)||k.curves?.[component]?.[side]||[1/3,0];
+          const hx=px+dx*width,hy=py-dy/scalar;
+          line(px,py,hx,hy,'#e4af6d');
+          g.fillStyle='#ffc681';g.beginPath();g.arc(hx,hy,4,0,Math.PI*2);g.fill();
+          handles.push({px:hx,py:hy,side,baseX:px,baseY:py,scalar,width});
+        }
+      }
+      const moving=drag?.n===k.frame;
+      diamond(moving?x(drag.next):px,moving&&drag.value!=null?y(drag.value):py,
+        s.frame===k.frame||s.selection.has(keyId(t,k.frame,component)));
     }
   }
   function rows(render){
@@ -230,6 +274,11 @@ export function mountSheet(ctx,s,groups){
     });
     g.restore();
     ruler(here);
+    if(s.clip.preview){
+      const [a,b]=s.clip.preview;
+      rect(0,top,x(a),h,'#0005');rect(x(b),top,w-x(b),h,'#0005');
+      rect(x(a),top-2,x(b)-x(a),2,'#e3ab57');
+    }
     g.save();g.beginPath();g.rect(0,top,w,h-top);g.clip();
     if(valueMode)valueCurve(s.track());
     else if(graph)curve(s.track()||{keys:[]});
@@ -241,11 +290,12 @@ export function mountSheet(ctx,s,groups){
       }
       for(const k of t.keys){
         if(!visible(k.frame))continue;
-        const px=x(k.frame);points.push({px,py,n:k.frame,t});
-        if(drag?.t===t&&drag.n===k.frame&&drag.next!==k.frame){
+        const px=x(k.frame);points.push({px,py,n:k.frame,t,axis:t.axis});
+        const marked=selected(t,k.frame);
+        if(marked&&drag?.n!=null&&drag.next!==drag.n){
           g.globalAlpha=.32;diamond(px,py,false);g.globalAlpha=1;
-          diamond(x(drag.next),py,true);
-        }else diamond(px,py,active&&k.frame===s.frame);
+          diamond(x(k.frame+drag.next-drag.n),py,true);
+        }else diamond(px,py,marked||active&&k.frame===s.frame);
       }
     });
     if(hover!=null&&!drag&&!s.playing&&visible(hover)&&hover!==s.frame){
@@ -253,6 +303,15 @@ export function mountSheet(ctx,s,groups){
       line(px,top,px,h,'#ffffff44');
     }
     g.restore();
+    for(const m of s.clip.markers||[])if(visible(m.frame)){
+      const px=x(m.frame),color=m.camera?'#97d5b0':'#ebb461';
+      line(px,top,px,h,color+'66');rect(px-4,h-13,8,8,color);
+      text(m.name,px+7,h-5,color);
+    }
+    if(drag?.box){
+      const [x0,y0,x1,y1]=drag.box;rect(x0,y0,x1-x0,y1-y0,'#679fe451');
+      g.strokeStyle='#98bcf4';g.strokeRect(x0,y0,x1-x0,y1-y0);
+    }
     playhead(here);status();
   }
   canvas.onwheel=e=>{
@@ -275,14 +334,30 @@ export function mountSheet(ctx,s,groups){
     if(e.button===1){
       e.preventDefault();drag={pan:px,range};canvas.style.cursor='grabbing';return;
     }
+    if(py>h-18){
+      const m=s.clip.markers?.find(m=>Math.abs(x(m.frame)-px)<=8);
+      if(m){s.seek(m.frame);return;}
+    }
     const handle=handles.find(p=>hit(p,px,py));
-    if(handle){drag=handle;return;}
+    if(handle){if(!s.track()?.locked)drag=handle;return;}
     const pt=py>=top&&points.find(p=>hit(p,px,py));
     if(pt){
+      if(pt.t.locked){s.seek(pt.n);return;}
+      const id=keyId(pt.t,pt.n,pt.axis);
+      let set=new Set(s.selection);
+      if(e.shiftKey){
+        if(set.has(id))set.delete(id);else set.add(id);
+        s.setSelection(set);return;
+      }
+      if(!set.has(id))s.setSelection(new Set([id]));
       drag={...pt,next:pt.n};
       if(!same(pt.t,s.current))s.select(pt.t.kind,pt.t.target);
       s.seek(pt.n);
     }else{
+      if(py>=top&&(e.shiftKey||e.ctrlKey||e.metaKey)){
+        drag={box:[px,py,px,py],base:e.shiftKey?s.selection:[]};return;
+      }
+      s.setSelection(new Set());
       const t=py>=top&&!graph&&tracks[Math.floor((py-top+list.scrollTop)/row)];
       const frame=inverse(px);
       drag={};
@@ -299,11 +374,16 @@ export function mountSheet(ctx,s,groups){
       if(hover!==n){hover=n;draw();}
       return;
     }
+    if(drag.box){drag.box.splice(2,2,e.offsetX,e.offsetY);draw();return;}
+    if(drag.side){
+      drag.handle=[clamp((e.offsetX-drag.baseX)/drag.width,.001,.5),(drag.baseY-e.offsetY)*drag.scalar];
+      draw();return;
+    }
     if(drag.pan!=null){range=moveWindow(s.clip,drag.range,(drag.pan-e.offsetX)/span);draw();return;}
     if(drag.ease){drag.ease[drag.j]=clamp((e.offsetY-drag.low)/(drag.high-drag.low),0,1);draw();}
     else if(drag.n!=null){
       drag.next=inverse(e.offsetX);
-      if(drag.scalar){
+      if(drag.scalar&&s.selection.size===1){
         const [,,min,max]=groups[s.current.kind].find(([,i])=>i===component);
         drag.value=clamp(drag.initial+(drag.py-e.offsetY)*drag.scalar,min,max);
       }
@@ -313,11 +393,26 @@ export function mountSheet(ctx,s,groups){
   };
   canvas.onpointerup=()=>{
     const old=drag;drag=null;canvas.style.cursor='crosshair';
+    if(old?.box){
+      const [a,b,c,d]=old.box,set=new Set(old.base);
+      for(const p of points)if(!p.t.locked&&(p.px-a)*(p.px-c)<=0&&(p.py-b)*(p.py-d)<=0)set.add(keyId(p.t,p.n,p.axis));
+      s.setSelection(set);
+    }
     if(old?.ease)s.changeKey({ease:old.ease});
+    if(old?.side&&old.handle){
+      const curves={...s.key().curves};
+      curves[component]={...curves[component],mode:'bezier',[old.side]:old.handle};
+      const t=s.track();
+      const prev=t.keys.findLast(k=>k.frame<s.frame&&hasChannel(k,component));
+      const keys=t.keys.map(k=>{
+        if(k.frame===s.frame)return {...k,curves};
+        if(k===prev&&old.side==='left')return {...k,curves:{...k.curves,[component]:{...k.curves?.[component],mode:'bezier'}}};
+        return k;
+      });
+      s.patchTrack(t,{keys});
+    }
     if(old?.n!=null&&(old.n!==old.next||old.value!=null)&&s.key()){
-      const values=s.key().values.slice();
-      if(old.value!=null)values[component]=old.value;
-      s.changeKey({frame:old.next,values});
+      s.batchEdit({offset:old.next-old.n,value:old.value,index:component,at:old.next});
     }
     draw();
   };

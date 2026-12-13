@@ -7,7 +7,9 @@ import {renderLightingDefaults} from './render-lighting.mjs';
 import {applyProjectLens} from './path-trace-camera.mjs';
 import {viewportConvergence} from './viewport-sampling.mjs';
 import {createViewportAdaptiveSampler} from './viewport-adaptive-sampler.mjs';
-import {createViewportDenoiser} from './viewport-oidn.mjs';
+import {projectTone} from './path-trace-lighting.mjs';
+import {restoreTraceAlpha} from './path-trace-display.mjs';
+import {createViewportDenoiser,loadFilter} from './viewport-oidn.mjs';
 import {viewportTraceFrame,viewportTraceScale,viewportTracePause} from './uv-selection-geometry.mjs';
 
 const off={phase:'off',text:'',retry:false};
@@ -17,7 +19,8 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
   let scene=null,sceneRoot=null,library=null,environment=null,environmentKey='',ground=null,lights=[],meshSignature='',materialSignature='',lightingSignature='',renderAppearance=null;
   let previousCamera=null,lensCamera=null,lensKey='',previousLensKey='',presented=null;
   let denoiseMaterial=null,denoiseStart=Infinity,adaptiveSampler=null,holdoutMaterial=null;
-  let ai=null;
+  let ai=null,offlineFilter=null;
+  const surfaces=new WeakMap();
   let autoClip=true;
   const cameraWorld=new THREE.Matrix4(),cameraProjection=new THREE.Matrix4(),drawingSize=new THREE.Vector2();
 
@@ -41,6 +44,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
   }
 
   function release(){
+    offlineFilter?.dispose();offlineFilter=null;
     ai?.dispose();ai=null;
     adaptiveSampler?.dispose();
     engine?._colorBackground?.dispose();
@@ -73,7 +77,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
     if(loading||failed)return;
     loading=true;
     publish('loading','路径追踪 · 正在准备');
-    void createPathTracingEngine(renderer).then(({engine:prepared,library:backend})=>{
+    return createPathTracingEngine(renderer).then(({engine:prepared,library:backend})=>{
       if(disposed||!options.enabled){prepared.dispose();return;}
       engine=prepared;
       library=backend;
@@ -169,8 +173,8 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
     return '';
   }
 
-  function syncScene(root,camera,bounds,settings,sourceLights){
-    const meshes=[],imported=[],project=options.project;
+  function syncScene(root,camera,bounds,settings,sourceLights,project=options.project){
+    const meshes=[],imported=[];
     const excludedSet=new Set(options.restrictions?.excluded||[]);
     const holdoutSet=new Set(options.restrictions?.holdout||[]);
     if(holdoutSet.size)host.dataset.renderHoldout='1';
@@ -192,7 +196,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
     ])]);
     const materials=[...new Set(meshes.flatMap(({mesh,holdout})=>holdout?[]:mesh.material))];
     const nextMaterial=JSON.stringify(materials.map(material=>[
-      material.id,material.version,Object.values(material).filter(value=>value?.isTexture)
+      material.id,material.version,material.roughness,material.metalness,Object.values(material).filter(value=>value?.isTexture)
         .map(texture=>[texture.id,texture.version])
     ]));
     const nextLighting=JSON.stringify([bounds.min,bounds.max,project?[project.lighting,project.transparent,
@@ -215,7 +219,9 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
           }
           mat=holdoutMaterial;
         }
-        const surface=new THREE.Mesh(mesh.geometry,mat);
+        let surface=surfaces.get(mesh);
+        if(!surface){surface=new THREE.Mesh(mesh.geometry,mat);surfaces.set(mesh,surface);}
+        surface.geometry=mesh.geometry;surface.material=mat;
         surface.matrixAutoUpdate=false;
         surface.matrix.copy(mesh.matrixWorld);
         scene.add(surface);
@@ -263,6 +269,74 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
   }
 
   return {
+    // Offline batches use the same scene synchronizer but no draft tiles,
+    // overlay draws or viewport denoise jobs. Keep one engine per export.
+    async prepareSequence(){
+      options={enabled:true};
+      await prepare();
+      if(!engine)throw Error(status.text||'无法启动路径追踪');
+      engine.renderToCanvas=false;engine.dynamicLowRes=false;
+      engine.tiles.set(1,1);engine.renderScale=1;
+    },
+    sequenceScene(root,camera,bounds,settings,project,restrictions){
+      options={enabled:true,project,restrictions};
+      lensKey=JSON.stringify([project.optics,project.focusTarget]);
+      renderAppearance=project.appearance||renderAppearanceDefaults;
+      engine.bounces=settings.bounces;
+      if(!syncScene(root,camera,bounds,settings,[]))throw Error('没有可渲染的物体');
+      engine.reset();
+    },
+    sequenceCamera(camera,project){
+      options.project=project;
+      lensKey=JSON.stringify([project.optics,project.focusTarget]);
+      syncCamera(camera);
+      engine.reset();
+    },
+    async sequenceRender({samples,oidn},cancelled){
+      const gl=renderer.getContext();
+      let last=performance.now();
+      while(engine.samples<samples){
+        if(cancelled())throw Error('已停止导出');
+        if(gl.isContextLost())throw Error('图形设备连接中断');
+        engine.renderSample();
+        if(engine.isCompiling||performance.now()-last>24||engine.samples%4===0){
+          // Bound the number of outstanding GPU batches for cancellation.
+          const fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+          if(!fence)throw Error('图形设备连接中断');
+          gl.flush();
+          try{
+            do{
+              await new Promise(r=>setTimeout(r,4));
+              if(cancelled())throw Error('已停止导出');
+              const state=gl.clientWaitSync(fence,0,0);
+              if(state===gl.WAIT_FAILED)throw Error('图形设备等待失败');
+              if(state!==gl.TIMEOUT_EXPIRED)break;
+            }while(true);
+          }finally{gl.deleteSync(fence);}
+          last=performance.now();
+        }
+      }
+      const target=completedPathTraceTarget(engine),{width,height}=target;
+      let filtered;
+      if(oidn){
+        const pixels=new Float32Array(width*height*4);
+        try{
+          offlineFilter??=await loadFilter();
+          await renderer.readRenderTargetPixelsAsync(target,0,0,width,height,pixels);
+          const {output}=await offlineFilter.denoise({color:{data:pixels,width,height}},{});
+          restoreTraceAlpha(output.data,pixels,true);
+          filtered=new THREE.DataTexture(output.data,width,height,THREE.RGBAFormat,THREE.FloatType);
+          filtered.needsUpdate=true;
+        }catch(e){throw Error('OIDN 降噪不可用，请检查 WebGPU 或关闭降噪 · '+e.message);}
+      }
+      const {toneMapping,toneMappingExposure}=renderer,quad=engine._quad;
+      try{
+        const exposure=setPathTraceDisplay(quad.material,renderAppearance);
+        Object.assign(renderer,projectTone(renderAppearance,exposure));
+        quad.material.map=filtered||target.texture;quad.material.opacity=1;
+        quad.render(renderer);
+      }finally{filtered?.dispose();Object.assign(renderer,{toneMapping,toneMappingExposure});}
+    },
     setOptions(next,retry=false){
       const previous=options;
       options=next;
@@ -279,7 +353,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
       else if(previous.interacting!==next.interacting||
          JSON.stringify(previous.sampling)!==JSON.stringify(next.sampling))accumulate();
     },
-    render(root,camera,bounds,settings,sourceLights,sceneChanged=true,animating=false,automaticClipping=true){
+    render(root,camera,bounds,settings,sourceLights,sceneChanged=true,animating=false,automaticClipping=true,lighting=null){
       if(!options.enabled||!root||failed)return false;
       if(options.paused&&!options.suspended){
         publish('paused','路径追踪 · 已暂停',presented?.samples||0);
@@ -305,7 +379,8 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
         engine.renderScale=viewportTraceScale(settings.resolution,size.x,size.y);
         engine.bounces=settings.bounces;
         if(sceneChanged||sceneRoot!==root){
-          if(!syncScene(root,camera,bounds,settings,sourceLights)){
+          const project=lighting?{...options.project,lighting}:options.project;
+          if(!syncScene(root,camera,bounds,settings,sourceLights,project)){
             ai?.clear();
             sceneRoot=null;
             presented=null;

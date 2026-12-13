@@ -45,11 +45,29 @@ function download(blob,name){
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
-export async function exportFrames({type,width,height,clip,progress,cancelled,draw}){
+// Keep interrupted sequences on this device. A revision, camera or render
+// setting change gets a different namespace. Never mix two revisions.
+async function checkpoint(stamp){
+  if(!globalThis.caches)throw Error('浏览器存储不可用，请关闭断点续渲');
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(stamp));
+  const id=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const prefix='arachne-sequence-v1-'+JSON.parse(stamp)[0]+'-';
+  const name=prefix+id;
+  const cache=await caches.open(name);
+  const url=n=>new URL('/animation-cache/'+id+'/'+n,location.origin).href;
+  return {
+    async read(n){return (await cache.match(url(n)))?.blob();},
+    async save(n,png){await cache.put(url(n),new Response(png));},
+    async clear(){await caches.delete(name);}
+  };
+}
+export async function exportFrames({type,width,height,clip,progress,cancelled,draw,stamp,options={}}){
   const {start,end,fps}=clip,count=end-start+1;
   const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
   let encoder,failure,mux,archive,File,size=0;
   const parts=[];
+  const cache=type==='png'&&options.resume?await checkpoint(stamp):null;
+  let previous;
   const check=()=>{if(cancelled())throw Error('已停止导出');if(failure)throw failure;};
   try{
     if(type==='webm'){
@@ -68,22 +86,30 @@ export async function exportFrames({type,width,height,clip,progress,cancelled,dr
       });
     }
     for(let i=0;i<count;i++){
-      check();progress(i+1,count);await draw(i+start,canvas);check();
+      check();
+      let png=await cache?.read(i+start);
+      progress(i+1,count,png?'已续用':'');
+      const repeated=!png&&await draw(i+start,canvas);
+      check();
       if(encoder){
         const timestamp=Math.round(i*1e6/fps);
         const frame=new VideoFrame(canvas,{timestamp,duration:Math.round((i+1)*1e6/fps)-timestamp});
         try{encoder.encode(frame,{keyFrame:i%(fps*2)===0});}finally{frame.close();}
         if(encoder.encodeQueueSize>6)await encoder.flush();
       }else{
-        const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-        if(!png)throw Error('PNG 编码失败');
+        if(!png){
+          png=repeated&&previous||await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+          if(!png)throw Error('PNG 编码失败');
+          previous=png;
+          await cache?.save(i+start,png);
+        }
         const file=new File('frame_'+String(i+start).padStart(6,'0')+'.png');
         archive.add(file);file.push(new Uint8Array(await png.arrayBuffer()),true);
         if(size>1024**3)throw Error('PNG 序列超过 1 GiB，请分段导出');
       }
-      if(i%3===0)await new Promise(r=>requestAnimationFrame(r));
+      if(i%8===0)await new Promise(r=>setTimeout(r,0));
     }
     if(encoder){await encoder.flush();check();download(mux.finish(),'Arachne-'+start+'-'+end+'.webm');}
-    else{check();archive.end();check();}
+    else{check();archive.end();check();await cache?.clear();}
   }finally{if(encoder&&encoder.state!=='closed')encoder.close();canvas.width=canvas.height=1;}
 }

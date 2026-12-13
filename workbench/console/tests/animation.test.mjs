@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {frameWindow,moveWindow} from '../public/animation-sheet.mjs';
-import {applyProjectRender,sampleAnimation,animationCurve,restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
+import {channelKey,arrangeKeys,splitKeys,keyId} from '../public/animation-keys.mjs';
+import {applyProjectRender,sampleAnimation,animationFrames,animationCurve,restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
 import {drawPose,animatedLights} from '../public/animation-view.mjs';
 import {keyed,blankClip} from '../public/animation-session.mjs';
 import {leaves,workspacePreset} from '../public/workspace-state.mjs';
@@ -64,4 +65,54 @@ test('keyed lights preserve the authored lighting and untouched lamps',()=>{
   const frame=animatedLights(source,[{kind:'light',target:'main',values:[1,2,3,5]}]);
   assert.equal(frame.lights[0].intensity,5);assert.equal(source.lights[0].intensity,2);
   assert.strictEqual(frame.lights[1],source.lights[1]);
+});
+
+const body={kind:'object',target:'Scanner'};
+const zero=[0,0,0,0,0,0,1,1,1];
+const axisKey=(clip,frame,i,v)=>{
+  const values=zero.slice();values[i]=v;
+  return channelKey(clip,body,{frame,values,interpolation:'linear'},[i],zero);
+};
+test('sparse tracks sample independent axes and rotation limits across batches',()=>{
+  let c=axisKey(blankClip(),1,0,0);
+  c=axisKey(c,11,0,10);c=axisKey(c,6,5,30);c=axisKey(c,10,5,90);
+  c.tracks[0].limits=[[-90,90],[-90,90],[-45,45]];
+  const batch=animationFrames(c,1,11);
+  assert.equal(batch[5][0].values[0],5);
+  assert.equal(batch[8][0].values[5],45);
+  assert.equal(batch[8][0].values[0],8);
+  for(let i=0;i<11;i++)assert.deepEqual(batch[i],sampleAnimation(c,i+1));
+  const t=c.tracks[0];
+  t.muted=true;assert.equal(sampleAnimation(c,5).length,0);
+  t.muted=false;t.solo=true;c=insert(c,target,1,[1]);
+  assert.deepEqual(sampleAnimation(c,5).map(t=>t.target),['Scanner']);
+});
+test('box retiming splits channels without touching neighbors, conflicts or locked tracks',()=>{
+  const clip=insert(insert(blankClip(),body,1,zero),body,11,zero);
+  const set=new Set([keyId(body,1,0),keyId(body,11,0)]);
+  const {next}=arrangeKeys(clip,set,{scale:2,pivot:1});
+  assert.deepEqual(next.tracks[0].keys.map(k=>k.frame),[1,11,21]);
+  assert.ok(!next.tracks[0].keys[1].channels.includes(0));
+  const clipboard=splitKeys(clip,set,true).picked;
+  assert.throws(()=>arrangeKeys(clip,set,{clipboard,offset:10}),/已有/);
+  assert.equal(arrangeKeys(clip,set,{clipboard,offset:5}).next.tracks[0].keys.length,4);
+  clip.tracks[0].locked=true;
+  assert.throws(()=>arrangeKeys(clip,set,{remove:true}),/锁定/);
+  assert.equal(clip.tracks[0].keys.length,2);
+});
+test('markers, preview bounds, smooth paths and individual curve handles persist',()=>{
+  const clip=insert(insert(blankClip(),body,1,zero),body,11,[10,0,0,0,0,0,1,1,1]);
+  const t=clip.tracks[0];t.path=true;
+  assert.ok(sampleAnimation(clip,3)[0].values[0]<2);
+  delete t.path;
+  t.keys[0].curves={0:{mode:'bezier',right:[.25,7]}};
+  t.keys[1].curves={0:{mode:'bezier',left:[.25,0]}};
+  clip.preview=[3,8];clip.markers=[{name:'Cut',frame:7,camera:[1,0,0,0,0,0,0,1,0,40,1,0]}];
+  assert.ok(sampleAnimation(clip,6)[0].values[0]>5);
+  assert.equal(sampleAnimation(clip,6).length,1);
+  assert.equal(sampleAnimation(clip,7)[1].kind,'camera');
+  const paint={base:{color:'#111111',metallic:0,roughness:.5},layers:[],assets:{}};
+  applyProjectRender(paint,{op:'animation',clip});
+  assert.deepEqual(restoreArchivedPaint(paint).animation,clip);
+  assert.throws(()=>sampleAnimation({...clip,preview:[12,2]},5));
 });

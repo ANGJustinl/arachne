@@ -1,4 +1,5 @@
-import {sampleAnimation} from './paint-delivery-options.mjs';
+import {channelKey,arrangeKeys,splitKeys,keyId,hasChannel} from './animation-keys.mjs';
+import {animationFrames,sampleAnimation} from './paint-delivery-options.mjs';
 import {packCamera} from './animation-view.mjs';
 
 export const labels={camera:'摄像机',object:'物体',light:'灯光',material:'材质',opacity:'图层不透明度'};
@@ -20,6 +21,9 @@ export function createSession(project,getView,error){
   let frame=1,clip=blankClip(),current={kind:'camera',target:'view'},draft=null;
   let mode='orbit',parent='',pose=[],id,revision,playing=false,loop=true,raf=0,disposed=false;
   let generation=0,playback=0,controller,exporting=false,cancelled=false,writing=false,previousView,focus='',missing='';
+  let auto=false,tool='',trail=false,batch,paintKey='',resolved,rest,readyTargets;
+  let selection=new Set(),clipboard=[],preCut;
+  let inactiveCache,filter='';
   const listeners=new Set(),doc=()=>project.document;
   const track=()=>clip.tracks.find(t=>same(t,current));
   const key=()=>track()?.keys.find(k=>k.frame===frame);
@@ -41,6 +45,14 @@ export function createSession(project,getView,error){
     if(draft)return draft;
     const found=pose.find(p=>same(p,current));
     if(found)return found.values;
+    if(track()){
+      if(inactiveCache?.t!==track()||inactiveCache.frame!==frame)
+        inactiveCache={t:track(),frame,values:sampleAnimation({...clip,markers:[],tracks:[{...track(),muted:false}]},frame)[0].values};
+      return inactiveCache.values;
+    }
+    return initial();
+  }
+  function initial(){
     const {kind,target}=current;
     if(kind==='camera')return packCamera(camera());
     if(kind==='light'){
@@ -52,11 +64,25 @@ export function createSession(project,getView,error){
   }
   function stop(){
     playback++;cancelAnimationFrame(raf);
-    if(playing){playing=false;tell('play');}
+    if(playing){playing=false;tell('play');preview();}
   }
   function sample(){
-    draft=null;
-    pose=clip.tracks.length?sampleAnimation(clip,frame):[];
+    draft=null;rest=null;
+    resolved??={...clip,markers:(clip.markers||[]).map(m=>{
+      const camera=doc()?.paint.renderBookmarks?.find(b=>b.id===m.bookmark)?.camera;
+      return camera?{...m,camera:packCamera(camera)}:m;
+    })};
+    if(!clip.tracks.length&&!clip.markers?.length)pose=[];
+    else if(batch&&frame>=batch.start&&frame<batch.start+batch.data.length)pose=batch.data[frame-batch.start];
+    else if(playing||exporting){
+      const count=Math.min(32,clip.end-frame+1,Math.ceil(512/Math.max(1,clip.tracks.length)));
+      batch={start:frame,data:animationFrames(resolved,frame,count)};
+      pose=batch.data[0];
+    }else pose=sampleAnimation(resolved,frame);
+    if(!clip.tracks.some(t=>t.kind==='camera'||t.solo)&&resolved.markers.some(m=>m.camera)){
+      preCut??=packCamera(doc()?.paint.renderCamera||camera());
+      if(!pose.some(t=>t.kind==='camera'))pose=[...pose,{kind:'camera',target:'view',values:preCut}];
+    }
     parent=track()?.parent||'';
     const near=track()?.keys.findLast(k=>k.frame<=frame)??track()?.keys[0];
     mode=near?.interpolation??(current.kind==='camera'?'orbit':'smooth');
@@ -64,31 +90,44 @@ export function createSession(project,getView,error){
   async function display(){
     const view=getView(),d=doc();
     if(!view||disposed||!d)return;
+    if(view!==previousView){paintKey='';previousView?.animationTools?.(null);}
     previousView=view;
-    const next=draft?[...pose.filter(p=>!same(p,current)),{...current,values:draft,parent:parent||null}]:pose;
+    const active=track(),enabled=!active?.muted&&(active?.solo||!clip.tracks.some(t=>t.solo));
+    const next=draft&&enabled?[...pose.filter(p=>!same(p,current)),{...current,values:draft,parent:parent||null,aim:active?.aim}]:pose;
     const token=++generation;
     controller?.abort();
     const operations=[];
     const absent=[];
+    readyTargets??=new Map();
+    const available=(kind,id)=>{
+      if(!readyTargets.has(kind))readyTargets.set(kind,new Set(entries(kind).map(([id])=>id)));
+      return readyTargets.get(kind).has(id);
+    };
     for(const t of next){
-      if(!entries(t.kind).some(([name])=>name===t.target)){absent.push(t.target);continue;}
-      if(t.parent&&!entries('object').some(([name])=>name===t.parent))absent.push(t.parent);
+      if(!available(t.kind,t.target)){absent.push(t.target);continue;}
+      for(const id of [t.parent,t.aim])if(id&&!available('object',id))absent.push(id);
       if(t.kind==='opacity')operations.push({id:t.target,opacity:t.values[0]});
     }
     missing=absent.length?'未找到动画目标 · '+absent.join('、'):'';
     if(exporting&&missing)throw Error(missing);
-    view.animationFrame(next);
-    if(!operations.length){view.setAnimationPaint(null);return;}
+    view.animationFrame(next,playing);
+    view.animationTools?.(exporting||playing||!current.target?null:{
+      current,tool:track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
+      update:(v,indices,done)=>api.edit(v,indices,done)
+    });
+    if(!operations.length){paintKey='';view.setAnimationPaint(null);return;}
     const size=exporting?512:256;
-    controller=new AbortController();
+
     const body=JSON.stringify({revision:d.revision,textureSet:d.textureSetName,animationOpacity:operations,format:'pbr8',uvGuide:true,resolution:size});
     try{
+      if(paintKey===body)return;
+      controller=new AbortController();
       const response=await fetch('/api/projects/'+d.id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:controller.signal});
       if(!response.ok)throw Error((await response.json()).error||'无法更新图层动画');
       const bytes=new Uint8Array(await response.arrayBuffer());
       if(token!==generation||disposed)return;
       if(bytes.length!==size*size*15)throw Error('材质修订已变化，请重新预览');
-      view.setAnimationPaint(bytes,size);
+      view.setAnimationPaint(bytes,size);paintKey=body;
     }catch(e){if(e.name!=='AbortError')throw e;}
   }
   const preview=()=>display().catch(e=>{stop();error(e);});
@@ -107,10 +146,11 @@ export function createSession(project,getView,error){
     if(id!==d.id||revision!==d.revision){
       if(exporting)cancelled=true;
       stop();
-      clip=d.paint.animation??blankClip();
+      clip=d.paint.animation??blankClip();batch=resolved=readyTargets=null;
+      if(!writing)selection.clear();
       if(id!==d.id){
         frame=clip.start;current=clip.tracks.length?{kind:clip.tracks[0].kind,target:clip.tracks[0].target}:{kind:'camera',target:'view'};
-        focus='';
+        focus='';preCut=null;clipboard=[];tool='';
       }
       id=d.id;revision=d.revision;seek(frame,'all');
     }else if(previousView!==getView()&&!exporting){preview();tell();}
@@ -118,19 +158,32 @@ export function createSession(project,getView,error){
   async function write(next,at=frame){
     if(writing||exporting)return;
     stop();writing=true;
+    if(next.preview&&(next.preview[0]<next.start||next.preview[1]>next.end))next={...next,preview:undefined};
     try{
       const result=await project.commands([{op:'animation',clip:next}],project.origin());
       if(!disposed&&result?.id===id){sync();seek(at,'all');}
     }catch(e){error(e);seek(frame,'all');}finally{writing=false;}
   }
-  function save(){
+  function protect(t=track()){
+    if(!t?.locked)return false;
+    error(Error('轨道已锁定'));return true;
+  }
+  function save(channels){
+    if(protect())return;
     if(!current.target)return error(Error('请先选择动画目标'));
     const v=current.kind==='camera'&&!draft?packCamera(camera()):values();
     const ease=key()?.ease;
-    write(keyed(clip,current,{frame,values:v,interpolation:mode,...(ease?{ease}:{})},parent));
+    const k={frame,values:v,interpolation:mode,...(ease?{ease}:{}),...(key()?.curves?{curves:key().curves}:{})};
+    if(Array.isArray(channels)){
+      const next=channelKey(clip,current,k,channels,rest||track()?.rest||initial());
+      const t=next.tracks.find(t=>same(t,current));
+      if(parent)t.parent=parent;
+      write(next);
+    }else write(keyed(clip,current,k,parent));
   }
   function changeKey(patch){
-    if(!key())return;
+    if(!key()||protect())return;
+    if(patch.remove)selection.clear();
     const n=patch.frame??frame;
     if(n!==frame&&track().keys.some(k=>k.frame===n))return error(Error('该帧已有关键帧'));
     const next=structuredClone(clip),t=next.tracks.find(t=>same(t,current));
@@ -143,14 +196,15 @@ export function createSession(project,getView,error){
   function play(){
     if(exporting)return;
     if(playing)return stop();
-    if(frame===clip.end)seek(clip.start);
-    const run=++playback,base=frame,began=performance.now(),length=clip.end-clip.start+1;
+    const [from,to]=clip.preview||[clip.start,clip.end];
+    if(frame>=to||frame<from)seek(from);
+    const run=++playback,base=frame,began=performance.now(),length=to-from+1;
     playing=true;tell('play');
     const tick=async now=>{
       if(!playing||disposed||run!==playback)return;
       let n=base+Math.floor(Math.max(0,now-began)*clip.fps/1000);
-      if(n>clip.end&&!loop){seek(clip.end);stop();return;}
-      n=clip.start+(n-clip.start)%length;
+      if(n>to&&!loop){seek(to);stop();return;}
+      n=from+(n-from)%length;
       if(n!==frame){
         frame=n;sample();tell('frame');
         try{await display();}catch(e){stop();error(e);return;}
@@ -159,20 +213,29 @@ export function createSession(project,getView,error){
     };
     raf=requestAnimationFrame(tick);
   }
-  async function output(type,width,height,progress){
+  async function output(type,width,height,progress,options={}){
     stop();
     const view=getView();
     if(!view)throw Error('请等待三维视口载入');
     const before=frame,snapshot=clip;
     exporting=true;cancelled=false;
+    const liveCamera=clip.tracks.some(t=>t.kind==='camera'&&!t.muted&&(!clip.tracks.some(o=>o.solo)||t.solo));
+    const stamp=JSON.stringify([doc().id,doc().revision,doc().textureSetName,width,height,options,clip,
+      liveCamera?null:preCut||view.readCamera(),view.animationSettings?.()]);
     try{
       const {exportFrames}=await import('./animation-export.mjs');
-      await exportFrames({type,width,height,clip:snapshot,progress,cancelled:()=>cancelled||disposed,
+      const stopped=()=>cancelled||disposed;
+      const capture=view.beginAnimationExport(width,height,options,stopped);
+      let last='';
+      try{await exportFrames({type,width,height,clip:snapshot,progress,cancelled:stopped,stamp,options,
         draw:async(n,canvas)=>{
-          frame=n;sample();await display();
+          frame=n;sample();
+          const signature=JSON.stringify(pose);
+          if(signature===last)return true;
+          await display();
           if(cancelled||disposed||view!==getView())throw Error('已停止导出');
-          view.captureAnimation(canvas);
-        }});
+          await capture.draw(canvas);last=signature;
+        }});}finally{capture.close();}
     }finally{exporting=false;if(!disposed)seek(before,'all');}
   }
   function sceneSelection(){
@@ -192,14 +255,46 @@ export function createSession(project,getView,error){
     if(e.kind==='project')sync();
     if(e.kind==='scene'||e.kind==='sceneElement'){sync();sceneSelection();}
   });
+  function patchTrack(t,patch){
+    const dest=clip.tracks.find(o=>same(o,t));
+    if(!dest||(!('locked' in patch||'solo' in patch||'muted' in patch)&&protect(dest)))return;
+    write({...clip,tracks:clip.tracks.map(x=>x===dest?{...x,...patch}:x)});
+  }
+  function batchEdit(opts){
+    try{
+      if(!selection.size&&!opts.clipboard)return;
+      const {next,selected}=arrangeKeys(clip,selection,opts);
+      selection=selected;write(next,opts.at??frame);
+    }catch(e){error(e);}
+  }
+  function marker(remove=false){
+    const list=clip.markers||[],old=list.find(m=>m.frame===frame);
+    const name=remove?'':prompt('时间标记名称',old?.name||'标记 '+frame)?.trim();
+    if(!remove&&!name)return;
+    const markers=list.filter(m=>m!==old);
+    if(name)markers.push({...old,name,frame});
+    write({...clip,markers:markers.sort((a,b)=>a.frame-b.frame)});
+  }
+  function transform(v){tool=tool===v?'':v;preview();tell('tool');}
   const keys=e=>{
-    if(exporting||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true],dialog')||document.querySelector('dialog[open]'))return;
+    if(exporting||e.altKey||e.target.closest?.('input,textarea,select,[contenteditable=true],dialog')||document.querySelector('dialog[open]'))return;
     if(e.target.closest?.('[role=listbox],[role=menu],.custom-select[aria-expanded=true]')||document.querySelector('.custom-select.open'))return;
     const local=e.target.closest?.('[data-editor="timeline"],[data-editor="motion"]');
     if(!local&&!document.querySelector('[data-workspace="animation"]'))return;
     const k=e.key.toLowerCase();
-    const fn=k===' '?play:k==='i'?save:k==='arrowleft'?()=>api.jump(-1,e.shiftKey):k==='arrowright'?()=>api.jump(1,e.shiftKey):
-      local&&['backspace','delete'].includes(k)?()=>changeKey({remove:true}):null;
+    const mod=e.ctrlKey||e.metaKey;
+    let shortcut;
+    if(local&&mod&&k==='c')shortcut=()=>api.copy();
+    else if(local&&mod&&k==='v')shortcut=()=>api.paste();
+    else if(mod)return;
+    else if(local&&k==='a')shortcut=()=>api.selectAll();
+    else if(k==='escape')shortcut=()=>{selection.clear();tool='';preview();tell('tool');};
+    else if(local&&k==='m')shortcut=()=>marker();
+    else if(local&&k==='d'&&e.shiftKey)shortcut=()=>{api.copy();api.paste(1);};
+    else if(!local&&current.kind==='object'&&['g','r','s'].includes(k))shortcut=()=>transform(({g:'translate',r:'rotate',s:'scale'})[k]);
+    else if(local&&selection.size&&['delete','backspace'].includes(k))shortcut=()=>batchEdit({remove:true});
+    const fn=shortcut||(k===' '?play:k==='i'?save:k==='arrowleft'?()=>api.jump(-1,e.shiftKey):k==='arrowright'?()=>api.jump(1,e.shiftKey):
+      local&&['backspace','delete'].includes(k)?()=>changeKey({remove:true}):null);
     if(fn){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat||k.startsWith('arrow'))fn();}
   };
   window.addEventListener('keydown',keys,true);
@@ -207,6 +302,40 @@ export function createSession(project,getView,error){
     get mode(){return mode;},get parent(){return parent;},get loop(){return loop;},get exporting(){return exporting;},
     get missing(){return missing;},get dirty(){return !!draft;},get document(){return doc();},
     title,entries,values,track,key,select,write,save,changeKey,play,stop,output,sync,
+    patchTrack,marker,batchEdit,transform,
+    get auto(){return auto;},get tool(){return tool;},get trail(){return trail;},
+    toggleAuto(){auto=!auto;tell('tool');},
+    toggleTrail(){trail=!trail;preview();tell('tool');},
+    get selection(){return selection;},
+    setSelection(set){selection=set;tell('selection');},
+    filterTracks(value){filter=value;selection.clear();},
+    matches(t){return !filter||(labels[t.kind]+' '+title(t)+' '+t.target).toLowerCase().includes(filter);},
+    selectAll(){selection=new Set(clip.tracks.filter(t=>!t.locked&&api.matches(t)).flatMap(t=>t.keys.map(k=>keyId(t,k.frame))));tell('selection');},
+    copy(){clipboard=splitKeys(clip,selection,true).picked;},
+    paste(offset){
+      if(!clipboard.length)return error(Error('请先选择并复制关键帧'));
+      const start=Math.min(...clipboard.map(p=>p.key.frame));
+      batchEdit({clipboard,offset:offset??frame-start});
+    },
+    bind(id){
+      const shot=doc().paint.renderBookmarks?.find(b=>b.id===id);
+      const markers=(clip.markers||[]).filter(m=>m.frame!==frame);
+      const name=clip.markers?.find(m=>m.frame===frame)?.name||shot?.name||'标记 '+frame;
+      markers.push({frame,name,...(shot?{bookmark:id,camera:packCamera(shot.camera)}:{})});
+      write({...clip,markers:markers.sort((a,b)=>a.frame-b.frame)});
+    },
+    edit(v,indices,done=true){
+      if(exporting||protect())return;
+      if(!draft)rest=values().slice();
+      api.draft(v);
+      if(auto&&done&&indices.length)save(indices);
+    },
+    toggleChannel(i){
+      if(protect())return;
+      if(!draft&&key()&&hasChannel(key(),i)){
+        selection=new Set([keyId(current,frame,i)]);batchEdit({remove:true});
+      }else save([i]);
+    },
     seek(n){if(!exporting){stop();seek(n);}},
     jump(direction,keyOnly=true){
       if(exporting)return;
@@ -214,11 +343,16 @@ export function createSession(project,getView,error){
       seek(!keyOnly?frame+direction:direction<0?times.findLast(n=>n<frame)??clip.start:times.find(n=>n>frame)??clip.end);
     },
     setMode(value){mode=value;if(key())changeKey({interpolation:value});else tell();},
-    setParent(value){parent=value;save();},toggleLoop(){loop=!loop;tell('play');},
-    draft(v){if(exporting)return;stop();draft=v;preview();tell('draft');},
+    setParent(value){
+      if(protect())return;
+      parent=value;
+      if(track())patchTrack(track(),{parent:value||undefined});else save();
+    },toggleLoop(){loop=!loop;tell('play');},
+    draft(v){if(exporting||protect())return;stop();draft=v;preview();tell('draft');},
     capture(){api.draft(packCamera(camera()));},
     turntable(){
       if(clip.end===clip.start)return error(Error('请先增加结束帧'));
+      if(clip.tracks.some(t=>t.kind==='object'&&t.target==='*'&&t.locked))return error(Error('整个模型的轨道已锁定'));
       select('object','*');
       let next=structuredClone(clip);next.tracks=next.tracks.filter(t=>!same(t,current));
       for(const [n,z] of [[clip.start,0],[clip.end,360*(clip.end-clip.start)/(clip.end-clip.start+1)]]){
@@ -229,7 +363,7 @@ export function createSession(project,getView,error){
     cancel(){cancelled=true;controller?.abort();},
     attach(fn){listeners.add(fn);return ()=>{listeners.delete(fn);if(!listeners.size){
       disposed=true;stop();unsubscribe();api.cancel();window.removeEventListener('keydown',keys,true);
-      previousView?.setAnimationPaint(null);previousView?.animationFrame(null);
+      previousView?.animationTools?.(null);previousView?.setAnimationPaint(null);previousView?.animationFrame(null);
     }};},
     get disposed(){return disposed;}
   };

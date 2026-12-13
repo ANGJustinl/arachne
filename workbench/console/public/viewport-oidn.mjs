@@ -1,7 +1,7 @@
 import {DataTexture,FloatType,RGBAFormat} from 'three';
 import {restoreTraceAlpha} from './path-trace-display.mjs';
 
-async function loadFilter(){
+export async function loadFilter(){
   const {loadDenoiser}=await import('/vendor/oidn-webgpu/dist/oidn.js');
   return loadDenoiser('/oidn-rt-hdr.tza',{hdr:true});
 }

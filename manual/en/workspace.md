@@ -52,6 +52,14 @@ Use the editor-type button at the top left of any area to choose UV 编辑器 or
 
 **Objects and materials**　创建 360° 转台 makes a seamless turntable. Individual objects support relative transforms and parent following. Custom lights support position and intensity. Material factors multiply existing maps. Layer opacity is composited on the current texture set. Press `I` to record edited values. Scrubbing and playback leave the original model intact. Remove orphaned tracks if you delete their targets.
 
-**Export**　Choose 导出动画 to render the frame range with real-time materials and no editor guides. Select WebM if the browser supports VP8 encoding or choose a ZIP of PNG frames. Split PNG sequences larger than 1 GiB into shorter frame ranges.
+**Individual channels**　Expand a track and use the diamond beside a value to key or remove that channel. The red dot enables automatic keying for edited fields and object handles. In the viewport, use `G`, `R` or `S` to show move, rotation or scale handles. Drag to edit and press `Esc` to hide. M mutes a track, S solos it and the padlock prevents edits.
+
+**Retiming**　Shift-click or Shift-drag to select keys. Drag selected keys together or use Ctrl/Cmd+C and Ctrl/Cmd+V to paste at the playhead. Edit (编辑) offers offsets and time scaling around the current frame. Conflicting edits are rejected together. The graph overlays related axes. Pick a component and key, then choose automatic smoothing or manual Bézier in Edit to adjust the handles.
+
+**Preview and cuts**　Edit sets a playback range without trimming the export. Press `M` to name a marker. A bound camera shot holds from its marker until the next cut. Remove the binding to restore the camera curve.
+
+**Paths and constraints**　轨迹 displays the motion trail. Under 运动路径与约束, capture a constant-speed path from the position keys of a track of the same type. It uses a snapshot between the first and last keys. Capture it again after editing the source or release it to restore the original keys. Limit object rotations by axis or aim a camera at an object origin.
+
+**Export**　Playback uses real-time materials. Pausing restores viewport shading. Export the full frame range using real-time materials or GPU path tracing with configurable samples and optional WebGPU OIDN. WebM requires VP8. Only PNG sequences support transparency and resuming. After interruption, repeat the export with the same project revision, camera and settings on the same site in the same browser. Clearing site data or storage pressure can remove saved frames. Split ZIP files larger than 1 GiB into shorter frame ranges.
 
 **CLI**　With the workbench running, use `arachne animation --project ID --json` to read the clip. Add `--frame 24` to sample frame 24. Use `arachne animation --project ID --from clip.json` to replace the entire clip in one undoable edit. Keep any tracks you want to retain in that file.

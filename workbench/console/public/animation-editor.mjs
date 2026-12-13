@@ -1,3 +1,5 @@
+import {animationFrames} from './paint-delivery-options.mjs';
+import {hasChannel} from './animation-keys.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
 import {createSession,labels,interpolation,same} from './animation-session.mjs';
@@ -38,6 +40,45 @@ const groups={
   opacity:[['不透明度',0,0,1]]
 };
 
+function constraints(body,s){
+  const t=s.track(),{kind}=s.current;
+  if(!['object','camera'].includes(kind))return;
+  const section=el('details','motion-section');
+  section.append(el('summary','','运动路径与约束'));
+  const key='motion-'+kind;
+  section.open=body.dataset.open===key;
+  section.ontoggle=()=>{if(section.isConnected)body.dataset.open=section.open?key:'';};
+  body.append(section);
+  if(!t){section.append(el('p','motion-tip','先插入一个关键帧'));return;}
+  const path=button('沿位置关键帧平滑行进',()=>s.patchTrack(t,{path:!t.path}),'motion-wide');
+  path.setAttribute('aria-pressed',!!t.path);section.append(path);
+  if(t.route){
+    section.append(button('解除匀速路径',()=>s.patchTrack(t,{route:undefined}),'motion-wide'));
+  }else{
+    const sources=s.clip.tracks.filter(o=>o.kind===kind&&o.keys.length>1&&!o.route);
+    if(sources.length)field(section,'沿路径运动',select('沿路径运动',[['','选择位置轨道'],...sources.map(o=>[o.target,s.title(o)])],'',v=>{
+      const source=sources.find(o=>o.target===v);
+      if(!source)return;
+      const start=source.keys[0].frame,end=source.keys.at(-1).frame;
+      const points=animationFrames({start,end,fps:s.clip.fps,tracks:[{...source,muted:false}]},start,128,(end-start)/127)
+        .map(p=>p[0].values.slice(0,3));
+      s.patchTrack(t,{route:{start,end,points}});
+    }));
+  }
+  if(kind==='camera'){
+    field(section,'跟踪物体',select('跟踪物体',[['','无'],...s.entries('object')],t.aim||'',v=>s.patchTrack(t,{aim:v||undefined})));
+  }else{
+    const limits=button('限制旋转',()=>s.patchTrack(t,{limits:t.limits?undefined:[[-180,180],[-180,180],[-180,180]]}),'motion-wide');
+    limits.setAttribute('aria-pressed',!!t.limits);section.append(limits);
+    t.limits?.forEach((range,i)=>{
+      const axis='XYZ'[i],pair=el('div','motion-actions');
+      range.forEach((v,j)=>pair.append(num(axis+(j?' 最大角度':' 最小角度'),v,j?range[0]:-100000,j?100000:range[1],.1,x=>{
+        const limits=structuredClone(t.limits);limits[i][j]=x;s.patchTrack(t,{limits});
+      })));
+      field(section,axis+' 范围 °',pair);
+    });
+  }
+}
 function inspector(ctx,s){
   const body=el('div','motion-inspector editor-scroll');ctx.host.append(body);
   const counter=el('span','motion-time');ctx.tools.append(counter);
@@ -45,7 +86,7 @@ function inspector(ctx,s){
   function sync(reason){
     const {kind,target}=s.current;
     counter.textContent='帧 '+s.frame;
-    const token=JSON.stringify([kind,target,s.document?.id,s.document?.revision,s.entries(kind).length]);
+    const token=JSON.stringify([kind,target,s.document?.id,s.document?.revision]);
     if(body.dataset.kind!==kind){body.scrollTop=0;body.dataset.kind=kind;}
     if(token!==signature||reason==='all'){
       signature=token;inputs=[];body.replaceChildren();
@@ -70,13 +111,23 @@ function inspector(ctx,s){
       if(kind==='object'&&target!=='*'){
         field(body,'跟随父物体',select('跟随父物体',[['','无'],...s.entries('object').filter(([k])=>k!=='*'&&k!==target)],s.parent,v=>s.setParent(v)));
       }
+      if(kind==='object'){
+        const tools=el('div','motion-actions');
+        for(const [tool,name] of [['translate','移动 G'],['rotate','旋转 R'],['scale','缩放 S']]){
+          const b=button(name,()=>s.transform(tool));b.dataset.transform=tool;
+          b.disabled=!!s.track()?.locked||!!s.track()?.route&&tool==='translate';tools.append(b);
+        }
+        body.append(tools);
+      }
       body.append(el('h4','',kind==='object'?'相对变换':'关键帧参数'));
       const values=s.values();
       for(const [name,index,min,max] of groups[kind]){
         const n=num(name,values[index],min,max,.01,x=>{
-          const v=s.values().slice();v[index]=x;s.draft(v);
+          const v=s.values().slice();v[index]=x;s.edit(v,[index]);
         });
-        n.dataset.scrubNumber='';n.dataset.scrubSpeed='.01';inputs.push([n,index]);field(body,name,n);
+        n.dataset.scrubNumber='';n.dataset.scrubSpeed='.01';const cell=el('div','motion-key-field');
+        const dot=button(name+' 独立关键帧',()=>s.toggleChannel(index),'motion-dot','◇');
+        cell.append(n,dot);inputs.push([n,index,dot]);field(body,name,cell);
       }
       body.append(el('h4','','关键帧'));
       mode=field(body,'插值方式',select('插值方式',Object.entries(kind==='camera'?{orbit:'环绕目标',...interpolation}:interpolation),s.mode,v=>s.setMode(v)));
@@ -88,13 +139,21 @@ function inspector(ctx,s){
         s.turntable();
       },'motion-wide');
       body.append(wide);
+      constraints(body,s);
       body.querySelectorAll('select').forEach(n=>enhanceSelectMenu(n));
     }
-    if(!insert)return;
+    if(!insert||reason==='selection')return;
     const v=s.values();
-    for(const [n,i] of inputs)if(n!==document.activeElement)n.value=Number(v[i].toFixed(5));
+    const k=s.key(),locked=!!s.track()?.locked;
+    for(const [n,i,dot] of inputs){
+      if(n!==document.activeElement)n.value=Number(v[i].toFixed(5));
+      const on=!!k&&hasChannel(k,i);
+      dot.textContent=on?'◆':'◇';dot.dataset.on=on;n.disabled=dot.disabled=locked||!!s.track()?.route&&i<3;
+    }
+    for(const b of body.querySelectorAll('[data-transform]'))b.setAttribute('aria-pressed',s.tool===b.dataset.transform);
+    insert.disabled=locked;
     insert.textContent=(s.dirty?'● ':'')+(s.key()?'更新关键帧':'插入关键帧');
-    remove.disabled=!s.key();mode.value=s.mode;syncSelectMenu(mode);
+    remove.disabled=locked||!s.key();mode.value=s.mode;syncSelectMenu(mode);
   }
   return sync;
 }
@@ -103,21 +162,36 @@ function exporter(ctx,s){
   const dialog=el('dialog','motion-export'),header=el('header','','导出动画');
   const body=el('div','motion-inspector'),foot=el('footer','motion-actions');
   const info=el('output','motion-tip');
-  const format=field(body,'格式',select('动画格式',[['webm','WebM · VP8'],['png','PNG 序列 · ZIP']],'webm',()=>{}));
+  const engine=field(body,'渲染方式',select('渲染方式',[['raster','实时材质'],['trace','GPU 路径追踪']],'raster',()=>update()));
+  const format=field(body,'格式',select('动画格式',[['webm','WebM · VP8'],['png','PNG 序列 · ZIP']],'webm',()=>update()));
   const size=field(body,'输出尺寸',select('动画输出尺寸',['1920×1080','1280×720','1080×1920','1080×1080','640×360'].map(v=>[v,v]),'1920×1080',()=>{}));
+  let samples=16;
+  const count=field(body,'每帧采样',num('每帧采样',16,1,4096,1,v=>samples=v));
+  const toggle=(label,on=false)=>{
+    const n=el('input','');n.type='checkbox';n.checked=on;n.setAttribute('aria-label',label);return field(body,label,n);
+  };
+  const oidn=toggle('OIDN 降噪'),alpha=toggle('透明背景'),resume=toggle('断点续渲',true);
+  function update(){
+    for(const n of [count,oidn])n.parentNode.hidden=engine.value!=='trace';
+    for(const n of [alpha,resume])n.parentNode.hidden=format.value!=='png';
+    info.textContent=(s.clip.end-s.clip.start+1)+' 帧 · '+s.clip.fps+' fps'+(format.value==='png'?' · 续渲仅限本机同一修订和设置':'');
+  }
   const cancel=button('取消',()=>s.exporting?s.cancel():dialog.close());
   const go=button('开始导出',async()=>{
     const [w,h]=size.value.split('×').map(Number);
-    go.disabled=true;format.disabled=size.disabled=true;[size,format].forEach(n=>syncSelectMenu(n));
-    try{await s.output(format.value,w,h,(n,count)=>info.textContent='正在导出 '+n+' / '+count);dialog.close();}
+    const busy=b=>{for(const n of [go,format,size,engine,count,oidn,alpha,resume])n.disabled=b;[size,format,engine].forEach(n=>syncSelectMenu(n));};
+    busy(true);info.textContent='准备渲染…';
+    const trace=engine.value==='trace',png=format.value==='png';
+    const options={trace,samples:trace?samples:1,oidn:trace&&oidn.checked,transparent:png&&alpha.checked,resume:png&&resume.checked};
+    try{await s.output(format.value,w,h,(n,count,status)=>info.textContent=(status||'正在导出')+' '+n+' / '+count,options);dialog.close();}
     catch(e){info.textContent=e.message;}
-    finally{go.disabled=false;format.disabled=size.disabled=false;[size,format].forEach(n=>syncSelectMenu(n));}
+    finally{busy(false);}
   },'motion-primary');
   dialog.oncancel=e=>{if(s.exporting){e.preventDefault();s.cancel();}};
   body.append(info);foot.append(cancel,go);dialog.append(header,body,foot);document.body.append(dialog);
-  [size,format].forEach(n=>enhanceSelectMenu(n));
+  [size,format,engine].forEach(n=>enhanceSelectMenu(n));
   return {open(){
-    s.stop();info.textContent='实时材质 · '+(s.clip.end-s.clip.start+1)+' 帧 · '+s.clip.fps+' fps';dialog.showModal();
+    s.stop();update();dialog.showModal();
   },dispose(){s.cancel();dialog.remove();}};
 }
 
@@ -136,6 +210,45 @@ function glyph(icon){
   svg.innerHTML=motionIcons[icon];
   return svg;
 }
+function openTools(ctx,s,index){
+  s.stop();
+  const dialog=el('dialog','motion-export'),body=el('div','motion-inspector');
+  const panel=el('header','','关键帧与时间标记 · 第 '+s.frame+' 帧');
+  const run=fn=>()=>{dialog.close();fn();};
+  const row=(...actions)=>{
+    const r=el('div','motion-actions');body.append(r);
+    for(const [name,fn] of actions)r.append(button(name,run(fn)));
+  };
+  const [a,b]=s.clip.preview||[s.clip.start,s.clip.end];
+  body.append(el('p','motion-tip','Shift 点选或拖框多选 · 已选 '+s.selection.size+' 项'));
+  row(['全选',s.selectAll],['复制',s.copy],['粘贴',()=>s.paste()],['删除所选',()=>s.batchEdit({remove:true})]);
+  let factor=1,offset=0;
+  field(body,'移动帧数',num('移动帧数',0,-100000,100000,1,x=>offset=x));
+  field(body,'时间缩放 %',num('时间缩放百分比',100,1,10000,.1,x=>factor=x/100));
+  row(['以当前帧为中心应用',()=>s.batchEdit({offset,scale:factor,pivot:s.frame})]);
+  const i=Number(index),key=s.key();
+  if(key&&hasChannel(key,i)){
+    const label=groups[s.current.kind].find(([,axis])=>axis===i)?.[0];
+    body.append(el('h4','',label+' · 独立插值'));
+    const modes=[['auto','自动平滑'],['bezier','手动贝塞尔'],['linear','线性'],['step','恒定']];
+    row(...modes.map(([mode,name])=>[name,()=>s.changeKey({curves:{...key.curves,[i]:{mode}}})]));
+  }
+  body.append(el('h4','','局部预览'));
+  let lo=a,hi=b;
+  field(body,'预览起点',num('预览起点',a,s.clip.start,s.clip.end,1,x=>lo=x));
+  field(body,'预览终点',num('预览终点',b,s.clip.start,s.clip.end,1,x=>hi=x));
+  row(['使用预览范围',()=>lo<=hi?s.write({...s.clip,preview:[lo,hi]},lo):ctx.error(Error('预览起点不能大于终点'))],
+      ['恢复全段',()=>s.write({...s.clip,preview:undefined})]);
+  const markers=s.clip.markers||[],mark=markers.find(m=>m.frame===s.frame);
+  body.append(el('h4','','标记与切镜'));
+  row([mark?'重命名标记':'添加标记',()=>s.marker()],['删除标记',()=>s.marker(true)]);
+  const shots=s.document.paint.renderBookmarks||[];
+  field(body,'绑定机位',select('绑定机位',[['','无'],...shots.map(b=>[b.id,b.name])],mark?.bookmark||'',v=>run(()=>s.bind(v))()));
+  if(markers.length)field(body,'跳至标记',select('跳至标记',[['','选择标记'],...markers.map(m=>[m.frame,m.frame+' · '+m.name])],'',v=>run(()=>s.seek(+v))()));
+  dialog.append(panel,body,button('关闭',()=>dialog.close(),'motion-wide'));document.body.append(dialog);
+  dialog.onclose=()=>{dialog.remove();ctx.host.querySelector('canvas')?.focus();};
+  dialog.showModal();dialog.querySelectorAll('select').forEach(n=>enhanceSelectMenu(n));
+}
 function timeline(ctx,s){
   const bar=el('div','motion-bar'),exp=exporter(ctx,s);
   const sheet=mountSheet(ctx,s,groups);
@@ -148,10 +261,16 @@ function timeline(ctx,s){
   play.title='播放或暂停 · 空格';
   const now=num('当前帧',1,0,100000,1,s.seek);
   const component=select('曲线通道',[],0,v=>sheet.component(Number(v)));
+  const auto=button('自动关键帧',s.toggleAuto,'motion-auto','●');
+  const trail=button('显示运动路径',s.toggleTrail,'motion-trail','轨迹');
+  const extras=button('关键帧与时间标记',()=>openTools(ctx,s,component.value),'motion-more','编辑 ▾');
+  component.addEventListener('motionaxis',e=>{
+    component.value=e.detail;syncSelectMenu(component);sheet.component(Number(e.detail));
+  });
   const edit=el('div','motion-edit'),transport=el('div','motion-transport'),range=el('div','motion-range');
   const add=icon('插入或更新关键帧 · I','add',s.save);
   const remove=icon('删除当前关键帧','remove',()=>s.changeKey({remove:true}));
-  edit.append(view,component,add,remove);
+  edit.append(view,component,extras,add,remove,auto,trail);
   transport.append(icon('起始帧','first',()=>s.seek(s.clip.start)),icon('上一关键帧','prev',()=>s.jump(-1)),play,
     icon('下一关键帧','prev',()=>s.jump(1),true),icon('结束帧','first',()=>s.seek(s.clip.end),true),loop,now);
   bar.append(edit,transport,range);
@@ -167,11 +286,13 @@ function timeline(ctx,s){
   output.innerHTML=workspaceIcons.download;output.append(el('span','','导出动画'));
   range.append(output);ctx.tools.append(bar);
   function sync(reason){
+    auto.setAttribute('aria-pressed',s.auto);
+    trail.setAttribute('aria-pressed',s.trail);
     now.value=s.frame;
     const symbol=s.playing?'pause':'play';
     if(play.dataset.icon!==symbol){play.replaceChildren(glyph(symbol));play.dataset.icon=symbol;}
     loop.setAttribute('aria-pressed',s.loop);
-    add.disabled=!s.current.target;remove.disabled=!s.key();
+    add.disabled=!s.current.target||!!s.track()?.locked;remove.disabled=!s.key()||!!s.track()?.locked;
     for(const [n,key] of fields)n.value=s.clip[key];
     const valueMode=view.value==='graph';
     const holder=component.closest('.custom-select')||component;
