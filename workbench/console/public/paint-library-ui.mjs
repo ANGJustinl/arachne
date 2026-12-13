@@ -208,7 +208,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
     if(isPersonal)return;
     const terms=searchTerms(search.value);
     const entries=filterSearch(Object.entries(doc.paint[kind]||{}).filter(([,item])=>eligible(item)),terms,([,item])=>searchText(item));
-    const key=JSON.stringify([project,kind,entries,terms]);
+    const key=JSON.stringify([project,kind,entries,terms,category.value]);
     if(key!==gridKey){
       gridKey=key;
       const focused=grid.contains(document.activeElement)?document.activeElement.dataset.resourceId:null;
@@ -224,8 +224,24 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
         tile.append(resourcePreview(kind,item,asset=>'/api/projects/'+doc.id+'/paint/assets/'+asset),el('span','library-name',item.name));
         return tile;
       }));
-      if(!entries.length)grid.append(el('p','library-empty',terms.length||category.value&&kind==='materials'?'没有匹配的资源':`还没有${kind==='materials'?'材质':'笔刷'}`));
+      if(!entries.length){
+        const filtered=terms.length||category.value&&kind==='materials';
+        const empty=el('div','library-empty');
+        if(filtered){
+          empty.append(el('span','','没有匹配的资源'),button('清除筛选',()=>{
+            search.value='';if(kind==='materials')setSelectValue(category,'');sync();rememberView();
+          }));
+        }else{
+          const label=kind==='materials'?'材质':'笔刷';
+          empty.append(el('span','','还没有'+label),button('新建'+label,()=>create.click()));
+          if(kind==='materials')empty.append(button('从贴图创建',()=>fromMaps.click()));
+        }
+        grid.append(empty);
+      }
       if(focused)grid.querySelector('[data-resource-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
+    }
+    if(!terms.length&&!(kind==='materials'&&category.value)){
+      for(const action of grid.querySelectorAll('.library-empty button'))action.disabled=!canEdit();
     }
     for(const tile of grid.querySelectorAll('.library-tile'))tile.setAttribute('aria-pressed',String(tile.dataset.resourceId===picked));
   }

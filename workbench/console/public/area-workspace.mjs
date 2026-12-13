@@ -1,6 +1,6 @@
 import {editorNames,workspacePreset,validateLayout,leaves,findNode,replaceNode,area,split,splitArea,changeEditor,closeArea,joinAreas,areaRelations,swapAreas,migrateLayerEditors,workspaceNames,workspaceLayoutFile,parseWorkspaceLayoutFile,adoptWorkspaceLayouts} from './workspace-state.mjs';
 import {dragWorkspaceCorner,dragWorkspaceDivider,stepWorkspaceDivider,workspaceDividerBorder} from './uv-selection-geometry.mjs';
-import {areaIcons,areaCaptions,chromeMenu,openChromeMenu} from './area-chrome.mjs';
+import {areaIcons,areaCaptions,panelSummary,chromeMenu,openChromeMenu} from './area-chrome.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
 import {compositionKey} from './text-input.mjs';
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
@@ -11,10 +11,25 @@ const showDividerRatio=(element,handle,ratio)=>{
   handle.setAttribute('aria-valuenow',String(Math.round(ratio*100)));
 };
 function enableHeaderScrolling(tools){
+  const pageButton=(direction,label)=>{
+    const button=el('button','area-header-page',direction<0?'‹':'›');
+    button.type='button';button.hidden=true;
+    button.setAttribute('aria-label',label);
+    button.title=label+' · 滚轮或中键拖动';
+    button.onclick=()=>{tools.scrollLeft+=direction*Math.max(40,tools.clientWidth-36);};
+    return button;
+  };
+  const left=pageButton(-1,'向左滚动工具栏'),right=pageButton(1,'向右滚动工具栏');
+  tools.before(left);tools.after(right);
   const overflow=()=>tools.scrollWidth>tools.clientWidth;
   const indicate=()=>{
-    tools.toggleAttribute('data-more-left',tools.scrollLeft>1);
-    tools.toggleAttribute('data-more-right',tools.scrollWidth-tools.clientWidth-tools.scrollLeft>1);
+    // Keep both buttons in the layout while scrolling so tools never jump.
+    const hidden=tools.scrollWidth<=tools.clientWidth+1;
+    if(left.hidden!==hidden)left.hidden=right.hidden=hidden;
+    left.disabled=tools.scrollLeft<=1;
+    right.disabled=tools.scrollWidth-tools.clientWidth-tools.scrollLeft<=1;
+    tools.toggleAttribute('data-more-left',!left.disabled);
+    tools.toggleAttribute('data-more-right',!right.disabled);
   };
   const resize=new ResizeObserver(indicate);resize.observe(tools);
   const changes=new MutationObserver(indicate);
@@ -207,10 +222,9 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     select.title=editorNames[area.editor]+' · 切换编辑器';
     enhanceSelectMenu(select,{menuClass:'editor-type-menu',optionIcon:option=>areaIcons[option.value],iconOnly:true});
     select.closest('.custom-select').classList.add('area-editor-picker');
-    const stopHeader=enableHeaderScrolling(tools);
     const context={host:body,root:section,header,tools,title,maximize:()=>maximize(area.id),areaId:area.id,workspaceName:name,state:structuredClone(area.states[area.editor]||{}),project,onChange:stateChanged,
       activate:()=>activate(area.id),error:showError};
-    const instance=registry.create(area.editor,context),view={section,select,body,instance,restore,stopHeader,summary:actions.querySelector('summary'),type:area.editor};views.set(area.id,view);
+    const instance=registry.create(area.editor,context),stopHeader=enableHeaderScrolling(tools),view={section,select,body,instance,restore,stopHeader,summary:actions.querySelector('summary'),type:area.editor};views.set(area.id,view);
     select.onchange=()=>{
       const pickerFocused=select.parentElement.contains(document.activeElement);
       if(!mutate(tree=>changeEditor(tree,area.id,select.value))){
@@ -263,20 +277,36 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     };
     return view;
   }
+  // Only adapt the stock inspector column. Never persist a ratio on window resize.
+  function displayRatio(node){
+    const width=root.clientWidth;
+    if(!width||node!==layouts[name]||node.axis!=='x'||node.ratio!==0.79||
+       node.first.first?.id!=='main'||!leaves(node.second).some(area=>area.id==='side-bottom'))return node.ratio;
+    return Math.min(node.ratio,Math.max(0.68,1-312/width));
+  }
+  function fitColumns(){
+    const node=layouts[name],element=root.firstElementChild;
+    if(element&&!maximized&&node.axis==='x'&&gesture?.kind!=='resize'){
+      showDividerRatio(element,element.children[1],displayRatio(node));
+    }
+  }
+  const resizeColumns=new ResizeObserver(fitColumns);
+  resizeColumns.observe(root);
   function divider(node,element){
     const handle=el('div','area-divider'),horizontal=node.axis==='x';
     handle.dataset.splitId=node.id;handle.dataset.axis=node.axis;handle.tabIndex=0;
     handle.setAttribute('role','separator');handle.setAttribute('aria-label',horizontal?'调整区域宽度':'调整区域高度');handle.setAttribute('aria-orientation',horizontal?'vertical':'horizontal');
     handle.setAttribute('aria-valuemin','5');handle.setAttribute('aria-valuemax','95');
     handle.title='拖动调整 · Ctrl 吸附 · Esc 取消';
-    showDividerRatio(element,handle,node.ratio);
+    showDividerRatio(element,handle,displayRatio(node));
     const position=event=>horizontal?event.clientX:event.clientY;
     const owns=event=>gesture?.owner===handle&&gesture.pointer===event.pointerId;
     handle.onpointerdown=event=>{
       if(event.button||!canAdjust())return;
       const extent=splitExtent(element,node.axis);
       if(!extent)return;
-      gesture={kind:'resize',pointer:event.pointerId,ratio:node.ratio,previewRatio:node.ratio,start:position(event),extent,owner:handle,element};
+      const ratio=displayRatio(node);
+      gesture={kind:'resize',pointer:event.pointerId,ratio,previewRatio:ratio,start:position(event),extent,owner:handle,element};
       handle.setPointerCapture(event.pointerId);handle.dataset.resizing='';document.body.dataset.areaResizing=node.axis;event.preventDefault();
     };
     handle.onpointermove=event=>{
@@ -288,10 +318,10 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     };
     handle.onpointerup=event=>{
       if(!owns(event))return;
-      node.ratio=gesture.previewRatio;
+      if(gesture.previewRatio!==gesture.ratio)node.ratio=gesture.previewRatio;
       gesture=null;delete handle.dataset.resizing;delete document.body.dataset.areaResizing;
       if(handle.hasPointerCapture(event.pointerId))handle.releasePointerCapture(event.pointerId);
-      save();
+      fitColumns();save();
     };
     handle.onpointercancel=handle.onlostpointercapture=event=>{if(owns(event))cancelGesture();};
     handle.onkeydown=event=>{
@@ -299,8 +329,8 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
       if(![back,forward,'Home'].includes(key)||event.metaKey||event.altKey)return;
       event.preventDefault();event.stopPropagation();
       if(!canAdjust()){showError('请完成当前编辑或保存，再调整区域');return;}
-      node.ratio=stepWorkspaceDivider(node.ratio,splitExtent(element,node.axis),key==='Home'?0:key===back?-1:1,event.shiftKey);
-      showDividerRatio(element,handle,node.ratio);save();
+      node.ratio=stepWorkspaceDivider(displayRatio(node),splitExtent(element,node.axis),key==='Home'?0:key===back?-1:1,event.shiftKey);
+      showDividerRatio(element,handle,displayRatio(node));save();
     };
     handle.oncontextmenu=event=>{
       event.preventDefault();
@@ -351,12 +381,24 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
   }
   function cancelGesture(){
     const g=gesture;if(!g)return;gesture=null;delete document.body.dataset.areaResizing;
-    if(g.kind==='resize'){delete g.owner.dataset.resizing;showDividerRatio(g.element,g.owner,g.ratio);}
+    if(g.kind==='resize'){delete g.owner.dataset.resizing;showDividerRatio(g.element,g.owner,g.ratio);fitColumns();}
     else if(g.kind==='swap'){clearSwapTarget(g.id);clearSwapTarget(g.target);}
     else g.preview.remove();
     if(g.owner.hasPointerCapture(g.pointer))g.owner.releasePointerCapture(g.pointer);
   }
   const abort=new AbortController(),signal=abort.signal;
+  host.addEventListener('click',event=>{
+    if(event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey||event.shiftKey))return;
+    const summary=event.target.closest(panelSummary);
+    if(!summary||event.target.closest('button,input,select,a,label'))return;
+    const panel=summary.parentElement;
+    const peers=[...panel.parentElement.children].filter(item=>
+      item.matches('details')&&item.firstElementChild?.matches(panelSummary)&&item.getClientRects().length);
+    const solo=event.ctrlKey||event.metaKey,open=!panel.open;
+    event.preventDefault();
+    for(const item of peers)item.open=solo?item===panel:open;
+    summary.scrollIntoView({block:'nearest',inline:'nearest'});
+  },{signal});
   host.addEventListener('pointermove',event=>{hoverPoint=[event.clientX,event.clientY];},{capture:true,signal});
   host.addEventListener('pointerleave',()=>{hoverPoint=null;},{signal});
   window.addEventListener('keydown',event=>{
@@ -407,6 +449,6 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
       return view&&view.section===section&&!section.closest('[inert]')?view.instance:undefined;
     },
     get active(){return views.get(active)?.instance;},get name(){return name;},
-    dispose(){if(disposed)return;persist();disposed=true;abort.abort();cancelGesture();clearTimeout(timer);for(const id of [...views.keys()])disposeView(id);root.remove();notice.remove();recovery.remove();}
+    dispose(){if(disposed)return;persist();disposed=true;resizeColumns.disconnect();abort.abort();cancelGesture();clearTimeout(timer);for(const id of [...views.keys()])disposeView(id);root.remove();notice.remove();recovery.remove();}
   };
 }

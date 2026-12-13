@@ -2,7 +2,8 @@ import {updateTextureUsage} from './texture-resources.mjs';
 import {textureLayout} from './texture-layout.mjs';
 import {reduceMaterial} from './uv-selection-geometry.mjs';
 import {setupWorkbenchStatus} from './workbench-status.mjs';
-import {leaseHeader,leaseLibraryHeader,chromeButton} from './area-chrome.mjs';
+import {workspaceIcons} from './workspace-icons.mjs';
+import {areaIcons,leaseHeader,leaseLibraryHeader,chromeButton} from './area-chrome.mjs';
 import {compositionKey} from './text-input.mjs';
 import {enhanceSelectMenu} from './paint-select.mjs';
 import {createPaintColors,maskGray} from './paint-colors.mjs';
@@ -331,7 +332,20 @@ export function setupPaintAreas(hooks){
     if(surface?.objectId!=null)void view?.selectPickedObject(surface);
     syncWorkspaceButtons();hooks.remember();
   }
-  for(const b of document.querySelectorAll('[data-area-mode]'))b.onclick=()=>switchWorkspace(b.dataset.areaMode);
+  const buttons=[...document.querySelectorAll('[data-area-mode]')];
+  const icons={modeling:areaIcons.viewport,material:areaIcons.textureSets,drawing:workspaceIcons.brush,animation:areaIcons.timeline};
+  buttons.forEach((button,index)=>{
+    if(!button.querySelector('svg'))button.insertAdjacentHTML('afterbegin',icons[button.dataset.areaMode]);
+    button.onclick=()=>switchWorkspace(button.dataset.areaMode);
+    button.onkeydown=event=>{
+      if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+      const target={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:buttons.length-1}[event.key];
+      if(target==null)return;
+      event.preventDefault();event.stopPropagation();
+      const next=buttons[(target+buttons.length)%buttons.length];
+      if(!next.disabled&&!event.repeat){next.click();buttons.find(b=>b.dataset.areaMode===areas.name)?.focus({preventScroll:true});}
+    };
+  });
   $('open-render-settings').onclick=()=>areas.openEditor('renderSettings',{placement:'sidebar'});
   $('open-render-results').onclick=()=>areas.openEditor('renderResult');
   $('open-texture-sets').onclick=()=>{areas.openEditor('textureSets',{placement:'sidebar'});$('window-menu').open=false;};

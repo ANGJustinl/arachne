@@ -263,7 +263,12 @@
 .document-clipboard-notice:empty{display:none}
 .document-empty{position:absolute;inset:0;display:flex;justify-content:center;align-items:center;flex-direction:column;gap:12px;color:#aaa;font-size:13px}
 .document-empty[hidden]{display:none}
-.document-empty strong{color:#ddd;font-size:15px;font-weight:500}
+.document-start-icon svg{width:42px;height:42px;color:#888}
+.document-start-actions{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}
+#workspace .document-start-actions button{min-height:30px;padding:4px 16px;border:0;border-radius:4px;background:var(--chrome-button);color:white}
+#workspace .document-start-actions button:hover{background:var(--chrome-hover)}
+#workspace .document-start-actions button:first-child{background:var(--chrome-accent)}
+#workspace .document-start-actions button:first-child:hover{background:var(--chrome-accent-hover)}
 .document-colors{display:grid;justify-items:center;padding:7px 0 8px;border-top:1px solid #ffffff12;background:var(--chrome-panel-title)}
 .document-color-swatches{position:relative;width:40px;height:34px}
 .document-colors input{

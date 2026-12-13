@@ -339,7 +339,11 @@ export function createDocumentEditor(ctx,bridge){
   },{passive:false,signal});
   const sampleNotice=el('span','document-sample-status');
   sampleNotice.setAttribute('role','status');sampleNotice.hidden=true;
-  rail.setAttribute('aria-label','图像绘制工具');canvas.setAttribute('aria-label','图像文档画布');canvas.tabIndex=0;stage.tabIndex=0;stage.append(canvas,uvGuideImage,uvGuideNotice,empty,compass);empty.append(el('strong','','图像文档'),el('span','','新建图像，或从材质通道打开已有图像文档。'),button('新建图像',()=>create.click(),'创建第一个图像文档'),button('打开图像…',()=>openInput.click(),'从图片打开图像文档'));
+  rail.setAttribute('aria-label','图像绘制工具');canvas.setAttribute('aria-label','图像文档画布');canvas.tabIndex=0;stage.tabIndex=0;stage.append(canvas,uvGuideImage,uvGuideNotice,empty,compass);
+  const startActions=el('div','document-start-actions');
+  const symbol=el('span','document-start-icon');symbol.innerHTML=workspaceIcons.image;
+  startActions.append(button('新建图像',()=>create.click(),'创建第一个图像文档'),button('打开图像…',()=>openInput.click(),'从图片打开图像文档'));
+  empty.append(symbol,startActions,el('span','','也可从材质通道打开图像'));
   const controls=surfaceControls(el('div'),{drawing:true}),elements=controls.elements;
   elements['brush-erase'].checked=state.eraser===true;
   elements['brush-radius'].closest('label').hidden=true;
@@ -3135,6 +3139,7 @@ export function createImagePanel(type,ctx){
     cancelToneBands();
     key=next;renderedTarget=targetKey;
     const selected=project.imageContext?.documentId||'',documents=Object.entries(doc.paint.imageDocuments??{}),optionsKey=JSON.stringify([doc.id,documents.map(([id,d])=>[id,d.name])]);if(pickerOptionsKey!==optionsKey){pickerOptionsKey=optionsKey;picker.replaceChildren(new Option('选择图像文档',''),...documents.map(([id,d])=>new Option(d.name,id)));}picker.value=selected;syncSelectMenu(picker);
+    picker.closest('.custom-select').hidden=!documents.length;
     const busy=!!ctx.busy?.();
     const lockOwner=layer&&layerLockOwner(image.layers,layer);
     if(add){
@@ -3157,7 +3162,7 @@ export function createImagePanel(type,ctx){
       if(feedback){renderedRows=[];updateBatchFeedback();}
       bar=null;
       curveEditor?.dispose();curveEditor=null;
-      body.replaceChildren(el('p','document-muted','没有打开图像文档'));
+      body.replaceChildren(el('p','document-muted',type==='layers'?'打开图像后显示图层':'选择图层后可调整属性'));
       return;
     }
     if(type==='layers'){

@@ -1,6 +1,6 @@
 import {monitorTextures} from './texture-resources.mjs';
 import {APP_VERSION} from './app-version.mjs';
-import {createContextActions} from './area-chrome.mjs';
+import {createContextActions,panelSummary} from './area-chrome.mjs';
 import {sameDeliveryCamera} from './paint-delivery-options.mjs';
 
 const fields={hints:'操作提示',project:'工程名称',selection:'选择统计',triangles:'三角面数',resources:'贴图资源占用',version:'版本号'};
@@ -110,18 +110,19 @@ export function setupWorkbenchStatus(workspace,project){
   project.subscribe(stats);
   stats({kind:'project'});
 
-  let current,last;
+  let current,last,onPanel=false;
   function refresh(){
     const editor=current?.dataset.editor,tool=current?.dataset.statusTool;
     const large=!!current?.closest('[data-maximized]');
-    const key=[editor,tool,large].join('/');
+    const key=[editor,tool,large,onPanel].join('/');
     if(key===last)return;
     last=key;
-    const items=editor?contextHints(editor,tool):[];
+    const items=onPanel?[['左键','展开 / 折叠'],[/Mac/.test(navigator.platform)?'⌘+左键':'Ctrl+左键','单独展开'],['Shift+左键','同组展开 / 折叠']]:editor?contextHints(editor,tool):[];
     nodes.hints.replaceChildren(...items.map(([k,v])=>hint(k,v)),hint('Ctrl+空格',large?'还原区域':'最大化区域'));
   }
   const observer=new MutationObserver(refresh);
-  function show(area){
+  function show(area,panel=false){
+    onPanel=panel;
     if(area!==current){
       observer.disconnect();current=area;
       if(area)observer.observe(area,{attributes:true,attributeFilter:['data-status-tool']});
@@ -130,7 +131,8 @@ export function setupWorkbenchStatus(workspace,project){
   }
   function follow(event){
     const area=event.target.closest('.editor-area');
-    if(area&&area!==current)show(area);
+    const panel=!!event.target.closest(panelSummary);
+    if(area&&(area!==current||panel!==onPanel))show(area,panel);
   }
   workspace.addEventListener('pointerover',follow,true);
   workspace.addEventListener('focusin',follow,true);

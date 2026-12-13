@@ -2,6 +2,7 @@ import {workspaceIcons} from './workspace-icons.mjs';
 import {chromeMenuTop,fitMenuAxis,menuFocusIndex} from './uv-selection-geometry.mjs';
 
 const svg=content=>`<svg class="chrome-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${content}</svg>`;
+export const panelSummary='details:is(.property-section,.render-settings-section,.motion-section)>summary';
 export const areaIcons={
   viewport:svg('<path d="m10 2.7 7.2 4.1-7.2 4.1-7.2-4.1Z" fill="currentColor"/><path d="M2.8 7v6.2l7.2 4.1 7.2-4.1V7M10 11v6.3"/>'),
   image:svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1.6"/><path d="m3 14 4.4-4.8 3.2 3.1 2.4-1.9 4 3.6"/><circle cx="13.1" cy="7.3" r="1.35" fill="currentColor" stroke="none"/>'),

@@ -17,7 +17,13 @@
 .library-actions button[data-favorite=true]{color:#f2bf60}
 .texture-set-entry[data-material-drop]{background:var(--chrome-item-selected)}
 .library-name{font-size:12px;line-height:28px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:0 7px}
-.library-empty{font-size:13px;color:#999;margin:16px 4px}
+.library-empty{font-size:13px;color:#aaa;margin:16px 4px}
+.library-grid:has(>.library-empty:only-child){align-content:center;justify-content:center}
+.library-grid>.library-empty:only-child{margin:0;text-align:center;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+#paint-library:has(>.library-grid:not([hidden])>.library-empty:only-child){flex:1;display:flex;flex-direction:column}
+#paint-library>.library-grid:has(>.library-empty:only-child){flex:1}
+.library-empty button{padding:4px 10px;border-radius:var(--chrome-radius);background:var(--chrome-button);font-size:12px}
+.library-empty button:hover:enabled{background:var(--chrome-hover)}
 .library-name-dialog{min-width:300px;padding:20px;border:1px solid transparent;background:#292929;color:#ddd;border-radius:8px}
 .library-name-dialog form{display:grid;gap:10px}
 .library-name-dialog label{display:grid;grid-template-columns:42px minmax(0,1fr);align-items:center;gap:8px}

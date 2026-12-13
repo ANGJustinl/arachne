@@ -479,6 +479,20 @@ async function verify(){
       if(size==='narrow')return;
       continue;
     }
+    if(size==='narrow'){
+      const tab=page.locator('[data-area-mode=modeling]');
+      await tab.click();await tab.press('End');
+      await page.locator('[data-area-mode=animation][aria-pressed=true]').waitFor();
+      const tabs=page.locator('.motion-tabs');
+      assert.ok(await tabs.evaluate(el=>el.scrollWidth<=el.clientWidth));
+      const header=page.locator('[data-editor=viewport]>.area-header').first();
+      const offset=()=>header.locator('.area-header-tools').evaluate(el=>el.scrollLeft);
+      await header.getByLabel('向右滚动工具栏').click();
+      assert.ok(await offset()>0);
+      await header.getByLabel('向左滚动工具栏').click();
+      assert.equal(await offset(),0);
+      await tab.click();
+    }
     await menuAndSelection(size);
     for(const workspace of ['modeling','material','drawing']){
       await show(workspace);
@@ -518,7 +532,22 @@ async function verify(){
         assert.ok(Math.abs((mode.y+mode.height/2)-(opacity.y+opacity.height/2))<2,'blend and opacity share one row');
         const sets=page.locator('.texture-set-editor:visible').first();
         await sets.locator('.texture-set-row[aria-pressed=true]').waitFor();
-        assert.equal(await sets.locator('input,details,canvas,[data-solo]').count(),0);
+        assert.equal(await sets.locator('.texture-set-list :is(input,details,canvas,[data-solo])').count(),0);
+        assert.equal(await sets.locator('.texture-config[hidden]').count(),1,'UDIM starts collapsed');
+        assert.equal(await sets.locator('input:visible,details,canvas,[data-solo]').count(),0);
+        if(size==='narrow'){
+          const panels=page.locator('[data-editor=properties] .property-inspector > details.property-section:visible');
+          assert.ok(await panels.count()>1);
+          const first=panels.first().locator('summary').first();
+          await first.hover();
+          assert.match(await page.locator('.status-hints').innerText(),/单独展开/);
+          await first.click({modifiers:['Meta']});
+          assert.deepEqual(await panels.evaluateAll(items=>items.filter(e=>e.open).map(e=>items.indexOf(e))),[0]);
+          await first.click({modifiers:['Shift']});
+          assert.ok(await panels.evaluateAll(items=>items.every(e=>!e.open)));
+          await first.click({modifiers:['Shift']});
+          assert.ok(await panels.evaluateAll(items=>items.every(e=>e.open)));
+        }
         await sets.screenshot({path:path.join(evidence,'texture-sets-'+size+'.png')});
         assert.equal(await sets.getByRole('button',{name:'编辑图层与蒙版'}).count(),0);
       }

@@ -114,12 +114,12 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
     if(project===poseProject)return false;
     rememberPose();poseProject=project;pose={x:16,y:10,scale:1};cursor=null;selection=new Set();selected=null;
     if(initialView?.pose&&!loadPose.applied){
-      pose={...initialView.pose};collapsed=!!initialView.collapsed;loadPose.applied=true;return false;
+      pose={...initialView.pose};collapsed=!!initialView.collapsed;loadPose.applied=true;return !!pose.autoStack;
     }
     try{
       const saved=JSON.parse(localStorage.getItem('arachne-shader-view-v1:'+project+(viewKey?':'+viewKey:'')));
       if(saved&&Number.isFinite(saved.x)&&Number.isFinite(saved.y)&&Number.isFinite(saved.scale)&&Math.abs(saved.x)<=30000&&Math.abs(saved.y)<=30000&&saved.scale>=.01&&saved.scale<=2){
-        pose={x:saved.x,y:saved.y,scale:saved.scale};return false;
+        pose={x:saved.x,y:saved.y,scale:saved.scale};return !!saved.autoStack;
       }
     }catch{}
     return !!project;
@@ -394,7 +394,9 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
       implicitStack?defaultPaintStackGraph(implicitStack):doc&&target?.library&&!target.missing?defaultResourceGraph():null;
     selection=new Set([...selection].filter(id=>graph?.nodes.some(n=>n.id===id)));if(!selection.has(selected))selected=[...selection].at(-1)||null;draw();
     const implicitTopologyChanged=previousImplicit&&implicitStack&&hadPaint!==graph.nodes.some(node=>node.type==='paint');
-    if(graph&&(frameDefault||implicitTopologyChanged))requestAnimationFrame(()=>{if(!disposed&&poseProject===view)frameNodes();});
+    if(graph&&(frameDefault||implicitTopologyChanged))requestAnimationFrame(()=>{
+      if(!disposed&&poseProject===view)frameNodes(null,true);
+    });
     if(previousOrigin&&JSON.stringify(previousOrigin)!==JSON.stringify(origin))draft(null,previousOrigin);
   }
   function addItems(at){
@@ -439,9 +441,21 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
     const action=actions.value;actions.value='';syncSelectMenu(actions);if(!allowed())return;
     if(action==='duplicate')void cloneSelection();else if(action==='remove')removeSelection();else if(action==='reset')void commit(target?.library?defaultResourceGraph():null);
   };
-  function frameNodes(ids){
+  function frameNodes(ids,initial=false){
     const nodes=graph?.nodes.filter(node=>!ids||ids.has(node.id));if(!nodes?.length||!stage.clientWidth||!stage.clientHeight)return;
-    pose=fitNodeView(nodeBoxes(nodes,160),stage.clientWidth,stage.clientHeight,pose);syncPose();
+    const boxes=nodeBoxes(nodes,160);
+    // On first open show the stack connections at reading size in a short dock.
+    // Explicit Home / frame selection still fit every socket, including the last.
+    const stack=initial&&nodes.length<=3&&nodes.some(node=>node.type==='paint');
+    if(stack)for(const box of boxes)box.height=Math.min(box.height,110);
+    const height=stack?Math.max(stage.clientHeight,166):stage.clientHeight;
+    pose=fitNodeView(boxes,stage.clientWidth,height,pose);
+    if(stack){
+      pose.autoStack=true;
+      const top=Math.min(...boxes.map(box=>box.y))*pose.scale;
+      pose.y=Math.min(pose.y,8-top);
+    }
+    syncPose();
   }
   function zoomAt(scale,x=stage.clientWidth/2,y=stage.clientHeight/2){
     const [next,[panX,panY]]=zoomCanvasPose(pose.scale,[pose.x,pose.y],scale,.01,1.6,x,y);
@@ -631,6 +645,7 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
     if(['link','reverse-link','output-link','node'].includes(gesture.kind)&&(e.buttons&2)){suppressContextUntil=performance.now()+500;cancelGesture();e.preventDefault();return;}
     if(gesture.kind==='pan'){
       if(!(e.buttons&gesture.buttonMask)){finishPan();return;}
+      delete pose.autoStack;
       [pose.x,pose.y]=canvasDragPan(gesture,e);syncPose();
     }
     else if(gesture.kind==='node'){
@@ -713,6 +728,10 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
     const [min,max]=resizeBounds(),target={ArrowUp:host.offsetHeight+24,ArrowDown:host.offsetHeight-24,Home:min,End:max}[e.key];
     if(target===undefined)return;e.preventDefault();e.stopPropagation();resizeHeight(target);rememberHeight();
   };
-  const observer=new ResizeObserver(()=>lines());observer.observe(stage);
+  const observer=new ResizeObserver(()=>{
+    if(pose.autoStack&&!gesture)frameNodes(null,true);
+    lines();
+  });
+  observer.observe(stage);
   return {sync,editCommand,frameAll:()=>frameNodes(),getViewState:()=>({pose:{...pose},collapsed}),dispose(){contextMenu.dispose();addMenu.dispose();rememberPose();cancelGesture();cancelResize();sourceFields?.dispose?.();disposed=true;lifecycle.abort();clearTimeout(poseTimer);observer.disconnect();host.replaceChildren();},isEditing:()=>!!gesture||writing};
 }
