@@ -31,6 +31,9 @@ try{
   page.on('pageerror',e=>{console.error(e.message);errors.push(e.message);});
   const card=page.locator('#welcome-card'),modal=page.locator('#welcome-dialog');
   const click=id=>page.locator('#'+id).click();
+  const file=page.locator('.app-menus summary').filter({hasText:/^文件$/});
+  const recentTrigger=page.locator('#file-recent-trigger'),recents=page.locator('#file-recent-options');
+  const recentItems=recents.getByRole('menuitem');
   const template=name=>card.getByRole('button',{name,exact:true}).click();
   const close=async dialog=>{
     await dialog.waitFor();
@@ -41,6 +44,10 @@ try{
   await page.goto(origin);
   await page.locator('#welcome-none').waitFor();
   assert.equal(await page.locator('#welcome-resume').isVisible(),false);
+  await file.click();await recentTrigger.press('ArrowRight');
+  await recents.getByText('暂无最近的工程').waitFor();
+  assert.ok(await recentItems.first().isDisabled());
+  await file.click();
   assert.doesNotMatch(await card.innerText(),/…|\.{3}/);
   assert.equal(await card.locator('button svg').count(),await card.locator('button').count());
   assert.equal(await card.locator('#welcome-templates button').count(),6);
@@ -139,6 +146,19 @@ try{
   await ready.waitFor();
   assert.equal(await ready.getAttribute('data-meshes'),'0');
   console.log('常规、空场景、添加网格及撤销通过');
+  const modeling=page.url();
+  await file.click();await recentTrigger.press('ArrowRight');
+  await recents.locator('[aria-current=true]').getByText('建模测试').waitFor();
+  assert.ok(await recentItems.first().isDisabled());
+  assert.equal(await recents.locator('button:focus span').textContent(),title);
+  await page.keyboard.press('Enter');
+  await page.waitForURL(direct);await ready.waitFor();
+  await page.reload();await ready.waitFor();
+  await file.click();await recentTrigger.hover();await recents.waitFor();
+  assert.deepEqual(await recentItems.allTextContents(),[title,'建模测试']);
+  assert.equal(await recentItems.first().getAttribute('aria-current'),'true');
+  await recents.getByRole('menuitem',{name:'建模测试'}).click();
+  await page.waitForURL(modeling);await ready.waitFor();
   await click('open-welcome');await recent.click();
   await page.waitForURL(direct);
   await modal.waitFor({state:'hidden'});
@@ -192,13 +212,16 @@ try{
   assert.equal(copy.name,'产品副本');
   assert.equal(copy.untitled,undefined);
   assert.ok((await page.request.get(origin+'/api/projects/'+original.id).then(r=>r.json())).untitled);
-  const file=page.locator('.app-menus summary').filter({hasText:/^文件$/});
   const trigger=page.locator('#file-new-trigger'),options=page.locator('#file-new-options');
   await file.click();
   await trigger.hover();await options.waitFor();
   assert.deepEqual(await options.getByRole('menuitem').allInnerTexts(),[...Object.values(projectTemplates).map(t=>t.label),'自定义']);
   assert.equal(await options.locator('button svg').count(),7);
+  await recentTrigger.hover();await recents.waitFor();
+  assert.equal(await options.isVisible(),false);
+  assert.deepEqual(await recentItems.allTextContents(),['产品副本',title,'建模测试']);
   await page.locator('#file-import-trigger').hover();
+  await recents.waitFor({state:'hidden'});
   await page.locator('#file-import-options').waitFor();
   assert.equal(await options.isVisible(),false);
   await trigger.press('ArrowRight');

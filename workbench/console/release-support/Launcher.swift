@@ -19,6 +19,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
     var ownsService=false
     var workbench:NativeWorkbench?
     var commands:[NSMenuItem]=[]
+    let recentMenu=NSMenu(title:"打开最近的工程")
     var openItem:NSMenuItem?
     var dataItem:NSMenuItem?
     var terminationSignal:DispatchSourceSignal?
@@ -60,7 +61,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
         file.addItem(withTitle:templates.title,action:nil,keyEquivalent:"").submenu=templates
         for (label,action) in projectTemplateCommands { command(templates,label,action) }
         templates.addItem(.separator());command(templates,"自定义","newProject","n")
-        command(file,"打开工程…","openProject","o");command(file,"打开图像…","openImageFile")
+        command(file,"打开工程…","openProject","o")
+        file.addItem(withTitle:recentMenu.title,action:nil,keyEquivalent:"").submenu=recentMenu
+        recentMenu.autoenablesItems=false
+        updateRecentProjects([])
+        command(file,"打开图像…","openImageFile")
         command(file,"打开工程文件…","importArchive")
         file.addItem(.separator());command(file,"保存工程","save","s")
         command(file,"另存为工程…","saveProjectCopy","s",[.command,.shift])
@@ -161,6 +166,19 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
         commands.forEach{$0.isEnabled=true}
         if ProcessInfo.processInfo.environment["ARACHNE_LAUNCH_NO_OPEN"] != "1" { openWorkspace() }
     }
+    private func updateRecentProjects(_ projects:[(String,String,Bool)]) {
+        recentMenu.removeAllItems()
+        for (id,name,current) in projects {
+            let item=recentMenu.addItem(withTitle:name,action:#selector(nativeCommand(_:)),keyEquivalent:"")
+            item.target=self
+            item.representedObject="openRecent:"+id
+            item.state=current ? .on : .off
+            item.isEnabled = !current
+        }
+        if recentMenu.items.isEmpty {
+            recentMenu.addItem(withTitle:"暂无最近的工程",action:nil,keyEquivalent:"").isEnabled=false
+        }
+    }
     @objc func nativeCommand(_ sender:NSMenuItem) {
         guard let action=sender.representedObject as? String else{return}
         if workbench==nil { openWorkspace() }
@@ -178,6 +196,7 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             } else { autosaveName=data==nil ? "ArachneWorkbenchDevelopment" : "ArachneWorkbench" }
             let view=NativeWorkbench(url:url,autosaveName:autosaveName)
             view.onProject={ [weak self] id,_ in self?.rememberProject(id) }
+            view.onRecentProjects={ [weak self] projects in self?.updateRecentProjects(projects) }
             workbench=view
         }
         workbench?.show()

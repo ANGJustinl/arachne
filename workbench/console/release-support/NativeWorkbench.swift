@@ -80,6 +80,8 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
     private var downloads: Set<ObjectIdentifier> = []
     private var downloadTargets: [ObjectIdentifier: NativeDownloadTarget] = [:]
     var onProject: ((String, String) -> Void)?
+    var onRecentProjects: (([(String, String, Bool)]) -> Void)?
+    private var recentCommands: Set<String> = []
 
     init(url: URL, autosaveName: String? = "ArachneWorkbench", dataStore: WKWebsiteDataStore = .default()) {
         origin = url
@@ -194,6 +196,16 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
         #if ARACHNE_DEV
         if body["type"] as? String == "diagnostic", let value=body["message"] as? String { fputs("WebKit: \(value)\n",stderr);return }
         #endif
+        if body["type"] as? String == "recentProjects", let entries=body["entries"] as? [[String:Any]] {
+            let projects=entries.prefix(10).compactMap { entry -> (String,String,Bool)? in
+                guard let id=entry["id"] as? String, id.range(of:"^[A-Za-z0-9_-]{1,100}\\z",options:.regularExpression) != nil,
+                      let name=entry["name"] as? String, name.count<=200 else { return nil }
+                return (id,name,entry["current"] as? Bool ?? false)
+            }
+            recentCommands=Set(projects.map { "openRecent:"+$0.0 })
+            onRecentProjects?(projects)
+            return
+        }
         guard body["type"] as? String == "project",
               let id = body["id"] as? String, id.range(of: "^[A-Za-z0-9_-]{1,100}$", options: .regularExpression) != nil,
               let name = body["name"] as? String, name.count <= 200 else { return }
@@ -253,9 +265,9 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
     #endif
 
     func perform(_ command: String) {
-        // The enum is fixed here, so no user string is interpolated into JS.
+        // Recent commands contain only a validated project ID, never the display name.
         let allowed = ["newProject", "openProject", "openImageFile", "saveProjectCopy", "projectDetails", "importArchive", "searchCommands", "workspaceLayouts", "createBackup", "downloadBackup", "export", "history", "renderSettings", "renderTasks", "settings", "save", "undo", "redo", "cut", "copy", "paste", "selectAll", "copyMerged", "pasteInPlace"]
-        guard allowed.contains(command) || projectTemplateCommands.contains(where: { $0.1 == command }), sameOrigin(webView.url) else { NSSound.beep(); return }
+        guard allowed.contains(command) || projectTemplateCommands.contains(where: { $0.1 == command }) || recentCommands.contains(command), sameOrigin(webView.url) else { NSSound.beep(); return }
         webView.evaluateJavaScript("window.arachneNativeHost?.command('\(command)', {nativeEdit:true}) ?? false") { value, error in
             if value as? String == "native-text",
                let action = ["cut":"cut:", "copy":"copy:", "paste":"paste:", "selectAll":"selectAll:"][command],

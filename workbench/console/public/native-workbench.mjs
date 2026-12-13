@@ -47,7 +47,8 @@ export function createNativeWorkbench({window,document,status,flush,imageCommand
       if(text||modal)return false;
       return imageCommand?.(name,focused)===true;
     }
-    const id=commands[name];
+    const recent=/^openRecent:([a-zA-Z0-9_-]{1,100})$/.exec(name);
+    const id=recent?'recent-project-'+recent[1]:commands[name];
     if(!id||(modal&&modal.id!=='welcome-dialog'))return false;
     const element=document.getElementById(id);
     if(!element||element.disabled||element.hidden)return false;

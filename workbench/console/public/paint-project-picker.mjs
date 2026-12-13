@@ -1,12 +1,72 @@
 import {createSearchPicker,filterSearch,searchTerms} from './search-picker.mjs';
+import {workspaceIcons} from './workspace-icons.mjs';
 
 const dateFormat=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'short',hour12:false});
 function updatedAt(project){
   return Date.parse(project.updated)||Number(project.created)||0;
 }
 
+// A read-only visit should move a project up without touching the project file.
+const historyKey='arachne-recent-projects-v1';
+function visits(){
+  try{return new Map(JSON.parse(localStorage.getItem(historyKey)));}
+  catch{return new Map();}
+}
+export function rememberProjectOpen(id){
+  const opened=visits();
+  opened.delete(id);
+  opened.set(id,Date.now());
+  try{localStorage.setItem(historyKey,JSON.stringify([...opened].slice(-100)));}catch{}
+}
+
 export function recentProjects(items){
-  return [...items].sort((a,b)=>updatedAt(b)-updatedAt(a)||a.name.localeCompare(b.name));
+  const opened=visits(),time=p=>opened.get(p.id)||updatedAt(p);
+  return [...items].sort((a,b)=>time(b)-time(a)||a.name.localeCompare(b.name));
+}
+
+export function setupRecentProjectMenu({list,current,open,canOpen,notice}){
+  const options=document.getElementById('file-recent-options');
+  const menu=options.closest('.paint-menu');
+  let request=0,last;
+  async function refresh(){
+    const token=++request;
+    let projects=[],empty='暂无最近的工程';
+    try{projects=recentProjects(await list()).slice(0,10);}
+    catch{empty='工程列表暂时不可用';}
+    if(token!==request)return;
+    const entries=projects.map(p=>({id:p.id,name:p.name,current:p.id===current()}));
+    const signature=JSON.stringify([entries,empty]);
+    if(last===signature)return;
+    last=signature;
+    const focused=options.contains(document.activeElement)?document.activeElement.id:null;
+    const rows=entries.map(({id,name,current:active},index)=>{
+      const button=document.createElement('button'),label=document.createElement('span');
+      button.id='recent-project-'+id;button.type='button';button.setAttribute('role','menuitem');
+      button.innerHTML=workspaceIcons.object;
+      label.textContent=name;button.append(label);
+      button.title=[name,projectDate(projects[index]),id].filter(Boolean).join('\n');
+      if(active){
+        button.disabled=true;button.setAttribute('aria-current','true');
+      }
+      button.onclick=()=>{
+        if(id===current())return;
+        if(!canOpen()){notice('请结束当前操作后再切换工程');return;}
+        void open(id);
+      };
+      return button;
+    });
+    if(!rows.length){
+      const button=document.createElement('button');
+      button.type='button';button.setAttribute('role','menuitem');button.disabled=true;
+      button.textContent=empty;rows.push(button);
+    }
+    options.replaceChildren(...rows);
+    if(focused)(document.getElementById(focused)||document.getElementById('file-recent-trigger')).focus();
+    window.webkit?.messageHandlers?.arachne?.postMessage({type:'recentProjects',entries});
+  }
+  menu.addEventListener('toggle',()=>{if(menu.open)void refresh();});
+  window.addEventListener('storage',event=>{if(event.key===historyKey)void refresh();});
+  return refresh;
 }
 
 export function projectDate(project){

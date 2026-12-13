@@ -22,6 +22,17 @@ test('native menu invokes only known, enabled workbench commands and respects di
   f.modal(true);assert.equal(f.bridge.command('openProject'),false);assert.equal(f.bridge.command('save'),false);
   assert.equal(f.bridge.command("unknown');danger()"),false);assert.deepEqual(f.calls,['new','open-paint-import']);
 });
+test('native recent commands require an enabled listed project and respect dialogs',()=>{
+  const f=fixture(),id='recent-project-abc-123';
+  f.controls.set(id,{click(){f.calls.push(id);}});
+  assert.equal(f.bridge.command('openRecent:abc-123'),true);
+  assert.equal(f.bridge.command('openRecent:unknown'),false);
+  f.controls.get(id).disabled=true;
+  assert.equal(f.bridge.command('openRecent:abc-123'),false);
+  f.controls.get(id).disabled=false;f.modal(true);
+  assert.equal(f.bridge.command('openRecent:abc-123'),false);
+  assert.deepEqual(f.calls,[id]);
+});
 test('native template commands dispatch to the same six menu items',()=>{
   const f=fixture();
   for(const key of ['general','modeling','material','texture','drawing','product']){

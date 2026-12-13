@@ -774,7 +774,15 @@ input[type=checkbox]:not(#project-autosave):disabled{opacity:.4;cursor:default}
   background:var(--chrome-hover);color:#eee
 }
 .paint-menu-branch>.paint-menu-content{top:-4px;left:100%;min-width:122px}
+#file-recent-options{
+  width:max-content;min-width:176px;max-width:min(360px,calc(100vw - 260px));
+  max-height:calc(100dvh - 154px);overflow-y:auto;grid-template-columns:minmax(0,1fr)
+}
+#file-recent-options span{white-space:normal;overflow-wrap:anywhere;min-width:0}
+#file-recent-options [aria-current=true]{opacity:1;color:var(--chrome-muted,#aaa)}
+#file-recent-options [aria-current=true]::after{content:'✓';grid-column:3}
 @media(max-width:430px){
+  #file-recent-options{width:auto;min-width:0;max-width:190px;max-height:32dvh}
   .paint-menu-branch>button[aria-expanded=true]::after{transform:rotate(135deg)}
   .paint-menu-branch>.paint-menu-content{position:static;margin:2px 0 2px 16px;border:none;background:none;box-shadow:none;padding:0}
 }

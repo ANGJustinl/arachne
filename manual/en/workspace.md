@@ -13,6 +13,10 @@ Choose one of the six templates on the welcome screen or under 文件 → 新建
 - **Drawing (二维绘制)** creates a transparent canvas with a pixel layer. The default is 2048 × 2048 pixels. Each dimension can range from 1 to 4096 pixels.
 - **Product rendering (产品渲染)** frames your model or a preview sphere in a studio with a ground plane, three lights and a camera set for 2400 × 1800 output.
 
+## Reopen a recent project
+
+Choose 文件 → 打开最近的工程 and click a project name to switch. The menu lists up to 10 projects and marks the current one with a check. Reopening an older project moves it to the top even if you make no edits. Use 文件 → 打开工程 to search for older projects.
+
 ## Find an object
 
 In Modeling, type a part name in the outliner on the right. For M-01, search for 右前 to find front-right leg parts. Expand the collection, select an object name and press `F` over the viewport to frame it.

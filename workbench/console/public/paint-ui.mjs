@@ -21,7 +21,7 @@ import {setupWorkspaceLayouts} from './paint-workspace-layouts.mjs';
 import {setupCommandPicker} from './paint-command-picker.mjs';
 import {setupRenderCameraBatch} from './render-camera-batch.mjs';
 import {setupPaintColorPicker} from './paint-color-picker.mjs';
-import {setupProjectPicker} from './paint-project-picker.mjs';
+import {setupProjectPicker,setupRecentProjectMenu,rememberProjectOpen} from './paint-project-picker.mjs';
 import {paintChannels,channelSpecs,effectiveValues,channelBlendChoices,layerChannelBlend} from './paint-channels.mjs';
 import {installPaintTooltips} from './paint-tooltips.mjs';
 import {setupPaintAreas} from './paint-area-adapter.mjs';
@@ -2663,6 +2663,7 @@ function applyDocumentUpdate(nextDoc,{checkCheckpoint=false,imageLayout=false}={
   nextDoc=activeStack(nextDoc);
   const changed=doc.revision!==nextDoc.revision;
   if(changed){
+    if(doc.untitled&&(!doc.revision||!nextDoc.untitled))void refreshRecentProjects();
     approvedPreviewId=null;
     snapshotTag=null;
     if(checkCheckpoint&&!checkpointSaving)void refreshSaveCheckpoint();
@@ -2839,6 +2840,8 @@ async function load(id,{initialLayer}={}){
   setSelectValue($('source'),'live');surfaceTools.setMode('orbit');
   render();
   showView(view);
+  rememberProjectOpen(id);
+  void refreshRecentProjects();
   if(usesLegacyBlend(next)){
     $('legacy-model-message').textContent=legacyBlendNotice;
     $('legacy-model-dialog').showModal();
@@ -2901,7 +2904,9 @@ $('project-copy-form').onsubmit=async event=>{
     if(projectCopy.open)(copyId?copySave:copyName).focus();
   }
 };
-const projectPicker=setupProjectPicker({list:projects,current:()=>doc?.id,open:(id,error)=>run(()=>load(id),error),canOpen:canOpenProjectDialog});
+const projectNavigation={list:projects,current:()=>doc?.id,open:(id,error)=>run(()=>load(id),error),canOpen:canOpenProjectDialog};
+const projectPicker=setupProjectPicker(projectNavigation);
+const refreshRecentProjects=setupRecentProjectMenu({...projectNavigation,notice:message=>$('status').textContent=message});
 $('open-projects').onclick=projectPicker;
 setupPaintColorPicker();
 document.addEventListener('keydown',event=>{
@@ -4502,6 +4507,7 @@ await run(async()=>{
     }
   }
   render();
+  void refreshRecentProjects();
   void welcome.refresh(problem);
 });
 if(!doc)render();

@@ -113,7 +113,7 @@ function bindTitleMenus(win){
       if(item.separator)return [{type:'separator'}];
       if(typeof item.label!=='string')return [];
       const label=item.label.slice(0,100).replaceAll('&','&&');
-      const artwork=glyph(titleMenuIcons[item.id]);
+      const artwork=glyph(typeof item.id==='string'&&item.id.startsWith('recent-project-')?'object':titleMenuIcons[item.id]);
       if(Array.isArray(item.children)&&depth===0)return [{label,...artwork,enabled:item.enabled!==false,submenu:template(item.children,1)}];
       if(!Number.isSafeInteger(item.index))return [];
       return [{label,...artwork,enabled:item.enabled!==false,

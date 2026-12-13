@@ -27,7 +27,8 @@ if(openMenu){
       const control=el.querySelector('input')??el,copy=el.cloneNode(true);
       copy.querySelectorAll('kbd,svg,input').forEach(child=>child.remove());
       const accelerator=el.querySelector('kbd')?.dataset.shortcut?.replace('Mod','CmdOrCtrl');
-      return [{id:el.id,index:actions.push(control)-1,label:copy.textContent.trim(),accelerator,
+      const current=el.getAttribute('aria-current')==='true';
+      return [{id:el.id,index:actions.push(control)-1,label:copy.textContent.trim()+(current?'  ✓':''),accelerator,
         enabled:!control.disabled&&(!el.matches('a')||el.hasAttribute('href')),
         ...(control.type==='checkbox'?{checked:control.checked}:{})}];
     });
