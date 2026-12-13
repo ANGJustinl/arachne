@@ -58,3 +58,36 @@ if(process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_WORKFLOW==='Windows d
     assert.equal(code,0,'See ui-flow/report.json in windows-workbench-screenshots');
   });
 }
+
+test('Rust preserves gesture endpoints, pressure and pen lifts while limiting preview work',async()=>{
+  const {planUIGesture}=await import('../public/uv-selection-geometry.mjs');
+  const step={op:'stroke',target:'image.brush',writes:1,value:{plane:'material',layer:'ink',document:'doc',
+    duration:25000,brush:{uv:true,radius:.02,opacity:1,hardness:.5,breaks:[100],
+      stamps:Array.from({length:1500},(_,i)=>[i/1500,.25,(i%5)/5])}}};
+  const saved=structuredClone(step),frames=planUIGesture(step);
+  assert.deepEqual(frames[0],[0,0]);
+  assert.deepEqual(frames.at(-1),[1499,5000]);
+  assert.ok(frames.length<160);
+  assert.deepEqual(step,saved);
+  step.value.brush.stamps[1][2]=1.1;
+  assert.throws(()=>validateFlow(flow(step)),/轨迹/);
+  step.value.brush.stamps[1][2]=0;
+  step.value.brush.breaks=[99,1];
+  assert.throws(()=>validateFlow(flow(step)),/轨迹/);
+});
+
+test('invalid canvas geometry, wrong controls and unsafe transforms fail preflight',()=>{
+  const stroke={op:'stroke',target:'texture.brush',writes:1,value:{ink:'#bb33cc',channel:'color',
+    slot:'Porcelain',width:800,height:600,scale:1,diameter:16,path:[[0,.4,.45],[90,.5,.55]]}};
+  assert.equal(validateFlow(flow(stroke)).steps[0],stroke);
+  for(const patch of [{width:1e6},{diameter:0},{path:[[0,0,0],[70,.5,.5],[1,0,0]]},
+    {path:[]},{path:[[0,1e12,0]]}]){
+    assert.throws(()=>validateFlow(flow({...stroke,value:{...stroke.value,...patch}})));
+  }
+  for(const bad of [
+    {...stroke,writes:0},{...stroke,target:'history.undo'},
+    {op:'drag',target:'viewport.transform',writes:1,value:{kind:'objects',ids:[2],model:'abc',path:[Array(17).fill(0)]}},
+    {op:'drag',target:'material.select.foo',writes:1,value:{kind:'layer',to:'foo',placement:'below',duration:55}},
+    {op:'drag',target:'image.transform',writes:1,value:{kind:'layout',document:'doc',ids:['a'],mask:false,path:[[0,.5,.5,0,0,-1,0]]}}
+  ])assert.throws(()=>validateFlow(flow(bad)));
+});

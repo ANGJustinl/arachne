@@ -180,6 +180,7 @@ mod render_project;
 mod render_texture_atlas;
 mod texture_pages;
 mod udim_stroke;
+mod ui_gesture;
 mod render_visibility;
 mod selection_command;
 mod scene_outline;
@@ -1819,6 +1820,17 @@ mod wasm {
     pub unsafe extern "C" fn animation_mp4(pointer: *const u8, length: usize) -> u64 {
         let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
         super::animation::mp4::header(bytes).map_or(0,reply_bytes)
+    }
+
+    /// # Safety
+    /// Input must be a readable JSON slice in the shared WASM buffer.
+    #[no_mangle]
+    pub unsafe extern "C" fn plan_ui_gesture(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        match crate::ui_gesture::plan(bytes) {
+            Ok(frames) => reply(&frames),
+            Err(error) => reply(&serde_json::json!({"error":error})),
+        }
     }
 
     /// # Safety

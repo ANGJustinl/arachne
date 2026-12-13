@@ -1,0 +1,207 @@
+// Exercise actual pointer input, native undo, then replay and compare independent
+// project reads. No fixed screen positions or special editor state injection.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+export async function verifyGestures({page,invoke,doc,out}){
+  const cases=[];
+  const flow=key=>page.locator('[data-flow="'+key+'"]:visible');
+  const scriptFile=path.join(out,'gesture-setup.json');
+  async function run(...steps){
+    await fs.writeFile(scriptFile,JSON.stringify({version:1,steps}));
+    const r=await invoke('run','--from',scriptFile);
+    assert.ok(r.passed,'第 '+r.step+' 步 '+r.error);
+  }
+  const undo=()=>run({op:'click',target:'history.undo',writes:1});
+  const check=name=>run({op:'checkpoint',name});
+  const start=async()=>assert.ok((await invoke('record')).passed);
+  async function stop(name,op){
+    const file=path.join(out,name+'.json');
+    const stopped=await invoke('stop','--output',file);
+    assert.ok(stopped.passed,stopped.error);
+    const script=JSON.parse(await fs.readFile(file,'utf8'));
+    assert.deepEqual(stopped.warnings,[]);
+    const item=script.steps.find(s=>s.op===op);
+    cases.push({name,op,target:item?.target});
+    console.log('已录制',name,item?.target);
+    assert.equal(script.steps.filter(s=>s.op===op).length,1);
+    return async()=>{
+      const r=await invoke('run','--from',file,'--teach','--speed','3');
+      assert.ok(r.passed,'第 '+r.step+' 步 '+r.error);
+    };
+  }
+  async function written(previous){
+    const deadline=Date.now()+25000;
+    for(;;){
+      const d=await doc();
+      if(d.revision!==previous){
+        assert.equal(d.revision,previous+1);
+        return d;
+      }
+      if(Date.now()>deadline)throw Error('操作未写入 r'+previous);
+      await delay(100);
+    }
+  }
+  async function pathOn(control,points){
+    const r=await control.boundingBox();
+    for(const [i,[u,v]] of points.entries()){
+      await page.mouse.move(r.x+r.width*u,r.y+r.height*v,{steps:i?8:1});
+      if(!i)await page.mouse.down();
+    }
+    await page.mouse.up();
+  }
+  let before=await doc(),saved;
+  const frame=flow('timeline.frame');
+  await run({op:'click',target:'workspace.animation'},
+    {op:'set',target:'timeline.frame',value:60},{op:'click',target:'timeline.insert',writes:1});
+  before=await doc();
+  const sheet=flow('timeline.scrub'),size=await sheet.boundingBox();
+  await start();
+  await pathOn(sheet,[[.496,42/size.height],[.68,42/size.height]]);
+  saved=await written(before.revision);
+  const moveKey=await stop('move-key','drag');
+  assert.notDeepEqual(saved.paint.animation,before.paint.animation);
+  await undo();await moveKey();
+  assert.deepEqual((await doc()).paint.animation,saved.paint.animation);
+  await undo();await undo();
+  await start();
+  await pathOn(flow('timeline.scrub'),[[.2,.04],[.55,.04],[.36,.04]]);
+  const target=await frame.inputValue(),scrub=await stop('time-drag','drag');
+  await run({op:'set',target:'timeline.frame',value:1});
+  await scrub();assert.equal(await frame.inputValue(),target);assert.notEqual(target,'1');
+
+  before=await doc();
+  await run({op:'click',target:'workspace.modeling'},{op:'wait',path:'viewportReady',equals:true},{op:'view',value:'right'});
+  const viewport=flow('viewport.brush');
+  const canvas=viewport.locator('canvas:visible').first();
+  const rect=await viewport.boundingBox();
+  await page.mouse.click(rect.x+rect.width*.51,rect.y+rect.height*.40);
+  await page.locator('.editor-viewport[data-active-object]:not([data-active-object=""])').waitFor();
+  await start();
+  await canvas.press('g');
+  await page.mouse.move(rect.x+rect.width*.57,rect.y+rect.height*.36,{steps:7});
+  await page.keyboard.press('Enter');
+  saved=await written(before.revision);
+  const moveModel=await stop('move-model','drag');
+  await undo();await moveModel();
+  assert.deepEqual((await doc()).modeling.steps,saved.modeling.steps);
+  await undo();
+  await run({op:'click',target:'workspace.drawing'});
+  const editor=page.locator('.editor-area[data-editor="image"]:visible');
+  before=await doc();
+  await editor.getByRole('button',{name:'新建图像',exact:true}).click();
+  await page.locator('dialog.image-size-dialog[open]').getByRole('button',{name:'创建',exact:true}).click();
+  const created=await written(before.revision);
+  await editor.getByRole('button',{name:'画笔',exact:true}).click();
+  await start();
+  const bounds=await flow('image.brush').boundingBox();
+  const pen=await page.context().newCDPSession(page);
+  const points=[[.3,.6,.2],[.4,.43,.4],[.5,.61,1],[.57,.45,.5],[.7,.6,.25]];
+  for(const [i,[u,v,force]] of [...points,points.at(-1)].entries()){
+    const end=i===points.length;
+    await pen.send('Input.dispatchMouseEvent',{type:end?'mouseReleased':i?'mouseMoved':'mousePressed',
+      x:bounds.x+u*bounds.width,y:bounds.y+v*bounds.height,pointerType:'pen',button:'left',buttons:end?0:1,force:end?0:force});
+  }
+  await pen.detach();
+  saved=await written(created.revision);
+  const draw=await stop('image-stroke','stroke');
+  const ink=JSON.parse(await fs.readFile(path.join(out,'image-stroke.json'),'utf8')).steps.find(s=>s.op==='stroke');
+  assert.ok(new Set(ink.value.brush.stamps.map(p=>p[2])).size>1,'保留压感变化');
+  const image=d=>Object.values(d.paint.imageDocuments).at(-1).layers.at(-1);
+  assert.ok(image(saved).strokes?.length);
+  await check('image-original');await undo();
+  const clean=await doc();
+  // Slow down the same real stroke to interrupt its transient preview.
+  const probe=path.join(out,'interrupt.json');
+  await fs.writeFile(probe,JSON.stringify({version:1,steps:[{...ink,value:{...ink.value,duration:3500}}]}));
+  const playing=invoke('run','--from',probe,'--teach');
+  await page.locator('.flow-pointer.flow-held').waitFor({state:'visible'});
+  await page.keyboard.press('Escape');
+  assert.equal((await playing).passed,false);
+  assert.equal((await doc()).revision,clean.revision);
+  assert.deepEqual(image(await doc()),image(clean));
+  await draw();
+  assert.deepEqual(image(saved).strokes,image(await doc()).strokes);
+  await check('image-replayed');
+
+  await editor.getByRole('button',{name:'移动图层',exact:true}).click();
+  before=await doc();await start();
+  await pathOn(flow('image.brush'),[[.4,.43],[.43,.39],[.48,.34]]);
+  saved=await written(before.revision);
+  const moveImage=await stop('move-image','drag');
+  await undo();await moveImage();
+  assert.deepEqual(image(saved),image(await doc()));
+  await check('move-replayed');
+  await run({op:'click',target:'workspace.material'},{op:'wait',path:'viewportReady',equals:true},
+    {op:'view',value:'right'},{op:'reveal',target:'texture.diameter'},
+    {op:'set',target:'texture.size',value:'1024',writes:1});
+  const layers=page.locator('#layers [data-layer-id]:visible');
+  const layerId=await layers.first().getAttribute('data-layer-id');
+  const field=layers.first().locator('.layer-inline-opacity');
+  const opacity=d=>d.paint.layers.find(l=>l.id===layerId).opacity;
+  before=await doc();
+  await start();
+  await pathOn(field,[[.5,.5],[-.3,.5],[-.9,.5]]);
+  saved=await written(before.revision);
+  const slider=await stop('opacity-drag','drag');
+  assert.notEqual(opacity(saved),opacity(before));await undo();
+  await slider();assert.equal(opacity(await doc()),opacity(saved));await undo();
+
+  const order=d=>d.paint.layers.map(l=>l.id);
+  before=await doc();await start();
+  const source=layers.first().locator('.layer-select'),dest=layers.nth(2);
+  const b=await dest.boundingBox();
+  await source.dragTo(dest,{targetPosition:{x:b.width*.42,y:b.height*.88}});
+  saved=await written(before.revision);
+  const drop=await stop('layer-drop','drag');
+  assert.notDeepEqual(order(saved),order(before));await undo();
+  await drop();assert.deepEqual(order(await doc()),order(saved));await undo();
+
+  const surface=flow('viewport.brush');
+  const curve=[[.484,.399],[.498,.391],[.513,.412],[.528,.397],[.54,.405]];
+  before=await doc();
+  await start();
+  await flow('viewport.paintLayer').click();
+  const withLayer=await written(before.revision);
+  await flow('viewport.ink').waitFor();
+  await flow('viewport.ink').evaluate(e=>{e.value='#007ac9';e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));});
+  const radius=flow('viewport.radius');
+  await radius.press('F2');
+  const input=page.locator('.workspace-range-editor');
+  if(await input.count()){await input.fill('0.02');await input.press('Enter');}
+  else {await radius.fill('0.02');await radius.blur();}
+  await pathOn(surface,curve);
+  saved=await written(withLayer.revision);
+  const paint=await stop('material-stroke','stroke');
+  const last=d=>d.paint.layers.find(l=>!order(before).includes(l.id));
+  assert.ok(last(saved).strokes?.length);
+  await check('material-original');
+  await undo();await undo();
+  assert.deepEqual(order(await doc()),order(before));
+  await paint();
+  const replay=await doc();
+  assert.notEqual(last(saved).id,last(replay).id);
+  assert.deepEqual(last(saved).strokes,last(replay).strokes);
+  await check('material-replayed');
+  await undo();await undo();
+
+  await run({op:'set',target:'texture.color',value:'#ea19dc'},{op:'set',target:'texture.diameter',value:13},
+    {op:'set',target:'texture.brush',value:true});
+  before=await doc();await start();await pathOn(surface,curve);
+  saved=await written(before.revision);
+  const udim=await stop('texture-stroke','stroke');
+  const tile=d=>d.paint.textureLayout.Porcelain.tiles.find(t=>t.number===1001);
+  assert.notDeepEqual(tile(before),tile(saved));await check('udim-original');
+  await undo();
+  await page.setViewportSize({width:1480,height:920});
+  await udim();
+  assert.deepEqual(tile(saved),tile(await doc()));
+  await check('udim-replayed');
+  await undo();await page.setViewportSize({width:1600,height:960});
+  await run({op:'set',target:'texture.brush',value:false});
+
+  console.log('M-01 关键帧、时间轴、数值、图层排序、物体变换、图像移动与三种自由笔触、Esc 中断通过');
+  return cases;
+}

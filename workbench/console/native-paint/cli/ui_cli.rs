@@ -70,7 +70,13 @@ pub fn run(
     )?;
     if let Some(path) = save.filter(|_| result["passed"] == true) {
         let script = &result["script"];
-        fs::write(&path, serde_json::to_vec_pretty(script)?)?;
+        // Keep the saved recording within the same limit as `ui run`.
+        // Indentation alone can triple the size of pressure sample arrays.
+        let mut bytes = serde_json::to_vec_pretty(script)?;
+        if bytes.len() > 1_000_000 {
+            bytes = serde_json::to_vec(script)?;
+        }
+        fs::write(&path, bytes)?;
         return Ok(
             json!({"passed":true,"file":path,"steps":script["steps"].as_array().map(Vec::len),"warnings":result["warnings"]}),
         );

@@ -1,3 +1,4 @@
+import {setGesturePlayback} from './ui-gesture.mjs';
 import {playFlow,validateFlow} from './ui-flow.mjs';
 import {controls,recordFlow} from './ui-controls.mjs';
 
@@ -57,7 +58,7 @@ export function mountFlow(context){
     if(record)throw Error('请先停止录制');
     if(req.action==='record'){
       record=recordFlow(host);recovery=null;
-      say('正在录制已注册控件与视口导航 · 不包含画布笔触');sync();return {passed:true,...state};
+      say('正在录制控件、自由笔触、视角与已支持的拖拽');sync();return {passed:true,...state};
     }
     if(!['run','resume'].includes(req.action))throw Error('未知请求');
     let start=0;
@@ -70,7 +71,7 @@ export function mountFlow(context){
     if(document.hidden||document.querySelector('dialog[open]'))throw Error('请将工作台切至前台并关闭对话框');
     if(!(req.speed>=.1&&req.speed<=8))throw Error('无效的回放速度');
     script=validateFlow(req.script);recovery=null;
-    controller=new AbortController();sync();
+    controller=new AbortController();setGesturePlayback(true);sync();
     const {signal}=controller;
     window.addEventListener('keydown',cancel,{capture:true,signal});
     if(!driver){
@@ -88,7 +89,7 @@ export function mountFlow(context){
         '第 '+result.step+' 步 · '+(result.failed?.target||result.failed?.path||'')+' '+result.error);
       return result;
     }finally{
-      show?.dispose();controller.abort();controller=null;sync();
+      setGesturePlayback(false);show?.dispose();controller.abort();controller=null;sync();
     }
   }
   async function request(req){
@@ -141,7 +142,7 @@ export function mountFlow(context){
   };
   find('[data-save]').onclick=()=>{
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([JSON.stringify(script,null,2)],{type:'application/json'}));
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(script)],{type:'application/json'}));
     a.download='arachne-flow.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
   };
   const file=find('input');

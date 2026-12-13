@@ -1,3 +1,4 @@
+import {bindGesture,recordedGesture} from './ui-gesture.mjs';
 import {createToneBand,toneStops} from './image-blend-range.mjs';
 import {drawingToolKey} from './paint-preferences.mjs';
 import {setShortcutHints} from './area-chrome.mjs';
@@ -349,6 +350,9 @@ export function createDocumentEditor(ctx,bridge){
     input.dataset.scrubSpeed=String(speed);
   }
   controls.bar.classList.add('document-brush-options');
+  elements['brush-uv-radius'].dataset.flow='image.radius';
+  for(const key of ['brush-opacity','brush-hardness','brush-flow','brush-spacing','brush-smoothing'])
+    elements[key].dataset.flow='image.'+key.slice(6);
   const extendedBrushFields=['brush-smoothing','brush-uv-pressure','brush-pressure-size','brush-tipAngle','brush-roundness','brush-scatter','brush-grain'];
   const brushFields=['brush-hardness','brush-opacity','brush-flow','brush-spacing',...extendedBrushFields].map(key=>{
     const label=elements[key].closest('label'),anchor=document.createComment(key),popupAnchor=document.createComment(key);
@@ -898,6 +902,21 @@ export function createDocumentEditor(ctx,bridge){
     context:brushContext,uvBounds:()=>documentClip(currentDocument(project)),cloneTool:()=>cloneTool,
     preview:(op,origin)=>imageStroke(op,origin,false),
     commit:(op,origin)=>imageStroke(op,origin,true),sample:sampleImage,place:()=>{}});
+  bindGesture(stage,'image.transform',async(value,play,signal,issue)=>{
+    if(!project.document.paint.imageDocuments?.[value.document])throw Error('图像文档不存在');
+    selectImage(project,{documentId:value.document,layerId:value.ids.at(-1),layerIds:value.ids,
+      target:value.mask?'mask':'pixels'},{reveal:true});
+    setMode('move');
+    await moveTool.replay(value,play,signal,issue);
+  });
+  bindGesture(canvas,'image.brush',async(value,play,signal,issue)=>{
+    const image=project.document.paint.imageDocuments?.[value.document];
+    if(!image?.layers?.some(l=>l.id===value.layer))throw Error('找不到笔触所在的图像或图层');
+    selectImage(project,{documentId:value.document,layerId:value.layer,layerIds:[value.layer],
+      target:value.plane==='mask'?'mask':'pixels'},{reveal:true});
+    setMode(value.plane==='mask'?'mask':'paint');
+    await painter.replayStroke(value,play,signal,issue);
+  });
   const brushBinding=createBrushBinding({project,painter});
   selectionControls(elements,parameters,stage);
   elements['uv-ellipse-tool']=button(selectionNames.ellipse);
@@ -2435,7 +2454,7 @@ export function createImagePanel(type,ctx){
           count=batch.affected.length;
         }catch(error){event.preventDefault();noteBatch(error.message);return;}
       }
-      reorder={origin:imageSelectionOrigin(project),layerId:view.item.id,row,kind,ids,count};
+      reorder={origin:imageSelectionOrigin(project),layerId:view.item.id,row,kind,ids,count,started:recordedGesture&&performance.now()};
       row.dataset.dragging='';
       event.dataTransfer.setData(imageDragTypes[kind],view.item.id);
       event.dataTransfer.effectAllowed=kind==='layer'?'move':view.lockOwner?'copy':'copyMove';
@@ -2468,7 +2487,12 @@ export function createImagePanel(type,ctx){
       const target=reorderTarget(event,view);
       if(!target||target.blocked)return;
       event.preventDefault();
-      const {origin,layerId,kind,ids,count}=reorder,targetLayerId=view.item.id;
+      const {origin,layerId,kind,ids,count,started}=reorder,targetLayerId=view.item.id;
+      if(kind==='layer'&&started!=null){
+        if(ids.length===1)recordedGesture?.({op:'drag',target:'image.select.'+layerId,writes:1,
+          value:{kind:'layer',to:targetLayerId,placement:target.edge,duration:Math.round(performance.now()-started)}});
+        else recordedGesture?.(null,'多选图层拖动暂不录制');
+      }
       clearDrag();
       if(kind==='layer'){
         void run(()=>moveLayerSelection(origin,ids,{anchorId:targetLayerId,placement:target.edge},count));

@@ -1,0 +1,257 @@
+//! Plan a single gesture on the editor clock. Never decimate the actual
+//! pressure samples or UDIM mask. Only the presentation timeline is thinned.
+use serde_json::Value;
+
+type Result<T> = std::result::Result<T, &'static str>;
+const BAD: &str = "笔触或拖拽轨迹无效";
+
+fn number(value: &Value, lo: f64, hi: f64) -> Result<f64> {
+    value.as_f64().filter(|x| (lo..=hi).contains(x)).ok_or(BAD)
+}
+
+fn text(v: &Value) -> Result<&str> {
+    v.as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 512)
+        .ok_or(BAD)
+}
+
+fn path(value: &Value, dimensions: usize) -> Result<Vec<f64>> {
+    let rows = value
+        .as_array()
+        .filter(|p| (1..=8192).contains(&p.len()))
+        .ok_or(BAD)?;
+    let mut ms = Vec::with_capacity(rows.len());
+    for row in rows {
+        let row = row
+            .as_array()
+            .filter(|r| r.len() == dimensions + 1)
+            .ok_or(BAD)?;
+        let t = number(&row[0], *ms.last().unwrap_or(&0.0), 120_000.0)?;
+        if ms.is_empty() && t != 0.0 {
+            return Err(BAD);
+        }
+        ms.push(t);
+        for n in &row[1..] {
+            let limit = if dimensions == 2 { 8.0 } else { 1e12 };
+            number(n, -limit, limit)?;
+        }
+    }
+    Ok(ms)
+}
+
+fn stamps(v: &Value, image: bool) -> Result<Vec<f64>> {
+    text(&v["layer"])?;
+    text(if image { &v["document"] } else { &v["slot"] })?;
+    if !matches!(text(&v["plane"])?, "material" | "mask") {
+        return Err(BAD);
+    }
+    let duration = number(&v["duration"], 0., 120_000.)?;
+    let brush = &v["brush"];
+    if brush["uv"].as_bool().unwrap_or(false) != image {
+        return Err(BAD);
+    }
+    number(&brush["radius"], 1e-12, 1e8)?;
+    for field in ["opacity", "hardness"] {
+        number(&brush[field], 0., 1.)?;
+    }
+    let points = brush["stamps"]
+        .as_array()
+        .filter(|p| (1..=2049).contains(&p.len()))
+        .ok_or(BAD)?;
+    let dim = if image { 2 } else { 6 };
+    let mut distance = 0.0;
+    let mut lengths = Vec::with_capacity(points.len());
+    let mut prev = None::<[f64; 3]>;
+    for p in points {
+        let p = p
+            .as_array()
+            .filter(|r| (dim..=dim + 1).contains(&r.len()))
+            .ok_or(BAD)?;
+        let mut pos = [0.; 3];
+        for (i, n) in p.iter().enumerate() {
+            if i == dim {
+                number(n, 0., 1.)?;
+            } else {
+                let x = number(n, -1e9, 1e9)?;
+                if i < 3 {
+                    pos[i] = x;
+                }
+            }
+        }
+        if let Some(a) = prev {
+            distance += (pos[0] - a[0]).hypot(pos[1] - a[1]).hypot(pos[2] - a[2]);
+        }
+        lengths.push(distance);
+        prev = Some(pos);
+    }
+    if let Some(breaks) = brush.get("breaks") {
+        let mut last = 0;
+        for n in breaks.as_array().filter(|v| v.len() <= 64).ok_or(BAD)? {
+            last = n
+                .as_u64()
+                .filter(|&v| v > last && v < points.len() as u64)
+                .ok_or(BAD)?;
+        }
+    }
+    for x in &mut lengths {
+        *x = *x / distance.max(1e-15) * duration;
+    }
+    Ok(lengths)
+}
+
+pub fn plan(input: &[u8]) -> Result<Vec<(usize, u32)>> {
+    let step: Value = serde_json::from_slice(input).map_err(|_| BAD)?;
+    let target = text(&step["target"])?;
+    let v = &step["value"];
+    let ms = match text(&step["op"])? {
+        "stroke" if target == "texture.brush" => {
+            text(&v["slot"])?;
+            text(&v["channel"])?;
+            let ink = text(&v["ink"])?;
+            if ink.len() != 7
+                || !ink.starts_with('#')
+                || !ink[1..].bytes().all(|b| b.is_ascii_hexdigit())
+            {
+                return Err(BAD);
+            }
+            let w = v["width"]
+                .as_u64()
+                .filter(|&n| (1..=8192).contains(&n))
+                .ok_or(BAD)?;
+            let h = v["height"]
+                .as_u64()
+                .filter(|&n| (1..=8192).contains(&n))
+                .ok_or(BAD)?;
+            if w * h > 16_777_216 {
+                return Err(BAD);
+            }
+            number(&v["diameter"], 1., 512.)?;
+            number(&v["scale"], 1e-10, 1e10)?;
+            path(&v["path"], 2)?
+        }
+        "stroke" if matches!(target, "viewport.brush" | "image.brush") => {
+            stamps(v, target == "image.brush")?
+        }
+        "drag" if v["kind"] == "keys" && target == "timeline.keys" => {
+            let rows = v["selected"]
+                .as_array()
+                .filter(|a| (1..=1000).contains(&a.len()))
+                .ok_or(BAD)?;
+            for row in rows {
+                if row.as_array().is_none_or(|r| r.len() != 4) {
+                    return Err(BAD);
+                }
+                text(&row[0])?;
+                text(&row[1])?;
+                if row[2].as_u64().is_none_or(|n| n > 100_000)
+                    || !row[3].is_null() && row[3].as_u64().is_none_or(|n| n > 256)
+                {
+                    return Err(BAD);
+                }
+            }
+            if v["index"].as_u64().is_none_or(|n| n > 256) {
+                return Err(BAD);
+            }
+            if let Some(n) = v.get("value") {
+                number(n, -1e12, 1e12)?;
+            }
+            let times = path(&v["path"], 1)?;
+            for row in v["path"].as_array().ok_or(BAD)? {
+                if row[1].as_u64().is_none_or(|n| n > 100_000) {
+                    return Err(BAD);
+                }
+            }
+            times
+        }
+        "drag"
+            if v["kind"] == "value"
+                && !target.ends_with(".transform")
+                && !target.ends_with(".brush")
+                && target != "timeline.keys" =>
+        {
+            path(&v["path"], 1)?
+        }
+        "drag" if v["kind"] == "objects" && target == "viewport.transform" => {
+            text(&v["model"])?;
+            let ids = v["ids"]
+                .as_array()
+                .filter(|a| (1..=4096).contains(&a.len()))
+                .ok_or(BAD)?;
+            for id in ids {
+                if id.as_u64().is_none() {
+                    text(id)?;
+                }
+            }
+            let times = path(&v["path"], 16)?;
+            for row in v["path"].as_array().ok_or(BAD)? {
+                let mut m = [0.; 16];
+                for (i, x) in m.iter_mut().enumerate() {
+                    *x = number(&row[i + 1], -1e8, 1e8)?;
+                }
+                let det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[2] * m[9])
+                    + m[8] * (m[1] * m[6] - m[2] * m[5]);
+                if det.abs() < 1e-8
+                    || m[3] != 0.
+                    || m[7] != 0.
+                    || m[11] != 0.
+                    || (m[15] - 1.).abs() > 1e-9
+                {
+                    return Err(BAD);
+                }
+            }
+            times
+        }
+        "drag" if v["kind"] == "layout" && target == "image.transform" => {
+            text(&v["document"])?;
+            let ids = v["ids"]
+                .as_array()
+                .filter(|a| (1..=1024).contains(&a.len()))
+                .ok_or(BAD)?;
+            for id in ids {
+                text(id)?;
+            }
+            if !v["mask"].is_boolean() || v["mask"] == true && ids.len() != 1 {
+                return Err(BAD);
+            }
+            let times = path(&v["path"], 6)?;
+            for row in v["path"].as_array().ok_or(BAD)? {
+                for i in 1..=4 {
+                    number(&row[i], -8., 8.)?;
+                }
+                number(&row[5], 0.05, 8.)?;
+                number(&row[6], -360., 360.)?;
+            }
+            times
+        }
+        "drag"
+            if v["kind"] == "layer"
+                && (target.starts_with("material.select.")
+                    || target.starts_with("image.select.")) =>
+        {
+            if text(&v["to"])? == target.splitn(3, '.').nth(2).ok_or(BAD)?
+                || !matches!(text(&v["placement"])?, "above" | "below" | "inside")
+            {
+                return Err(BAD);
+            }
+            vec![0., number(&v["duration"], 0., 120_000.)?]
+        }
+        _ => return Err(BAD),
+    };
+    // Limit presentation cost on both high-frequency styluses and long pauses.
+    let total = ms.last().copied().ok_or(BAD)?;
+    let duration = total.clamp(160., 5000.);
+    let mut frames = Vec::new();
+    let mut last = -34.;
+    for (i, &t) in ms.iter().enumerate() {
+        let at = if total > 0. {
+            t / total
+        } else {
+            i as f64 / (ms.len() - 1).max(1) as f64
+        } * duration;
+        if at - last >= 33. || i + 1 == ms.len() {
+            frames.push((i, at.round() as u32));
+            last = at;
+        }
+    }
+    Ok(frames)
+}

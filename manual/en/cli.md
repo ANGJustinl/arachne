@@ -179,7 +179,7 @@ The view tracks committed changes. A drawing batch reveals its last layer. Rapid
 
 ## Record and replay workbench actions
 
-Open Window → 操作编排, choose 录制 to record, then 停止录制 and 存脚本 to save the script. Import a script and choose 回放 to replay it. 教学 adds a pointer, highlights and captions. Esc stops future steps. Previous changes remain, so practice on a project copy. Recording covers registered controls and camera poses. Canvas strokes and arbitrary drags are outside its scope.
+Open Window → 操作编排, choose 录制 to record, then 停止录制 and 存脚本 to save the script. Import a script and choose 回放 to replay it. 教学 adds a pointer, highlights and captions. Esc stops future steps. Previous changes remain, so practice on a project copy. Record brush strokes on images, 3D materials and UDIM tiles. Drag objects, image layers, individual layer rows, numeric controls, the playhead or keyframes. Replay from the same initial project state. Try the [M-01 gesture example](https://github.com/AvroraCL/arachne/blob/main/examples/ui/m01-gestures.json).
 
 Choose 连接 CLI to let a local agent query and drive this project. Closing the panel disconnects it.
 

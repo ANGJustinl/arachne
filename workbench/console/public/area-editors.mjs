@@ -1,3 +1,4 @@
+import {bindGesture} from './ui-gesture.mjs';
 import {registerAnimation} from './animation-editor.mjs';
 import {updateTextureUsage} from './texture-resources.mjs';
 import {textureLayout} from './texture-layout.mjs';
@@ -528,6 +529,9 @@ export function registerAreaEditors(registry,bridge){
       }catch(error){ctx.error(error);}
     }
     const createPaintLayer=button('＋ 材质绘制层',addPaintLayer);
+    createPaintLayer.dataset.flow='viewport.paintLayer';
+    modes.dataset.flow='viewport.mode';foreground.dataset.flow='viewport.ink';
+    for(const key of ['radius','opacity','hardness'])elements['brush-'+key].dataset.flow='viewport.'+key;
     const boxSelect=button('框选',()=>marquee.toggle(),'框选 · B · Shift 或中键减选');
     chromeButton(boxSelect,'marquee','框选');boxSelect.setAttribute('aria-keyshortcuts','B');boxSelect.setAttribute('aria-pressed','false');
     const nav=el('div','viewport-nav');
@@ -974,6 +978,11 @@ export function registerAreaEditors(registry,bridge){
       if(next.binding){lastScene=next;if(!project.scene||project.scene.owner===ctx.areaId)publishScene();}
     },{signal,snapping:snapping.read,proportional:proportional.read,rememberRadius:proportional.remember,trackPointer:({clientX,clientY})=>{lastPointer={clientX,clientY};},
       read:()=>project.document,rotationOrder:()=>sidebar?.getState().sidebarEulerOrder,save:(modeling,rev,id)=>bridge.saveModel(modeling,{id,revision:rev}),travel:direction=>project.travel(direction)});
+    bindGesture(stage,'viewport.transform',async(value,play,signal,issue)=>{
+      if(mode!=='object')setMode('object');
+      modeler.setObjectSelection(value.ids,value.ids.at(-1));
+      await modeler.replayTransform(value,play,signal,issue);
+    });
     function canBoxSelect(){
       return inModeling()&&view.dataset.state==='ready'&&!!modelState&&!modelState.dragging&&!viewport.isElementGizmoBusy?.()&&
         (mode==='object'||modelState.activeId!=null&&modelState.topologyState!=='loading');
@@ -1090,6 +1099,17 @@ export function registerAreaEditors(registry,bridge){
         void project.commands([op],origin).catch(error=>{project.draft(null);ctx.error(error);});
       },
       sample:pickMaterial,place:(projector,hit)=>{const origin=placement;if(!origin||origin.layerId!==project.layerId)return;void bridge.validateSurface(hit,origin).then(()=>project.commands([{op:'update',id:origin.layerId,patch:{projector}}],origin)).then(()=>{placement=null;setMode('view');}).catch(ctx.error);},isHandHeld:()=>false,uvClip:()=>null
+    });
+    bindGesture(view,'viewport.brush',async(value,play,signal,issue)=>{
+      const doc=project.document;
+      if(doc.source.material!==value.slot||!doc.paint.layers.some(l=>l.id===value.layer))
+        throw Error('材质或目标图层不匹配');
+      const tool=value.plane==='mask'?'mask':'paint';
+      project.selectLayer(value.layer);
+      await chooseMode(tool);
+      signal.throwIfAborted();
+      if(mode!==tool)throw Error('不能进入所需的绘制模式');
+      await painter.replayStroke(value,play,signal,issue);
     });
     const brushBinding=createBrushBinding({project,painter,onApplied:settings=>{elements['brush-mirror-enabled'].checked=settings.mirror;}});
     let channelFrame=null,displayedChannel='';
@@ -1747,7 +1767,7 @@ export function registerAreaEditors(registry,bridge){
     });
     setMode(mode);viewportControllers.set(ctx.areaId,publishScene);
     viewport.setActive(true);void sync().catch(ctx.error);
-    return {kind:'viewport',viewport,
+    return {kind:'viewport',viewport,flowSurface:view,
       flowView(value){
         if(cameraLocked)throw Error('请先解除相机锁定');
         if(typeof value==='string'&&value!=='oblique')return navigate(value==='selection'?'focus':value);

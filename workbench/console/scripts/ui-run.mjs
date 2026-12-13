@@ -16,7 +16,7 @@ import {compareShot,startMovie} from './ui-artifacts.mjs';
 const {values:options}=parseArgs({options:{
   from:{type:'string',default:'../../examples/ui/m01.json'},archive:{type:'string',default:'../../examples/m01/M-01.arcd'},
   out:{type:'string',default:'test-data/ui-report'},baseline:{type:'string'},limit:{type:'string',default:'0.002'},
-  native:{type:'boolean'},teach:{type:'boolean'},video:{type:'boolean'},speed:{type:'string',default:'1'},verify:{type:'boolean'}
+  gestures:{type:'boolean'},native:{type:'boolean'},teach:{type:'boolean'},video:{type:'boolean'},speed:{type:'string',default:'1'},verify:{type:'boolean'}
 }});
 const out=path.resolve(options.out),limit=Number(options.limit);
 if(!(limit>=0&&limit<=1)||options.baseline&&path.resolve(options.baseline)===out)throw Error('请检查截图目录与差异阈值');
@@ -145,12 +145,13 @@ try{
   if(!report.passed)throw Error('第 '+report.step+' 步 '+report.error);
   if((await doc()).revision!==report.final.revision)throw Error('工程回读失败');
   if(options.verify)await verify();
+  if(options.gestures)report.gestures=await (await import('../tests/ui-gesture-integration.mjs')).verifyGestures({page,invoke,doc,out});
   if(errors.length)throw Error(errors.join(' · '));
   console.log('通过',report.trace.length,'步',report.checkpoints.length,'个检查点',out);
 }catch(e){
   process.exitCode=1;
   report={...report,passed:false,reason:e.message,logs};
-  console.error(e.message,errors,logs.slice(-600));
+  console.error(e.stack?.slice(0,850),errors,logs.slice(-600));
   if(page){
     await page.screenshot({path:path.join(out,'failure.png'),timeout:4000}).catch(()=>{});
     await fs.writeFile(path.join(out,'failure.txt'),await page.locator('body').ariaSnapshot({timeout:4000}).catch(()=>''));

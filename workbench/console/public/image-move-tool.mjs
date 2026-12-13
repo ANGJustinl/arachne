@@ -1,3 +1,4 @@
+import {recordedGesture,traceTransform} from './ui-gesture.mjs';
 import {canvasCoordinates,canvasPoint} from './image-canvas-coordinates.mjs';
 import {boundsCenter,imageLayoutTargets,layoutKinds,placedImageBounds,rootLayoutBounds,unionImageBounds,alignImageBounds} from './image-layout.mjs';
 import {imageLayoutGesture,imageLayoutGuide,imageLayoutNudge,mapLayoutPoints} from './uv-selection-geometry.mjs';
@@ -262,6 +263,10 @@ export function createImageMoveTool({stage,canvas,parameters,signal,settings={},
     if(!draft)return;
     if(transform.scale<.05||transform.scale>8||Math.abs(transform.angle)>360||transform.offset.some(value=>Math.abs(value)>8))return;
     if(draft.targets.some(layer=>layer.scale!==undefined&&(layer.scale*transform.scale<1/4096||layer.scale*transform.scale>4)))return;
+    if(recordedGesture){
+      const {pivot,offset,scale,angle}=transform;
+      traceTransform(draft,[...pivot,0,0,1,0],[...pivot,...offset,scale,angle]);
+    }
     if(!render){draft.transform=transform;return;}
     // The first update opens the transform controls. During the gesture their
     // layout is stable; read coordinates before moving the preview surface.
@@ -299,7 +304,10 @@ export function createImageMoveTool({stage,canvas,parameters,signal,settings={},
   }
   async function apply(){
     if(!draft)return;
-    const {state,transform}=draft;
+    const {state,transform,recording}=draft;
+    if(recording&&isChanged(transform))recordedGesture?.({op:'drag',target:'image.transform',writes:1,value:{
+      kind:'layout',ids:state.ids,mask:!!state.mask,document:state.origin.documentId,path:recording.path
+    }});
     release();draft=null;
     try{if(isChanged(transform))await commit(command(state,[transform]),state.origin);}
     finally{if(!isChanged(transform))preview(null);layout();}
@@ -536,6 +544,30 @@ export function createImageMoveTool({stage,canvas,parameters,signal,settings={},
     return true;
   }
   return {
+    async replay({ids,path,mask},play,signal,issue){
+      const state=context();
+      if(!active||!state.enabled||draft||gesture||!!state.mask!==mask||
+         ids.some(id=>!state.image.layers.some(l=>l.id===id)))throw Error('图像移动目标不可用');
+      plan(state);
+      function frame(i){
+        const [,x,y,dx,dy,scale,angle]=path[i];
+        return {pivot:[x,y],offset:[dx,dy],scale,angle,layerIds:ids};
+      }
+      let saved=false;
+      try{
+        const local=canvasCoordinates(canvas).toLocal({left:0,top:0});
+        await play(i=>{
+          const t=frame(i);
+          preview(command(state,[t]));
+          return local(t.pivot.map((n,j)=>n+t.offset[j]));
+        });
+        signal.throwIfAborted();
+        if(!current(state))throw Error('图像文档已变化');
+        issue();
+        saved=await commit(command(state,[frame(path.length-1)]),state.origin);
+        if(!saved)throw Error('图像移动未保存');
+      }finally{if(!saved)preview(null);layout();}
+    },
     layout,startTransform,key,cancel,
     setActive(next){if(active&&!next)cancel();active=next;layout();},
     isEditing:()=>!!(draft||gesture),

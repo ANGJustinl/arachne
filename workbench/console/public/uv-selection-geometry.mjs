@@ -2683,3 +2683,4 @@ export function projectUdimStroke(size,triangles,{width,height,data}){
     return tiles;
   },faces,data);
 }
+export const planUIGesture=step=>projectJSON('plan_ui_gesture',step);

@@ -1,3 +1,4 @@
+import {recordedGesture} from './ui-gesture.mjs';
 import {canvasCoordinates} from './image-canvas-coordinates.mjs';
 import {paintChannels,effectiveValues} from './paint-channels.mjs';
 import {Vector3} from 'three';
@@ -392,7 +393,7 @@ export function createSurfaceTools({viewport,host,uvHost,context,preview,commit,
     const sizePressure=isDrawing&&pressureSize.checked;
     const pressure=event.pointerType==='pen'&&(pressureControl.checked||sizePressure)?clamp(event.pressure,0,1):null;
     const anchorKey=isDrawing&&!clone?JSON.stringify([state.id,state.imageDocumentId,state.layer.id,target,eraseControl.checked]):null;
-    gesture={pointer:event.pointerId,state,layerId:state.layer.id,target,uv,x:event.clientX,y:event.clientY,pressure,
+    gesture={started:recordedGesture&&performance.now(),pointer:event.pointerId,state,layerId:state.layer.id,target,uv,x:event.clientX,y:event.clientY,pressure,
       isDrawing,anchorKey,smoothing:isDrawing?Number(smoothing.value):0,
       anchor:event.shiftKey&&anchorKey&&brushAnchor?.key===anchorKey?brushAnchor.point:null,
       axisStart:uv&&event.shiftKey?[event.clientX,event.clientY]:null,
@@ -598,7 +599,17 @@ export function createSurfaceTools({viewport,host,uvHost,context,preview,commit,
           brushAnchor={key:g.anchorKey,point:g.stroke.stamps.at(-1)};
           if(g.anchor)g.stroke.stamps.unshift(g.anchor);
         }
-        commit(strokeOp(g,true),g.state);
+        const operation=strokeOp(g,true);
+        if(recordedGesture&&g.started!=null&&(g.state.pendingSample||g.uv&&!g.isDrawing))
+          recordedGesture(null,'采样合并或 UV 编辑器笔触未录制');
+        else if(recordedGesture&&g.started!=null){
+          const target=g.isDrawing?'image.brush':'viewport.brush';
+          recordedGesture({op:'stroke',target,writes:1,value:{
+            plane:g.target,layer:g.layerId,document:g.state.imageDocumentId,
+            duration:Math.round(performance.now()-g.started),brush:operation.stroke
+          }});
+        }
+        commit(operation,g.state);
       }
       else if(g.projector!==undefined&&g.projector!==g.original)commit(transformOp(g),g.state);
     }else preview(null,g.state);
@@ -632,7 +643,37 @@ export function createSurfaceTools({viewport,host,uvHost,context,preview,commit,
   });
   for(const name of ['pointerup','pointercancel','lostpointercapture'])uvHost.addEventListener(name,finish,true);
   const observer=new ResizeObserver(render);observer.observe(host);
-  return {dispose(){cancel();observer.disconnect();hideCursors();},render,setMode,cancel,projectorAt,toggleMirror,adjustRadius,fillUV,refreshUVCursor,pauseDrawing,isDrawing:()=>!!gesture?.isDrawing,isEditing:()=>!!gesture||!!tipGesture,
+  async function replayStroke({brush,plane,layer},play,signal,issue){
+    const state=context(),uv=!!brush.uv;
+    if(!(uv?state.uvEnabled:state.enabled)||state.strokeEnabled===false||gesture||state.layer?.id!==layer||
+       state.layer.locked||!state.layer.visible||plane==='material'&&state.layer.kind!=='paint'||
+       (plane==='mask')!==!!state.maskTarget||state.pendingSample)
+      throw Error('画笔目标不可用，请检查所选图层、蒙版及锁定状态');
+    const op={op:'stroke',id:layer,target:plane,stroke:brush};
+    let completed=false;
+    try{
+      const bounds=uv?canvasCoordinates(uvCanvas):host.getBoundingClientRect();
+      await play(index=>{
+        const pt=brush.stamps[index];
+        // A preview must not see future samples or pen lifts.
+        const partial={...brush,stamps:brush.stamps.slice(0,index+1)};
+        if(brush.breaks)partial.breaks=brush.breaks.filter(n=>n<=index);
+        preview({...op,stroke:partial},state);
+        if(uv)return bounds.toLocal({left:0,top:0})(pt);
+        const xy=viewport.screenPoint(pt);
+        return xy&&[bounds.left+xy[0],bounds.top+xy[1]];
+      });
+      signal.throwIfAborted();
+      const current=context();
+      if(current.id!==state.id||current.revision!==state.revision||current.layer?.id!==layer||
+        current.imageDocumentId!==state.imageDocumentId)throw Error('绘制目标已变化');
+      issue();commit(op,state);completed=true;
+    }finally{
+      if(!completed)preview(null,state);
+      onIdle(true);
+    }
+  }
+  return {replayStroke,dispose(){cancel();observer.disconnect();hideCursors();},render,setMode,cancel,projectorAt,toggleMirror,adjustRadius,fillUV,refreshUVCursor,pauseDrawing,isDrawing:()=>!!gesture?.isDrawing,isEditing:()=>!!gesture||!!tipGesture,
     getSettings:()=>({worldRadius:Number(radiusInput.value),uvRadius:Number(uvRadius.value),hardness:amount(hardness),
       opacity:amount(opacity),pressure:pressureControl.checked,mirror:mirrorX,
       ...(drawingBrush?{pressureSize:pressureSize.checked,smoothing:amount(smoothing),flow:amount(flow),spacing:amount(spacingControl),

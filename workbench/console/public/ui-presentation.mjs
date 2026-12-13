@@ -17,7 +17,7 @@ export function presenter(speed){
     async before(step,item,signal){
       caption.textContent=step.caption??'';
       number.hidden=box.hidden=true;
-      if(!item)return;
+      if(!item||step.op==='stroke'||step.op==='drag'&&['keys','objects','layout'].includes(step.value.kind)||step.target==='timeline.scrub')return;
       const r=item.face.getBoundingClientRect(),a=r.x+r.width*.54,b=r.y+r.height*.55;
       const duration=Math.min(550,180+Math.hypot(a-x,b-y)*.33)/speed;
       pointer.style.transform=pos(a,b);
@@ -41,6 +41,28 @@ export function presenter(speed){
           await delay(16,signal);
         }
       }else await delay(140/speed,signal);
+    },
+    async gesture(frames,draw,signal,interpolate=false){
+      box.hidden=true;
+      const started=performance.now();
+      pointer.classList.add('flow-held');
+      try{
+        for(const [i,t] of frames){
+          signal.throwIfAborted();
+          if(interpolate&&i===1){
+            const [a,b]=draw(i);
+            pointer.animate([{transform:pos(x,y)},{transform:pos(a,b)}],{duration:t/speed,easing:ease});
+          }
+          const remaining=started+t/speed-performance.now();
+          if(remaining>0)await delay(remaining,signal);
+          const point=draw(i);
+          if(!point)continue;
+          const [a,b,n]=point;
+          x=a;y=b;pointer.style.transform=pos(x,y);
+          number.hidden=n===undefined;
+          if(!number.hidden){number.textContent=n;number.style.left=a>innerWidth-110?'-80px':'21px';}
+        }
+      }finally{pointer.classList.remove('flow-held');}
     },
     after(step,signal){
       const hold=step.caption?Math.min(7000,Math.max(950,step.caption.length*90)):

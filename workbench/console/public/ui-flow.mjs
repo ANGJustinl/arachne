@@ -1,10 +1,12 @@
+import {planUIGesture} from './uv-selection-geometry.mjs';
 // v1 has no DOM, CSS, script evaluation, timers for synchronization or project
 // mutators. Hosts supply the control catalogue, state reader and presentation.
-const operations=new Set(['click','set','reveal','view','assert','wait','checkpoint','pause']);
+const operations=new Set(['click','set','reveal','view','assert','wait','checkpoint','pause','stroke','drag']);
 const scalar=v=>typeof v==='boolean'||typeof v==='string'&&v.length<=4096||Number.isFinite(v);
 const bounded=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
 const fields={
-  click:['target','writes'],set:['target','value','writes'],reveal:['target'],
+  stroke:['target','value','writes'],drag:['target','value','writes'],
+  click:['target','writes','bind'],set:['target','value','writes'],reveal:['target'],
   view:['value'],assert:['target','path','equals'],wait:['target','path','equals'],
   checkpoint:['name'],pause:['ms']
 };
@@ -30,6 +32,12 @@ export function validateFlow(script){
       if(typeof s.target!=='string'||!s.target.length||s.target.length>512||/[\x00-\x1f]/.test(s.target))fail('target');
     }
     if(s.writes!==undefined&&![0,1].includes(s.writes))fail('writes');
+    if(s.bind!==undefined&&(!['material.paint','viewport.paintLayer','material.fill','material.folder'].includes(s.target)||
+      typeof s.bind!=='string'||!s.bind||s.bind.length>128||s.writes!==1))fail('bind');
+    if(s.op==='stroke'||s.op==='drag'){
+      if((s.op==='stroke'||['layer','layout','objects','keys'].includes(s.value?.kind))&&s.writes!==1)fail('writes');
+      try{planUIGesture(s);}catch(error){fail(error.message);}
+    }
     if(s.op==='set'&&!scalar(s.value))fail('value');
     if(s.op==='view'&&!camera(s.value))fail('view');
     if(s.op==='pause'&&!bounded(s.ms,0,60000))fail('ms');
@@ -70,6 +78,7 @@ export async function until(read,signal){
 export async function playFlow(script,host,{signal,start=0,show,progress=()=>{}}){
   validateFlow(script);
   const trace=[],checkpoints=[],initial=host.snapshot();
+  if(!start)host.resetBindings?.();
   let i=start,issued=false,observed;
   const check=()=>{
     signal.throwIfAborted();
@@ -77,11 +86,12 @@ export async function playFlow(script,host,{signal,start=0,show,progress=()=>{}}
   };
   try{
     for(;i<script.steps.length;i++){
-      const step=script.steps[i],begin=performance.now();
+      const step=host.resolve?.(script.steps[i])??script.steps[i],begin=performance.now();
       issued=false;observed=undefined;
       check();
       progress(i,step);
-      const timeout=AbortSignal.timeout(Math.round(step.timeout??(step.ms??0)+15000));
+      const gesture=step.op==='stroke'||step.op==='drag';
+      const timeout=AbortSignal.timeout(Math.round(step.timeout??(step.ms??0)+(show&&gesture?75000:15000)));
       const guard=AbortSignal.any([signal,timeout]);
       await host.idle(guard);
       check();
@@ -91,10 +101,11 @@ export async function playFlow(script,host,{signal,start=0,show,progress=()=>{}}
         observed=typeof value==='object'&&value!==null?'[object]':value??(value===null?null:'[missing]');
         return value===step.equals;
       };
-      const control=['click','set','reveal'].includes(step.op)?await host.locate(step,guard):null;
+      const control=gesture||['click','set','reveal'].includes(step.op)?await host.locate(step,guard):null;
+      const ids=step.bind&&host.layerIds();
       await show?.before(step,control,guard);
       guard.throwIfAborted();check();
-      if(['click','set','view'].includes(step.op)&&host.snapshot().revision!==before.revision)
+      if((gesture||['click','set','view'].includes(step.op))&&host.snapshot().revision!==before.revision)
         throw Error('定位期间工程已变化，请核对后继续');
       switch(step.op){
         case 'assert':
@@ -109,11 +120,12 @@ export async function playFlow(script,host,{signal,start=0,show,progress=()=>{}}
         }
         case 'reveal':break;
         default:
-          await host.perform(step,control,guard,()=>{issued=true;});
+          await host.perform(step,control,guard,()=>{issued=true;},show);
           await host.idle(guard);
           if(step.writes===1)await until(()=>host.snapshot().revision>before.revision,guard);
           if(step.writes!==undefined&&host.snapshot().revision!==before.revision+step.writes)
             throw Error('工程修订增量不符');
+          if(step.bind)host.bind(step.bind,ids);
       }
       check();guard.throwIfAborted();
       trace.push({step:i+1,op:step.op,target:step.target,revision:host.snapshot().revision,ms:Math.round(performance.now()-begin)});

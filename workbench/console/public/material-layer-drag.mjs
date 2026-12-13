@@ -1,3 +1,4 @@
+import {recordedGesture} from './ui-gesture.mjs';
 import {hasMaterialMask,layerLockOwner,layerParent} from './paint-layer-tree.mjs';
 import {planMaterialLayers} from './material-layer-plan.mjs';
 import {draggedMaterial,materialDragType,smartMaterialDragType,smartMaterialPlacement} from './smart-material-placement.mjs';
@@ -94,7 +95,7 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
         return;
       }
       cancel();
-      session={origin:{id:doc.id,revision:doc.revision},slot:doc.textureSetName,ids,source:row,last:null};
+      session={origin:{id:doc.id,revision:doc.revision},slot:doc.textureSetName,ids,source:row,last:null,started:recordedGesture&&performance.now()};
       row.dataset.dragging='';
       event.dataTransfer.setData(mime,id);
       event.dataTransfer.effectAllowed='move';
@@ -168,6 +169,12 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
       if(!drop?.operation)return;
       event.preventDefault();
       const {origin}=session;
+      if(recordedGesture&&session.started!=null){
+        if(session.ids.length===1&&id!==null)
+          recordedGesture({op:'drag',target:'material.select.'+session.ids[0],writes:1,
+            value:{kind:'layer',to:id,placement:drop.zone,duration:Math.round(performance.now()-session.started)}});
+        else recordedGesture(null,'多选或栈底拖动暂不录制');
+      }
       cancel();
       void commit(drop.operation,origin).then(saved=>{
         if(saved&&drop.zone==='inside'&&read()?.id===origin.id)openFolder?.(id);

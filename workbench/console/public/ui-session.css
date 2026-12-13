@@ -20,3 +20,4 @@
 .flow-box {box-shadow:0 0 0 2px #8abfff,0 0 12px #2d7acd80;background:#589af119;border-radius:6px}
 .flow-caption {position:absolute;bottom:7%;left:50%;transform:translateX(-50%);max-width:75%;background:#11141bed;color:white;font-size:clamp(16px,1.35vw,28px);font-weight:500;letter-spacing:.03em;padding:.45em 1em;text-align:center;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 .flow-caption:empty {display:none}
+.flow-pointer.flow-held i {opacity:1;transform:scale(.52);background:#589af142}

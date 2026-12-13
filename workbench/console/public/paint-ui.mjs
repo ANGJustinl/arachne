@@ -4735,7 +4735,7 @@ $('open-ui-flow').onclick=async()=>{
   const {mountFlow}=await import('./ui-session.mjs');
   uiFlow??=mountFlow({areas:areaSystem.areas,read:()=>projectDocument(doc),
     busy:()=>writingProject()||checkpointSaving||areaSystem.strokeSaveStatus().some(item=>item.pending),
-    previewPending:areaSystem.previewPending,editing:hasActiveEdits,queue:()=>lightRunQueue,project:areaSystem.project});
+    layerSelection:()=>[...selection],previewPending:areaSystem.previewPending,editing:hasActiveEdits,queue:()=>lightRunQueue,project:areaSystem.project});
   uiFlow.open();
 };
 if(areaSystem)setupWorkspaceLayouts({areas:areaSystem.areas,canOpen:canOpenProjectDialog});

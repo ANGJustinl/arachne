@@ -1,3 +1,4 @@
+import {recordedGesture,traceTransform} from './ui-gesture.mjs';
 import * as THREE from 'three';
 import {duplicatePreview} from './model-duplicate-preview.mjs';
 import {createKnife} from './model-knife.mjs';
@@ -1181,6 +1182,7 @@ export function createPaintModeling(report, project = {}) {
     const delta = new THREE.Matrix4().multiplyMatrices(pivot.matrixWorld,gesture.inverse);
     if (!delta.elements.every(Number.isFinite) || Math.abs(delta.determinant()) < 1e-8) return;
     gesture.moved ||= delta.elements.some((n,i)=>Math.abs(n-identity.elements[i])>1e-7);
+    if(recordedGesture&&mode==='object')traceTransform(gesture,identity.elements,delta.elements);
     gesture.delta = delta;
     apply(gesture.captured,delta);
     updateHelpers();
@@ -1192,7 +1194,7 @@ export function createPaintModeling(report, project = {}) {
     if(gesture.knife){finishKnife();return;}
     if(gesture.slide){finishSlide(false);return;}
     if(gesture.keyboard&&!cancel)updateKeyboardTransform();
-    const {targets,captured,delta,keyboard,events,guides=[],duplicate} = gesture;
+    const {targets,captured,delta,keyboard,events,guides=[],duplicate,recording} = gesture;
     if(gesture.frame!=null)cancelAnimationFrame(gesture.frame);
     gesture.snapper?.dispose();
     gesture.wheel?.abort();
@@ -1218,7 +1220,12 @@ export function createPaintModeling(report, project = {}) {
       for(const entry of captured.entries)entry.drag?.dispose();
       context.setNavigation(true);
     }
-    if (changed) recordTransform(targets,delta,captured);
+    if (changed){
+      if(recording)recordedGesture?.({op:'drag',target:'viewport.transform',writes:1,value:{
+        kind:'objects',ids:targets.map(t=>t.id),model:context.modelSha256,path:recording.path
+      }});
+      recordTransform(targets,delta,captured);
+    }
     else if (readDraft()) {
       error = '已同步另一个标签页的建模草稿';
       replay();
@@ -1244,6 +1251,7 @@ export function createPaintModeling(report, project = {}) {
     }
     const delta=session.result(),state=session.describe();
     if(delta){
+      if(recordedGesture&&mode==='object'&&!gesture.duplicate)traceTransform(gesture,identity.elements,delta.elements);
       gesture.delta=delta;
       if(gesture.duplicate)gesture.duplicate.preview.update(delta);
       else{apply(gesture.captured,delta);updateHelpers();}
@@ -1432,6 +1440,35 @@ export function createPaintModeling(report, project = {}) {
     if(includeMaterials)collect(node);
     const chosen=materialSlots.get(node);
     return {id,materials:[...materials.values()],materialSlot:materials.has(chosen)?chosen:null,label:node.userData.original.userData.modelingLabel||node.name||'未命名物体',position,rotation,scale,dimensions,visible:isVisible(node),binding:context.binding};
+  }
+
+  async function replayTransform({model,ids,path},play,signal,issue){
+    if(!active||mode!=='object'||saving||gesture||pendingOperation||model!==context.modelSha256||
+       ids.some(id=>!objects.has(id)||!isVisible(objects.get(id))||itemLocks(id)))
+      throw Error('模型、可见性或锁定状态不允许该物体变换');
+    const targets=selectionTargets();
+    if(targets.length!==ids.length||targets.some(t=>!ids.includes(t.id)))throw Error('物体选择与录制不符');
+    const captured=captureEdit(targets,false),anchor=selectionCenter(),rev=project.read().revision;
+    const matrix=i=>new THREE.Matrix4().fromArray(path[i],1);
+    let issued=false;
+    try{
+      await play(i=>{
+        const delta=matrix(i);
+        apply(captured,delta);updateHelpers();context.request();
+        const p=anchor.clone().applyMatrix4(delta).project(context.getCamera());
+        const b=context.canvas.getBoundingClientRect();
+        return [b.left+b.width*(1+p.x)/2,b.top+b.height*(1-p.y)/2];
+      });
+      signal.throwIfAborted();
+      if(!active||project.read().revision!==rev||model!==context.modelSha256)throw Error('模型已变化');
+      const delta=matrix(path.length-1);
+      apply(captured,delta,true);
+      issue();issued=true;
+      if(!await recordTransform(targets,delta,captured))throw Error(error||'物体变换未保存');
+    }finally{
+      if(active&&!issued)apply(captured,identity,true,false);
+      if(active)updateSelection();
+    }
   }
 
   async function transformObject(id,kind,values,space='global'){
@@ -1750,7 +1787,7 @@ export function createPaintModeling(report, project = {}) {
       if(active&&node&&!gesture&&!saving&&!pendingOperation){materialSlots.set(node,name);notify();}
     },
     selectionCenter:()=>selectionBounds()?.getCenter(new THREE.Vector3()),
-    open,close,pick,boxSelect,selectAll,selectLinked,selectNeighborhood,selectSameMaterial,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!gesture||saving||!!pendingOperation,
+    replayTransform,open,close,pick,boxSelect,selectAll,selectLinked,selectNeighborhood,selectSameMaterial,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!gesture||saving||!!pendingOperation,
     setDisplayHelpers({overlays,transform,wire}){
       showOverlays=overlays;showGizmo=transform;showWire=wire;
       if(!active)return;

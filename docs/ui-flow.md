@@ -4,7 +4,21 @@
 
 打开 M-01 **副本**，选择「窗口 → 操作编排」，导入 [m01.json](../examples/ui/m01.json)，点击「回放」。打开「教学」会显示指针、反馈、数字渐变和字幕。关闭「教学」可快速执行同一份脚本。Esc 可中止后续步骤。脚本通过当前工作台实际修改工程，停止不会回滚已完成的操作。
 
-也可以点「录制」，切换到材质工作区，展开 UDIM，改动画笔直径，再点「停止录制 → 存脚本」。录制器记录已登记控件的语义操作、视口姿态和撤销快捷键，合并连续搜索输入及视角调整。录制时请留意停止后的警告。画布笔触、拾取、任意拖拽、组合键选择和未登记控件无法完整录制。重复创建图层等操作会产生新 ID。重放含对象或图层 ID 的脚本需要相同的初始工程和对应 ID。
+试试 [M-01 笔触与拖拽示例](../examples/ui/m01-gestures.json)。它从仓库里的初始 M-01 开始，拖动时间轴与关键帧，在机身绘制蓝色材质笔触和洋红色 UDIM 笔触，分别检查并撤销修改。实际写入会增加工程修订号，演示结束后会保留视角和工具设置。
+
+## 录自己的操作
+
+准备好工程与目标图层，点「录制」，画一笔或拖动控件，松开并等保存完成后点「停止录制 → 存脚本」。录制器还会记录已登记控件、视口姿态和撤销快捷键。请检查停止时的警告。
+
+| 操作 | 回放依据 |
+| --- | --- |
+| 二维图像、三维材质自由笔触 | 图像文档或材质槽、图层、绘制目标、笔刷参数，以及经过原画笔处理的 UV 或空间落笔点。保留已采集的压感、法线和断笔。 |
+| 三维视口 UDIM 笔触 | 材质槽、通道、颜色、直径、归一化路径和录制时的投影。调整窗口后仍按原投影生成笔刷覆盖区域。 |
+| 移动、旋转和缩放 | 记录图像图层的变换参数，或物体模式下的模型标识、物体 ID 与变换矩阵。 |
+| 拖动数值、时间轴与关键帧 | 记录参数值或帧号。移动关键帧时也保存选中轨道和原帧号。 |
+| 单个材质或图像图层排序 | 源图层、目标图层与放置位置，支持上方、下方和文件夹内。 |
+
+在相同初始工程上回放。目标图层和物体要存在、可用，UDIM 要处于相同的材质槽、通道和分辨率。在脚本里新建材质层时，录制器用 bind 把原 ID 对应到本次新层的 ID。已有图像文档、图层和关键帧依赖原 ID 或轨道。外部文件拖入、批量图层排序、编辑模式顶点拖动、UV 编辑器笔触、拾取、组合键选择和未登记的控件不保证录制，请分开处理。
 
 支持共享窗口和 VP8 编码的浏览器可用「录视频」，选择工作台标签或窗口。会重新执行一次教学并下载无声 WebM。请避免录入隐私信息。共享期间保持工作台在前台，保持窗口尺寸不变。若无该按钮，可使用下方隔离运行器。
 
@@ -37,12 +51,14 @@ arachne ui resume --project ID --json
 }
 ```
 
-脚本文件上限 1 MB、1–1000 步。每步可带 caption 和 timeout（毫秒，通常默认 15000，最大 120000）。本机通道的单次请求上限 10 分钟。检查点必须使用不重复的名称，允许字母、数字、下划线和连字符。
+脚本文件上限 1 MB、1–1000 步。每步可带 caption 和 timeout（毫秒，教学笔触与拖拽默认 75000，其他操作通常默认 15000，最大 120000）。本机通道的单次请求上限 10 分钟。检查点必须使用不重复的名称，允许字母、数字、下划线和连字符。
 
 | 操作 | 行为 |
 | --- | --- |
 | reveal | 定位、滚动到目标。按需切工作区、打开编辑器，展开 UDIM 或图层搜索。多个可见目标同名会中止，可先最大化目标区域。 |
 | click / set | 点击按钮或设置输入值。下拉项使用选项值，数值输入用 JSON 数字。可用 writes 为 0 或 1 来核对操作后的修订增量。它是事后检查，不能防止写入。 |
+| stroke | 目标为 image.brush、viewport.brush 或 texture.brush。用实际录制生成 value，整笔 writes 为 1。 |
+| drag | value.kind 为 value、keys、layout、objects 或 layer。带时间的路径按毫秒递增，第一列从 0 开始。图层排序用 to、placement 和 duration 描述。 |
 | view | value 可选 fit、selection、front、back、left、right、top、bottom、oblique 或录制的完整相机姿态。需要唯一可用视口，锁定相机时请先解锁。 |
 | assert / wait | 按 path 与 equals 严格比较，分别为立即检查和等待条件成立。带 target 时检查控件的 visible、enabled、value、expanded、pressed 等属性。无 target 时可读 workspace、project、revision、viewportReady、camera.projection、layers、layer、slot、selection.0 和 paint 下的字段。对 paint 的 assert 还会回读服务端核对修订与值。 |
 | checkpoint | 记录步骤、工程修订、工作区与视角。等待可见材质预览与重绘。隔离测试驱动另存截图。路径追踪收敛不在等待范围。 |
@@ -60,6 +76,8 @@ query 只列当前可见的已登记控件。常用前缀有 workspace.、textur
 node scripts/build-paint-kernel.mjs
 npx --no-install playwright-core install --only-shell chromium
 npm run verify:ui
+npm run verify:gestures
+npm run ui:run -- --from ../../examples/ui/m01-gestures.json --video --out test-data/gestures
 npm run ui:run -- --out test-data/baseline
 npm run ui:run -- --baseline test-data/baseline --out test-data/check --limit 0.002
 npm run ui:run -- --from ../../examples/ui/m01.json --archive ../../examples/m01/M-01.arcd --video --speed 1.15 --out test-data/lesson
@@ -67,6 +85,7 @@ npm run ui:run -- --native --verify --out test-data/native
 ```
 
 - 默认驱动在 Chromium 中点击、填写、选择真实控件，颜色输入由工作台派发输入事件。--native 用工作台内置派发方式，保留状态检查点，不做截图对比。--verify 另测 M-01 的录制、回放、修订保护、失败恢复与取消。
+- --gestures 在隔离的 M-01 副本上使用鼠标和压感笔输入，录制、撤销、回放并从服务端核对笔触、瓦片、图层和关键帧等数据。另存分项 JSON 与画面，验证中断未提交的笔触和窗口尺寸变化。
 - --video 采集隔离页面，复用工作台视频编码和 WebM 封装，导出 lesson.webm 并解码抽帧。实际帧率受主机性能影响。
 - 对比使用同环境下审核过的 1600 × 960 基准图。任一 RGBA 通道相差超过 12 的像素计入差异，默认超过 0.2% 失败。隐藏保存时间、动态资源统计和悬浮提示，保留保存状态、控件、模型和时间轴。超限时另存粉色差异图。不同系统、字体、渲染器请分别建基准。
 - 默认输出 test-data/ui-report。report.json 记录轨迹、状态和对比结果。失败时尽可能保存 failure.png、failure.txt（无障碍树）、failure-project.json 和 script.json。分享前请检查工程内容和路径。Windows CI 在原生构建后的 npm test 中执行 --verify，诊断随 windows-workbench-screenshots 保留 7 天。像素基准需另行指定。
@@ -76,5 +95,7 @@ npm run ui:run -- --native --verify --out test-data/native
 Rust 的 ui 子命令复用现有工程锁和本地服务客户端。ui-channel.mjs 用每个工程独立的 SSE 会话、随机令牌和请求 ID 匹配回执。它不写工程，也不在重连后重发指令。普通工作台不加载录制器和演示层，录制监听只存活于录制期间。
 
 ui-flow.mjs 负责脚本校验、顺序执行、等待和错误回执。ui-controls.mjs 按语义定位控件，沿用原有编辑器、命令、撤销与渲染链。ui-presentation.mjs 只读控件边界来绘制提示，数值补间只在演示层显示，最终值提交一次。ui-video.mjs 复用动画导出的 WebM 封装。浏览器测试驱动只在隔离运行器中注入，以一次性标记绑定当前控件实例。
+
+手势由编辑器登记与提交。Rust 的 ui_gesture 在首步执行前校验脚本里的全部轨迹，并限制教学预览频率。普通画笔按落笔距离分配教学时间，预览时长限制在 0.16 到 5 秒，再按教学速度缩放。快速模式跳过预览，两种模式共用完整的笔触数据和最终提交。
 
 扩展 SET 时先在对应编辑器登记稳定的 data-flow 名称和作用域，用持久 ID 区分对象。增加状态读取或独立类型的操作时，同步更新校验、录制、执行和验收用例。新语义不兼容时升级脚本版本，旧执行器会拒绝未知版本或步骤。
