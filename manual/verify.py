@@ -107,4 +107,14 @@ for v in results["rows"]:
     for view in ["hero", "left", "right", "detail"]:
         path = assets/"handoff"/f"{v['pair']}-{v['side']}-{v['round']}-{view}.jpg"
         assert path.is_file() == v["returned"], path
+lettering = json.loads((assets / "paired-lettering.json").read_text())
+assert lettering["id"] == paired["id"]
+expected_ids = {(f"{v['pair']}-{v['side']}-{v['round']}", side)
+                for v in results["rows"] if v["returned"] for side in ("left", "right")}
+for name, side, height, width_n, height_n, dim, bright, sha in lettering["rows"]:
+    expected_ids.remove((name, side))
+    assert 0 < height_n <= height <= 51 and 0 < width_n <= 190
+    assert 0 < bright <= height <= dim <= 51
+    assert re.fullmatch("[a-f0-9]{64}", sha)
+assert not expected_ids
 print(f"Verified {len(pages)} pages, {len(links)} HTML links, M-01 reference and handoff sheets")

@@ -280,7 +280,8 @@ function initGallery(gallery) {
     }
   });
   // Direct links to the new figures should also open their image collection.
-  if(location.hash==='#paired' && rounds.length)selectBatch(rounds);
+  if(['#paired','#lettering'].includes(location.hash) && rounds.length)selectBatch(rounds);
   else draw();
 }
 if($('.livery')) initGallery($('.livery'));
+if(location.hash==='#lettering' && $('#lettering')) $('#lettering').open=true;

@@ -18,6 +18,8 @@ Select an image to enlarge it. In the pilot, H01 compares drafts with revisions 
 
 **Project checks**　All 11 projects reopened. The six CLI drafts used 25 trial previews and one confirmed batch each. All six passed 2K and 4K protection checks, independent color changes to eight marks, edits to both IDs and undo. In supplemental tests on Blender copies, one control changed all eight marks together in H06 round 1. H07 round 3 lacked a T glyph, so we could only verify N-94 in place of N-08. The other ten projects supported T-94.
 
+**Lettering**　In the 1024 × 768 orthographic renders, the N-08 labels on all six CLI drafts looked flatter on the left. They measured 13–16 pixels high on the left and 21–25 on the right. The five Blender drafts differed by at most one pixel between sides. This post hoc check carries no score. Expand the comparison below to see the IDs at the same scale.
+
 The full acceptance procedures differ across workflows. We changed both IDs together. No fresh session took over a revision. These results cannot establish equal-quality costs or isolate the effect of either protocol.
 
 Click a round to inspect the matching views. Earlier results below are separate.

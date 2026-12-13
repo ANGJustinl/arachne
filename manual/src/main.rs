@@ -79,6 +79,7 @@ fn main() {
         "handoff-freeze-v1.json",
         "paired-v5.json",
         "paired-receipts.json",
+        "paired-lettering.json",
     ] {
         fs::copy(file, assets.join(file)).unwrap();
     }
@@ -103,7 +104,16 @@ fn main() {
         }
     }
 }
+// Keep a returning reader's chart controls and layout in sync with the page.
+fn asset_version(bytes: &[u8]) -> String {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut h = DefaultHasher::new();
+    h.write(bytes);
+    format!("{:016x}", h.finish())
+}
 fn build(out: &Path, next: bool, en: bool) {
+    let style_version = asset_version(include_bytes!("../static/style.css"));
+    let script_version = asset_version(include_bytes!("../static/site.js"));
     let t = |zh: &'static str, eng: &'static str| if en { eng } else { zh };
     let lang = t("zh", "en");
     let version = if next {
@@ -250,7 +260,7 @@ fn build(out: &Path, next: bool, en: bool) {
                     let (summary, method) = content.trim().split_once("\n\n").unwrap();
                     (
                         "paired".to_owned(),
-                        md(summary) + &paired::chart(en) + &md(method),
+                        md(summary) + &paired::chart(en) + &md(method) + &paired::lettering(en),
                     )
                 }
                 ("handoff", 2) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
@@ -318,6 +328,8 @@ fn build(out: &Path, next: bool, en: bool) {
         for (key, value) in [
             ("title", title),
             ("slug", slug),
+            ("style_version", &style_version),
+            ("script_version", &script_version),
             ("header", &header),
             ("body", &body),
             ("toc", &toc),

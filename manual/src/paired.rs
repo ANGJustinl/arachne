@@ -260,6 +260,66 @@ pub fn chart(en: bool) -> String {
     html.push_str("</figure>");
     html
 }
+
+// Supplementary measurements are kept outside the frozen session receipts.
+// Both crops use the full gallery images at the same scale, without refitting the type.
+pub fn lettering(en: bool) -> String {
+    let t = |zh, eng| if en { eng } else { zh };
+    let data: Value = serde_json::from_str(include_str!("../paired-lettering.json")).unwrap();
+    let rows = runs();
+    let mut html = format!(
+        r#"<details id="lettering" class="numbers"><summary>{}</summary><div class="id-grid">"#,
+        t(
+            "对照 11 份首稿的左右编号",
+            "Compare left and right IDs on all 11 drafts"
+        )
+    );
+    let mut samples = data["rows"].as_array().unwrap().iter();
+    for k in MODELS {
+        for r in 1..=3 {
+            for (side, v) in SIDES.into_iter().zip(pair(&rows, k, r)) {
+                if !v.returned {
+                    continue;
+                }
+                let key = format!("{k}-{side}-{r}");
+                let app = if side == "A" {
+                    "Arachne CLI"
+                } else {
+                    "Blender MCP"
+                };
+                let round = if en {
+                    format!("{k} · Round {r}")
+                } else {
+                    format!("{k} · 第 {r} 轮")
+                };
+                write!(
+                    html,
+                    r#"<div class="id-sample"><span>{round}<b>{app}</b></span>"#
+                )
+                .unwrap();
+                for (view, name) in [("left", t("左侧", "Left")), ("right", t("右侧", "Right"))]
+                {
+                    let row = samples.next().unwrap();
+                    assert_eq!(row[0], key);
+                    assert_eq!(row[1], view);
+                    let px = row[2].as_u64().unwrap();
+                    let file = format!("assets/handoff/{key}-{view}.jpg");
+                    write!(html,r#"<a href="{file}" target="_blank" rel="noopener"><span><img loading="lazy" alt="{round} · {app} · {name}" src="{file}"></span>{name} · {px} px</a>"#).unwrap();
+                }
+                html.push_str("</div>");
+            }
+        }
+    }
+    assert!(samples.next().is_none());
+    write!(
+        html,
+        r#"</div><a href="assets/paired-lettering.json">{}</a></details>"#,
+        t("测量方法与原图校验值", "Method and PNG checksums")
+    )
+    .unwrap();
+    html
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

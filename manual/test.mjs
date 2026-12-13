@@ -73,6 +73,9 @@ try{
  assert.match(await el('article').innerText(),/32 个独立会话/);
  await snap('handoff');
  const pairs=el('.livery [data-pair]');
+ for(const sel of ['link[rel=stylesheet]','script[defer]']){
+   assert.match(await el(sel).getAttribute(sel.startsWith('link')?'href':'src'),/\?v=[a-f0-9]{16}$/);
+ }
  const receipts=JSON.parse(readFileSync(new URL('paired-receipts.json',import.meta.url))).rows;
  const frames=el('.livery figure img:visible');
  const roundFiles=(pair,round,view)=>['A','B'].filter(side=>receipts.find(v=>v.pair===pair&&v.round===round&&v.side===side).returned).map(side=>[pair,side,round,view].join('-')+'.jpg');
@@ -149,6 +152,14 @@ try{
  await el('.plot-net [data-show-run="H07-2"]').click();
  await checkFrames(roundFiles('H07',2,'detail'));
  await chartSnap('.livery','paired-round2');
+ await el('#lettering summary').click();
+ const ids=el('.id-sample img');
+ assert.deepEqual(await ids.evaluateAll(images=>images.map(im=>im.src.split('/').pop())),
+   ['H06','H07'].flatMap(k=>[1,2,3].map(i=>[k,i])).flatMap(([pair,round])=>roundFiles(pair,round,'left').flatMap(file=>[file,file.replace('-left.','-right.')])));
+ await ids.evaluateAll(images=>Promise.all(images.map(im=>im.decode())));
+ assert.ok(await ids.evaluateAll(images=>images.every(im=>im.naturalWidth===1024&&im.naturalHeight===768)));
+ await chartSnap('.id-sample:first-child','paired-ids');
+ await el('#lettering summary').click();
  await el('[data-batch=pilot]').click();
  await pairs.nth(8).click();
  for(const side of ['A','B']){
@@ -182,6 +193,14 @@ try{
        await el('[data-batch=paired]').click();
        await checkFrames(['H06-A-1-right.jpg','H06-B-1-right.jpg']);
        if(width===390 && p==='handoff.html') await chartSnap('figure.paired','paired-mobile');
+       await el('#lettering summary').click();
+       const cards=el('.id-sample');
+       assert.ok(await cards.evaluateAll(samples=>samples.every(c=>{
+         const [left,right]=[...c.querySelectorAll('img')];
+         return c.scrollWidth<=c.clientWidth+1&&Math.abs(left.width-right.width)<=1
+           &&Math.abs(left.width/left.parentElement.getBoundingClientRect().width-1024/216)<.02;
+       })),width+' '+p+' lettering');
+       if(width===390 && p==='handoff.html') await chartSnap('.id-sample:first-child','paired-ids-mobile');
        for (const key of ['net','gross','time']) {
          await el('label[for=paired-'+key+']').click();
          await el('.plot-'+key+' summary').click();
@@ -199,6 +218,8 @@ try{
      if(width===390&&!p)await snap('mobile');
    }
  }
+ await page.goto(base+'en/handoff.html#lettering');
+ assert.equal(await el('#lettering').evaluate(el=>el.open),true);
  await page.goto(base+'handoff.html#paired');
  assert.equal(await el('[data-batch=paired]').getAttribute('aria-pressed'),'true');
  await checkFrames(roundFiles('H06',1,'hero'));
