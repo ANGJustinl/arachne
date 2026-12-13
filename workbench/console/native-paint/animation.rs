@@ -19,6 +19,8 @@ pub struct Clip {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     strips: Vec<motion::Strip>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    actions: Vec<motion::Action>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     drivers: Vec<motion::Driver>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     audio: Option<motion::Sound>,
@@ -87,6 +89,8 @@ impl Route {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Track {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    modifiers: std::collections::BTreeMap<usize, Modifier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     route: Option<Route>,
     kind: String,
@@ -112,6 +116,19 @@ struct Track {
     lanes: Vec<Vec<usize>>,
     #[serde(skip)]
     packed_only: bool,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Modifier {
+    #[serde(default)]
+    cycle: bool,
+    #[serde(default)]
+    noise: f64,
+    #[serde(default = "default_period")]
+    period: f64,
+}
+fn default_period() -> f64 {
+    8.
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -201,6 +218,7 @@ impl Clip {
             .tracks
             .iter_mut()
             .chain(clip.strips.iter_mut().map(|s| &mut s.action))
+            .chain(clip.actions.iter_mut().map(|a| &mut a.track))
             .enumerate()
         {
             if !name(&t.target)
@@ -223,6 +241,14 @@ impl Clip {
                 route.prepare()?;
             }
             let size = t.keys[0].values.len();
+            if t.modifiers.iter().any(|(&i, m)| {
+                i >= size
+                    || t.kind == "camera" && i >= 6
+                    || !(0.0..=10000.).contains(&m.noise)
+                    || !(1.0..=100000.).contains(&m.period)
+            }) {
+                return Err("曲线修改器无效".into());
+            }
             if size > 12
                 || t.rest.as_ref().is_some_and(|v| !valid(&t.kind, v))
                 || (t.path && !matches!(t.kind.as_str(), "camera" | "object"))
@@ -357,6 +383,41 @@ impl Track {
     // Full legacy tracks retain spherical camera interpolation. Sparse keys
     // are indexed once at read time and never rescan the track per sample.
     fn at(&self, frame: f64) -> Vec<f64> {
+        let mut out = self.base(frame);
+        for (&i, m) in &self.modifiers {
+            let lane = &self.lanes[i];
+            if m.cycle && lane.len() > 1 {
+                let a = self.keys[lane[0]].frame as f64;
+                let b = self.keys[*lane.last().unwrap()].frame as f64;
+                if frame < a || frame > b {
+                    out[i] = self.base(a + (frame - a).rem_euclid(b - a))[i];
+                }
+            }
+            if m.noise > 0. {
+                // Deterministic value noise. Interpolate between lattice samples.
+                let rand = |x: f64| {
+                    let mut v = (x as u32)
+                        .wrapping_add(0x9e3779b9)
+                        .wrapping_add(i as u32 * 31337);
+                    v = (v ^ (v >> 16)).wrapping_mul(0x7feb352d);
+                    v = (v ^ (v >> 15)).wrapping_mul(0x846ca68b);
+                    ((v ^ (v >> 16)) as f64 / u32::MAX as f64) * 2. - 1.
+                };
+                let x = frame / m.period;
+                let u = x.fract();
+                let a = rand(x.floor());
+                out[i] += m.noise * (a + (rand(x.floor() + 1.) - a) * u * u * (3. - 2. * u));
+            }
+        }
+        if !self.modifiers.is_empty() {
+            self.constrain(&mut out);
+            if !valid(&self.kind, &out) {
+                return self.base(frame);
+            }
+        }
+        out
+    }
+    fn base(&self, frame: f64) -> Vec<f64> {
         let mut out = self.packed(frame);
         if self.packed_only {
             return out;
@@ -456,6 +517,13 @@ impl Track {
         if let Some(route) = &self.route {
             out[..3].copy_from_slice(&route.position(frame));
         }
+        self.constrain(&mut out);
+        if self.kind == "camera" && !valid("camera", &out) {
+            return self.packed(frame);
+        }
+        out
+    }
+    fn constrain(&self, out: &mut [f64]) {
         if let Some(limits) = self.limits {
             for (i, [lo, hi]) in limits.into_iter().enumerate() {
                 out[i + 3] = out[i + 3].clamp(lo, hi);
@@ -468,7 +536,7 @@ impl Track {
                 }
             }
             "material" | "opacity" | "shape" => {
-                for v in &mut out {
+                for v in out {
                     *v = v.clamp(0., 1.)
                 }
             }
@@ -481,13 +549,9 @@ impl Track {
             "camera" => {
                 out[9] = out[9].clamp(5., 120.);
                 out[10] = out[10].max(0.0001);
-                if !valid("camera", &out) {
-                    return self.packed(frame);
-                }
             }
             _ => {}
         }
-        out
     }
     fn packed(&self, frame: f64) -> Vec<f64> {
         let n = self.keys.partition_point(|k| k.frame as f64 <= frame);

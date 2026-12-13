@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {prepareRig,addGltfMeshes} from './animation-rig-data.mjs';
 import {animationFrames} from './paint-delivery-options.mjs';
 
 const RAD=Math.PI/180;
@@ -9,14 +10,16 @@ const clean=name=>T.PropertyBinding.sanitizeNodeName(name.replace(/[",:\r\n]/g,'
 const display=id=>id==='*'?'ArachneRoot':id;
 
 // Bake solved poses, including IK and strip influence. Exchange local motion
-// offsets, not the original mesh or the project's bind pose.
-export async function writeMotion(clip,type){
+// offsets for motion-only files. Restore bind transforms for full rig delivery.
+export async function writeMotion(clip,type,data){
+  const shapes=new Map(clip.shapes?.map(s=>[s.id,[]]));
   const count=clip.end-clip.start+1,rows=new Map(),names=new Set();
   const bones=new Map(clip.bones?.map(b=>[b.id,b]));
   const step=Math.min(32,Math.ceil(512/Math.max(1,clip.tracks.length)));
   for(let start=clip.start;start<=clip.end;start+=step){
     const batch=animationFrames({...clip,markers:[]},start,Math.min(step,clip.end-start+1));
     for(const pose of batch){
+      if(data)for(const [id,values] of shapes)values.push(pose.find(p=>p.kind==='shape'&&p.target===id)?.values[0]||0);
       const matrices=new Map(pose.filter(p=>p.matrix).map(p=>[p.target,new T.Matrix4().set(...p.matrix.flat(),0,0,0,1)]));
       for(const p of pose){
         if(!['object','bone'].includes(p.kind))continue;
@@ -46,48 +49,60 @@ export async function writeMotion(clip,type){
         else r.push(...q.toArray());
       }
     }
-    if(!rows.size)throw Error('请先创建物体或骨骼动画');
+    if(!rows.size&&!(data&&shapes.size))throw Error('请先创建物体或骨骼动画');
     if((start-clip.start)%(step*8)===0)await new Promise(resolve=>setTimeout(resolve,0));
   }
   const times=Array.from({length:count},(_,i)=>i/clip.fps);
-  return type==='fbx'?fbx([...rows.values()],times):gltf([...rows.values()],times);
+  const rig=data&&prepareRig(data,clip,rows,shapes);
+  return (type==='fbx'?fbx:gltf)([...rows.values()],times,rig);
 }
 
-function gltf(rows,times){
-  const array=[],bufferViews=[],accessors=[],channels=[],samplers=[];
-  function add(data,type){
-    const bufferView=bufferViews.length;
-    bufferViews.push({buffer:0,byteLength:data.length*4,byteOffset:array.length*4});
-    for(const n of data)array.push(n);
-    const acc={bufferView,componentType:5126,count:times.length,type};
-    if(type==='SCALAR'){acc.min=[0];acc.max=[Math.fround(times.at(-1))];}
+function gltf(rows,times,rig){
+  const parts=[],bufferViews=[],accessors=[],channels=[],samplers=[];
+  let size=0;
+  function add(data,type,componentType=5126,limits=false){
+    const ArrayType=componentType===5126?Float32Array:componentType===5125?Uint32Array:Uint16Array;
+    const bytes=new Uint8Array(ArrayType.from(data).buffer);
+    const bufferView=bufferViews.push({buffer:0,byteLength:bytes.length,byteOffset:size})-1;
+    parts.push(bytes);size+=bytes.length;
+    const stride={SCALAR:1,VEC2:2,VEC3:3,VEC4:4,MAT4:16}[type];
+    const acc={bufferView,componentType,count:data.length/stride,type};
+    if(limits){
+      acc.min=Array(stride).fill(Infinity);acc.max=Array(stride).fill(-Infinity);
+      data.forEach((n,i)=>{const j=i%stride;acc.min[j]=Math.min(acc.min[j],Math.fround(n));acc.max[j]=Math.max(acc.max[j],Math.fround(n));});
+    }
     return accessors.push(acc)-1;
   }
-  const input=add(times,'SCALAR');
+  const input=add(times,'SCALAR',5126,true);
+  function animate(node,path,data,type){
+    if(!data.length)return;
+    const output=add(data,type);
+    channels.push({target:{node,path},sampler:samplers.length});
+    samplers.push({input,output,interpolation:'LINEAR'});
+  }
   rows.forEach((r,node)=>{
-    for(const path of ['translation','rotation','scale']){
-      if(!r[path].length)continue;
-      const output=add(r[path],path==='rotation'?'VEC4':'VEC3');
-      channels.push({target:{node,path},sampler:samplers.length});
-      samplers.push({input,output,interpolation:'LINEAR'});
-    }
+    for(const path of ['translation','rotation','scale'])animate(node,path,r[path],path==='rotation'?'VEC4':'VEC3');
   });
-  const bytes=new Uint8Array(new Float32Array(array).buffer);
+  const json={asset:{version:'2.0',generator:'Arachne'},scene:0,scenes:[{nodes:[]}],
+    nodes:rows.map(({name})=>({name})),animations:[{name:'Motion',channels,samplers}],accessors,bufferViews};
+  if(rig){json.meshes=[];json.skins=[];addGltfMeshes(json,rows,rig,add,animate);}
+  else json.scenes[0].nodes=rows.map((_,i)=>i);
+  const bytes=new Uint8Array(size);
+  let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length;}
   let base64='';
   for(let i=0;i<bytes.length;i+=24576)base64+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));
-  const json={asset:{version:'2.0',generator:'Arachne'},scene:0,scenes:[{nodes:rows.map((_,i)=>i)}],
-    nodes:rows.map(({name})=>({name})),animations:[{name:'Motion',channels,samplers}],accessors,bufferViews,
-    buffers:[{uri:'data:application/octet-stream;base64,'+base64,byteLength:bytes.length}]};
+  json.buffers=[{uri:'data:application/octet-stream;base64,'+base64,byteLength:bytes.length}];
   return new Blob([JSON.stringify(json)],{type:'model/gltf+json'});
 }
 // Binary FBX 7.4. Offsets are absolute, node headers are patched once all
 // children have been emitted. Store translations in FBX's default centimetres.
-function fbx(rows,times){
+function fbx(rows,times,rig){
   const encoder=new TextEncoder(),chunks=[];
   let offset=0,serial=0;
   function put(bytes){chunks.push(bytes);offset+=bytes.byteLength;}
   const u32=n=>new Uint32Array([n]),long=n=>new BigInt64Array([BigInt(n)]),real=n=>new Float64Array([n]);
   function field(v){
+    if(v.array){put(Uint8Array.of(100));put(new Uint32Array([v.array.length,0,v.array.byteLength]));put(v.array);return;}
     const str=typeof v==='string';
     const type=str?'S':v instanceof Uint32Array?'I':v instanceof BigInt64Array?'L':
       v instanceof Float64Array?'D':v instanceof Float32Array?'f':v instanceof Int32Array?'i':'l';
@@ -110,7 +125,8 @@ function fbx(rows,times){
   const link=(child,parent,key)=>links.push([key?'OP':'OO',long(child),long(parent),...(key?[key]:[])]);
   function object(type,label,sub,children){
     const id=++serial;
-    node(type,[long(id),label+'\0\x01'+type,sub],children);
+    const klass=['Cluster','BlendShapeChannel'].includes(sub)?'SubDeformer':type.replace(/^Animation/,'Anim');
+    node(type,[long(id),label+'\0\x01'+klass,sub],children);
     return id;
   }
   put(encoder.encode('Kaydara FBX Binary  \0\x1a\0'));put(u32(7400));
@@ -135,6 +151,7 @@ function fbx(rows,times){
     }));
     const layer=object('AnimationLayer','Base','',()=>node('Version',[u32(100)]));
     link(layer,stack);
+    const models=new Map();
     for(const r of rows){
       const angles=[];
       for(let i=0;i<r.rotation.length;i+=4){
@@ -142,13 +159,17 @@ function fbx(rows,times){
         for(const a of [e.x,e.y,e.z])angles.push(unwrap(a/RAD,angles.at(-3)));
       }
       const parts=[['T','Translation',r.translation.map(x=>100*x)],['R','Rotation',angles],['S','Scaling',r.scale]];
-      const model=object('Model',r.name,'Null',()=>{
+      const model=object('Model',r.name,r.bind?'LimbNode':'Null',()=>{
         node('Version',[u32(232)]);
         node('Properties70',[],()=>{
-          for(const [,name,values] of parts)prop('Lcl '+name,'Lcl '+name,'','A',...(values.length?values.slice(0,3):[1,1,1]).map(real));
+          for(const [,name,values] of parts){
+            const initial=r.bind?(name==='Translation'?r.rest.map(x=>100*x):name==='Scaling'?[1,1,1]:[0,0,0]):values.slice(0,3);
+            prop('Lcl '+name,'Lcl '+name,'','A',...(initial.length?initial:[1,1,1]).map(real));
+          }
         });
       });
-      link(model,0);
+      models.set(r,model);
+      if(r.bind)link(object('NodeAttribute',r.name,'LimbNode',()=>node('TypeFlags',['Skeleton'])),model);
       for(const [tag,label,values] of parts){
         if(!values.length)continue;
         const channel=object('AnimationCurveNode',tag,'',()=>node('Properties70',[],()=>{
@@ -168,6 +189,83 @@ function fbx(rows,times){
         }
       }
     }
+    for(const [r,id] of models)link(id,models.get(r.parent)||0);
+    if(!rig)return;
+    const doubles=v=>({array:Float64Array.from(v)}),cm=v=>v*100;
+    const matrix=p=>doubles(new T.Matrix4().makeTranslation(...p.map(cm)).toArray());
+    const bind=new Map();
+    for(const [r,id] of models)if(r.bind)bind.set(id,r.bind);
+    for(const [n,m] of rig.meshes.entries()){
+      const label=clean(m.name)+'_'+n;
+      const geom=object('Geometry',label,'Mesh',()=>{
+        node('GeometryVersion',[u32(124)]);
+        node('Vertices',[doubles(m.positions.map(cm))]);
+        node('PolygonVertexIndex',[Int32Array.from(m.indices,(v,i)=>i%3===2?~v:v)]);
+        const attributes=[];
+        for(const [type,values,prop] of [['Normal',m.normal,'Normals'],['UV',m.uv,'UV']]){
+          if(!values.length)continue;
+          const tag='LayerElement'+type;attributes.push(tag);
+          node(tag,[u32(0)],()=>{
+            node('Version',[u32(101)]);node('Name',[type]);
+            node('MappingInformationType',['ByVertice']);node('ReferenceInformationType',['Direct']);
+            node(prop,[doubles(values)]);
+          });
+        }
+        node('Layer',[u32(0)],()=>{
+          node('Version',[u32(100)]);
+          for(const tag of attributes)node('LayerElement',[],()=>{node('Type',[tag]);node('TypedIndex',[u32(0)]);});
+        });
+      });
+      const model=object('Model',label,'Mesh',()=>{node('Version',[u32(232)]);node('Properties70',[],()=>{});});
+      link(geom,model);link(model,m.weights.length?0:models.get(m.parent)||0);
+      if(m.weights.length){
+        bind.set(model,[0,0,0]);
+        const skin=object('Deformer',label,'Skin',()=>node('Version',[u32(101)]));link(skin,geom);
+        const groups=new Map();
+        m.weights.forEach((pairs,i)=>{for(const [id,w] of pairs){
+          if(!groups.has(id))groups.set(id,{indices:[],values:[]});
+          const group=groups.get(id);group.indices.push(i);group.values.push(w);
+        }});
+        for(const [id,{indices,values}] of groups){
+          const joint=rig.joints.get(id);
+          const cluster=object('Deformer',joint.name,'Cluster',()=>{
+            node('Version',[u32(100)]);node('Indexes',[Int32Array.from(indices)]);node('Weights',[doubles(values)]);
+            node('Transform',[matrix(joint.bind.map(x=>-x))]);node('TransformLink',[matrix(joint.bind)]);
+          });
+          link(cluster,skin);link(models.get(joint),cluster);
+        }
+      }
+      if(m.shapes.length){
+        const morph=object('Deformer',label,'BlendShape',()=>node('Version',[u32(100)]));link(morph,geom);
+        for(const s of m.shapes){
+          const name=clean(s.name),indices=[],delta=[];
+          for(let i=0;i<s.delta.length;i+=3)if(s.delta[i]||s.delta[i+1]||s.delta[i+2]){
+            indices.push(i/3);delta.push(...s.delta.slice(i,i+3).map(cm));
+          }
+          const shape=object('Geometry',name,'Shape',()=>{
+            node('Version',[u32(100)]);node('Indexes',[Int32Array.from(indices)]);node('Vertices',[doubles(delta)]);
+          });
+          const blend=object('Deformer',name,'BlendShapeChannel',()=>{
+            node('Version',[u32(100)]);node('DeformPercent',[real(0)]);node('FullWeights',[doubles([100])]);
+            node('Properties70',[],()=>prop('DeformPercent','Number','','A',real(0)));
+          });
+          link(shape,blend);link(blend,morph);
+          const channel=object('AnimationCurveNode','DeformPercent','',()=>node('Properties70',[],()=>prop('d|DeformPercent','Number','','A',real(0))));
+          link(channel,layer);link(channel,blend,'DeformPercent');
+          const curve=object('AnimationCurve','','',()=>{
+            node('Default',[real(0)]);node('KeyVer',[u32(4008)]);
+            node('KeyTime',[{data:ticks,length:ticks.length,byteLength:ticks.byteLength}]);
+            node('KeyValueFloat',[Float32Array.from(s.values,cm)]);
+            node('KeyAttrFlags',[Int32Array.of(4)]);node('KeyAttrDataFloat',[Float32Array.of(0,0,0,0)]);node('KeyAttrRefCount',[Int32Array.of(ticks.length)]);
+          });
+          link(curve,channel,'d|DeformPercent');
+        }
+      }
+    }
+    if(bind.size)object('Pose','BindPose','BindPose',()=>{
+      node('Type',['BindPose']);node('Version',[u32(100)]);node('NbPoseNodes',[u32(bind.size)]);
+      for(const [id,p] of bind)node('PoseNode',[],()=>{node('Node',[long(id)]);node('Matrix',[matrix(p)]);});
+    });
   });
   node('Connections',[],()=>{for(const link of links)node('C',link);});
   put(new Uint8Array(13));

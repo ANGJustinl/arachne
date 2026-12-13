@@ -17,6 +17,20 @@ pub(super) struct Bone {
     parent: String,
     #[serde(default)]
     chain: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pole: Option<V>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    bend: Option<[f64; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blend: Option<f64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    mixes: BTreeMap<u32, f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "super::is_false",
+        rename = "weightLocked"
+    )]
+    weight_locked: bool,
     weight: f64,
     #[serde(default)]
     weights: BTreeMap<usize, f64>,
@@ -32,7 +46,19 @@ pub(super) struct Shape {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Action {
+    name: String,
+    pub(super) track: Track,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Strip {
+    #[serde(default)]
+    lane: u32,
+    #[serde(default, rename = "fadeIn")]
+    fade_in: u32,
+    #[serde(default, rename = "fadeOut")]
+    fade_out: u32,
     name: String,
     start: u32,
     length: u32,
@@ -89,11 +115,13 @@ impl Clip {
         if self.bones.len() > 256
             || self.shapes.len() > 256
             || self.strips.len() > 256
+            || self.actions.len() > 256
             || self.drivers.len() > 512
             || self
                 .strips
                 .iter()
                 .map(|s| s.action.keys.len())
+                .chain(self.actions.iter().map(|a| a.track.keys.len()))
                 .sum::<usize>()
                 > 16384
             || self.bones.iter().map(|b| b.weights.len()).sum::<usize>()
@@ -111,6 +139,13 @@ impl Clip {
                 || !bounded(&b.tail)
                 || len(sub(b.tail, b.head)) < 1e-8
                 || b.chain > 16
+                || b.pole.as_ref().is_some_and(|p| !bounded(p))
+                || b.bend.is_some_and(|[a, z]| a < 0. || z > 180. || a > z)
+                || b.blend.is_some_and(|v| !(0.0..=1.).contains(&v))
+                || b.mixes.len() > 4096
+                || b.mixes
+                    .iter()
+                    .any(|(&k, v)| k > 100000 || !(0.0..=1.).contains(v))
                 || !(0.0..=1.).contains(&b.weight)
                 || b.weights
                     .iter()
@@ -131,8 +166,18 @@ impl Clip {
                 return Err("形态键数据无效".into());
             }
         }
+        if self
+            .actions
+            .iter()
+            .any(|a| !name(&a.name) || a.track.parent.is_some())
+        {
+            return Err("动作库数据无效".into());
+        }
         for s in &self.strips {
             if !name(&s.name)
+                || s.lane > 31
+                || s.fade_in > 100000
+                || s.fade_out > 100000
                 || s.length == 0
                 || s.length > 100001
                 || s.start > 100000
@@ -147,6 +192,7 @@ impl Clip {
             .tracks
             .iter()
             .chain(self.strips.iter().map(|s| &s.action))
+            .chain(self.actions.iter().map(|a| &a.track))
         {
             if (matches!(t.kind.as_str(), "bone" | "ik")
                 && !self.bones.iter().any(|b| b.id == t.target))
@@ -185,7 +231,9 @@ impl Clip {
         if self.strips.is_empty() && self.drivers.is_empty() && self.bones.is_empty() {
             return;
         }
-        for s in &self.strips {
+        let mut ordered: Vec<_> = self.strips.iter().collect();
+        ordered.sort_by_key(|s| s.lane);
+        for s in ordered {
             let t = &s.action;
             let offset = frame - s.start as f64;
             if s.muted || s.influence == 0. || offset < 0. || offset >= (s.length * s.repeat) as f64
@@ -198,6 +246,16 @@ impl Clip {
             else {
                 continue;
             };
+            let fade = |at: f64, n: u32| {
+                if n == 0 {
+                    1.
+                } else {
+                    (at / n as f64).clamp(0., 1.)
+                }
+            };
+            let influence = s.influence
+                * fade(offset, s.fade_in)
+                * fade((s.length * s.repeat - 1) as f64 - offset, s.fade_out);
             let a = &t.keys[0];
             let b = t.keys.last().unwrap();
             let u =
@@ -207,9 +265,9 @@ impl Clip {
             for (i, x) in v.iter_mut().enumerate() {
                 let base = p["values"][i].as_f64().unwrap();
                 *x = if let Some(ref origin) = origin {
-                    base + (*x - origin[i]) * s.influence
+                    base + (*x - origin[i]) * influence
                 } else {
-                    base + (*x - base) * s.influence
+                    base + (*x - base) * influence
                 };
             }
             if valid(&t.kind, &v) {
@@ -251,7 +309,7 @@ impl Clip {
             }
         }
         if !self.bones.is_empty() {
-            self.solve(pose)
+            self.solve(pose, frame)
         }
     }
 }
@@ -445,8 +503,69 @@ fn rotation(axis: V, angle: f64, pivot: V) -> Matrix {
     }
     m
 }
+fn perpendicular(v: V) -> V {
+    cross(
+        v,
+        if v[0].abs() < 0.8 * len(v) {
+            [1., 0., 0.]
+        } else {
+            [0., 1., 0.]
+        },
+    )
+}
+fn swing(u: V, v: V) -> (V, f64) {
+    let axis = cross(u, v);
+    let angle = len(axis).atan2(dot(u, v));
+    (
+        if len(axis) < 1e-12 {
+            perpendicular(u)
+        } else {
+            axis
+        },
+        angle,
+    )
+}
+// Intersect two spheres in the pole plane. Clamp flexion before solving.
+fn two_link(
+    root: V,
+    mid: V,
+    end: V,
+    goal: V,
+    pole: Option<V>,
+    bend: Option<[f64; 2]>,
+) -> Option<[V; 2]> {
+    let (a, b) = (len(sub(mid, root)), len(sub(end, mid)));
+    if a.min(b) < 1e-8 {
+        return None;
+    }
+    let dir = sub(goal, root);
+    let length = len(dir);
+    let n = if length < 1e-9 {
+        sub(mid, root).map(|x| x / a)
+    } else {
+        dir.map(|x| x / length)
+    };
+    let [lo, hi] = bend.unwrap_or([0., 180.]);
+    let reach = |deg: f64| {
+        (a * a + b * b + 2. * a * b * deg.to_radians().cos())
+            .max(0.)
+            .sqrt()
+    };
+    let d = length.clamp(reach(hi), reach(lo)).max(1e-10);
+    let along = (d * d + a * a - b * b) / (2. * d);
+    let h = (a * a - along * along).max(0.).sqrt();
+    let mut side = cross(n, cross(sub(pole.unwrap_or(mid), root), n));
+    if len(side) < 1e-9 {
+        side = perpendicular(n);
+    }
+    let scale = h / len(side);
+    Some([
+        std::array::from_fn(|k| root[k] + along * n[k] + scale * side[k]),
+        std::array::from_fn(|k| root[k] + d * n[k]),
+    ])
+}
 impl Clip {
-    fn solve(&self, pose: &mut Vec<Value>) {
+    fn solve(&self, pose: &mut Vec<Value>, frame: f64) {
         let index: HashMap<_, _> = self
             .bones
             .iter()
@@ -495,6 +614,53 @@ impl Clip {
             let Some(slot) = ik[i] else { continue };
             let p = &pose[slot];
             let goal = std::array::from_fn(|j| p["values"][j].as_f64().unwrap());
+            let mix = match (
+                b.mixes.range(..=frame.floor() as u32).next_back(),
+                b.mixes.range(frame.ceil() as u32..).next(),
+            ) {
+                (Some((&a, &x)), Some((&z, &y))) if z > a => {
+                    let u = (frame - a as f64) / (z - a) as f64;
+                    x + (y - x) * u * u * (3. - 2. * u)
+                }
+                (Some((_, &v)), _) | (_, Some((_, &v))) => v,
+                _ => b.blend.unwrap_or(1.),
+            };
+            if mix == 0. {
+                continue;
+            }
+            if b.chain == 2
+                && (b.pole.is_some()
+                    || b.bend.is_some()
+                    || b.blend.is_some()
+                    || !b.mixes.is_empty())
+            {
+                if let Some(j) = parents[i] {
+                    let root = point(matrices[j], self.bones[j].head);
+                    let mid = point(matrices[i], b.head);
+                    let end = point(matrices[i], b.tail);
+                    if let Some([knee, foot]) = two_link(root, mid, end, goal, b.pole, b.bend) {
+                        // Blend the lower rotation in the parent's original frame, preserving both lengths.
+                        let (axis, angle) = swing(sub(mid, root), sub(knee, root));
+                        let lower = point(rotation(axis, -angle, [0.; 3]), sub(foot, knee));
+                        let (a, r) = swing(sub(end, mid), lower);
+                        for (joint, delta) in [
+                            (i, rotation(a, r * mix, mid)),
+                            (j, rotation(axis, angle * mix, root)),
+                        ] {
+                            for k in joint..matrices.len() {
+                                moved[k] = k == joint
+                                    || parents[k].is_some_and(|p| p >= joint && moved[p]);
+                                if moved[k] {
+                                    matrices[k] = mul(delta, matrices[k]);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+            let start = point(matrices[i], b.tail);
+            let goal = std::array::from_fn(|k| start[k] + mix * (goal[k] - start[k]));
             for _ in 0..12 {
                 if len(sub(point(matrices[i], b.tail), goal)) < 1e-6 {
                     break;

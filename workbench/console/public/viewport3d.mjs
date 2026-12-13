@@ -272,7 +272,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     const overlays=showOverlays,root=previewModel||model,background=scene.background;
     const tracer=options.trace?createViewportPathTracer({renderer,host:document.createElement('div'),request(){},onStatus(){}}):null;
     const hidden=[],hide=o=>{if(o.visible){hidden.push(o);o.visible=false;}};
-    let ready=false,sceneKey;
+    let ready=false,sceneKey,lightKey;
     function close(){
       sequenceActive=false;
       tracer?.dispose();
@@ -295,9 +295,13 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
       syncProjection(width,height);updateDepthRange();
       const project={lighting:animatedLights(doc.paint.renderLighting||renderLightingDefaults,pose),
         appearance:doc.paint.renderAppearance,transparent:options.transparent,optics:doc.paint.renderOptics,focusTarget:controls.target.toArray()};
-      const nextKey=tracer&&JSON.stringify(pose?.filter(t=>t.kind!=='camera')||[]);
+      // IK targets have already been resolved to bone matrices. Light-only
+      // frames can update GPU uniforms without traversing or reskinning the model.
+      const nextKey=tracer&&JSON.stringify(pose?.filter(t=>!['camera','light','ik'].includes(t.kind))||[]);
+      const lights=tracer&&JSON.stringify(project.lighting);
       if(tracer&&sceneKey===nextKey){
-        tracer.sequenceCamera(camera,project);
+        if(lights!==lightKey)tracer.sequenceLights(camera,project,modelBounds,displaySettings);
+        else tracer.sequenceCamera(camera,project);
       }else{
         drawPose(root,materials,modelBounds,pose,()=>shading.draw(root,doc.paint.objectShading,()=>{
           if(tracer)tracer.sequenceScene(root,camera,modelBounds,displaySettings,project,renderOptions?.restrictions);
@@ -306,6 +310,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
         }));
         sceneKey=nextKey;
       }
+      lightKey=lights;
       if(tracer)await tracer.sequenceRender(options,cancelled);
       const ctx=canvas.getContext('2d'),settings=environment.get();
       ctx.clearRect(0,0,width,height);
@@ -1293,6 +1298,10 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     scheduleFrame(false);
   }
   return {
+    animationBindData:async clip=>{
+      const {bindData}=await import('./animation-rig-data.mjs');
+      return bindData(previewModel||model,clip);
+    },
     animationBounds:target=>bindingBounds(previewModel||model,target),
     animationBrush:(item,shape,settings)=>vertexBrush({root:previewModel||model,canvas:renderer.domElement,camera},item,shape,settings),
     animationSettings:()=>({manualClip,displaySettings,restrictions:renderOptions?.restrictions}),animationTools,animationFrame,beginAnimationExport,setAnimationPaint,readViewSettings,setViewSetting,setTextureView,meshName,materialUsers:()=>materialUsers,observeMaterialFrame,setDisplayColorPreference(value){displayColorPreference=value;colorWatcher?.setPreference(value);},showChannelPreview,beginSourcePreview,inspectionChannels,pickedSurface,sourceMaterial,pickSceneHelper,hoverSceneHelper,syncSceneHelpers,isElementGizmoBusy:()=>!!(tools3D?.busy()||elementGizmo?.isDragging()||elementGizmo?.isHovered()),setFov,readCamera:()=>camera&&cameraState(),dispose(){if(disposed)return;reportMaterialFrame('');disposed=true;tools3D?.dispose();sequence++;textureSequence++;active=false;if(frame!==null)cancelAnimationFrame(frame);clearTimeout(bufferResize);resizeObserver?.disconnect();stopWatchingScale?.();colorWatcher?.dispose();controls?.dispose();pathTracer?.dispose();disposeModel();objectOutline?.dispose();tools3D?.dispose();elementGizmo?.dispose();sceneHelpers?.dispose();environment?.dispose();solidMaterial.dispose();solidFlatMaterial.dispose();faceMaterial.dispose();wireDisplay.dispose();renderer?.dispose();renderer?.domElement.remove();cursorMark?.remove();},modelingContext,materialToolContext,applyCamera,navigate,pickTargetUV,focusDistanceAt,viewFrame,screenPoint,setSceneCursor,cursorPointAt,showLivePaint,previewSlotEdit,showMaskCanvas,setExcludedObjects,setRenderPreview,renderPreviewState:()=>pathTracer?.state(),setDisplay,setOverlays,setEnvironment(raw){displaySettings=sceneOptions(raw);syncEnvironment();},capture(){if(!renderer||!camera||host.dataset.state!=='ready')throw Error('请等待模型载入');const w=host.clientWidth,h=host.clientHeight;if(w>=2&&h>=2)syncDrawingBuffer(w,h);updateDepthRange();sceneHelpers?.setSuppressed(true);elementGizmo?.sync({visible:false});try{renderObserved();notifyCamera();return renderer.domElement.toDataURL('image/png');}finally{sceneHelpers?.setSuppressed(false);refreshSceneHelpers();request();}},getRenderSettings(samples=64){if(!manifest||host.dataset.state!=='ready'||!camera)throw Error('请等待三维模型与贴图载入');const aspect=host.clientWidth/Math.max(host.clientHeight,1),width=Math.round(Math.min(1200,1200*aspect)),height=Math.round(width/aspect);const match=manifest.textureUrl?.match(/\/jobs\/([^/]+)\/files\//);return {samples,width:Math.max(128,width),height:Math.max(128,Math.min(2048,height)),textureJobId:match?.[1]||null,camera:cameraState()};},loadProject,focusSelected,setActive(value){active=value;if(!value)reportMaterialFrame('');

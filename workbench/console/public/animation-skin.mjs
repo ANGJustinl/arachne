@@ -99,6 +99,45 @@ export function withSkin(root,pose,draw){
   }finally{for(const [mesh,original] of saved)mesh.geometry=original;}
 }
 
+// Distribute the remaining influence without writing into locked groups.
+export function weightStroke(bones,active,edits,normalize,mirrored){
+  const next=bones.map(b=>({...b,weights:{...b.weights}}));
+  function apply(bone,changes){
+    const target=next.find(b=>b.id===bone?.id);
+    if(!target||target.weightLocked)throw Error('骨骼权重已锁定');
+    const siblings=next.filter(b=>b.object===target.object&&b.id!==target.id);
+    const peers=siblings.filter(b=>!b.weightLocked),locked=siblings.filter(b=>b.weightLocked);
+    for(const [i,w] of Object.entries(changes)){
+      const weight=b=>b.weights[i]??b.weight;
+      if(!normalize||!siblings.length){target.weights[i]=w;continue;}
+      const available=1-locked.reduce((sum,b)=>sum+weight(b),0);
+      if(available< -1e-7)throw Error('锁定的权重总和超过 1');
+      const value=Math.max(0,Math.min(w,available));
+      target.weights[i]=value;
+      const total=peers.reduce((sum,b)=>sum+weight(b),0);
+      for(const b of peers)b.weights[i]=Math.max(0,available-value)*(total?weight(b)/total:1/peers.length);
+    }
+  }
+  apply(active,edits);
+  if(mirrored)apply(mirrored.bone,mirrored.edits);
+  return next;
+}
+
+function mirrorIndices(root,object,points,axis){
+  const index=new Map(),p=new T.Vector3();
+  const key=xyz=>xyz.map(x=>Math.round(x*1e5)).join(',');
+  let j=0;
+  for(const m of bindMeshes(root,object)){
+    const a=m.geometry.attributes.position;
+    for(let i=0;i<a.count;i++,j++){
+      const k=key(zup(p.fromBufferAttribute(a,i).applyMatrix4(m.matrixWorld)));
+      if(!index.has(k))index.set(k,[]);
+      index.get(k).push(j);
+    }
+  }
+  return points.map(({world})=>{const v=zup(world);v[axis]*=-1;return index.get(key(v));});
+}
+
 // Paint against bind geometry. The overlay captures only brush gestures and
 // keeps an uncommitted stroke buffer until Apply.
 export function vertexBrush({root,canvas,camera},item,shape,settings){
@@ -124,6 +163,18 @@ export function vertexBrush({root,canvas,camera},item,shape,settings){
       points.push({x:(p.x+1)*layer.width/2,y:(1-p.y)*layer.height/2,world,dir});
     }
   }
+  const touched=new Set(),neighbors=[];
+  if(!shape){
+    let offset=0;
+    for(const {geometry:g} of meshes){
+      const count=g.attributes.position.count;
+      for(let j=0;j<(g.index?.count??count);j+=3){
+        const ids=[0,1,2].map(k=>offset+(g.index?g.index.getX(j+k):j+k));
+        for(const i of ids)for(const k of ids)if(i!==k)(neighbors[i]??=new Set()).add(k);
+      }
+      offset+=count;
+    }
+  }
   let active=false,x=-500,y=-500;
   function redraw(){
     ctx.clearRect(0,0,layer.width,layer.height);
@@ -142,6 +193,8 @@ export function vertexBrush({root,canvas,camera},item,shape,settings){
       const hit=ray.intersectObjects(meshes,false)[0];
       if(hit){
         const radius=hit.point.distanceTo(hit.point.clone().project(camera).add(new T.Vector3(0,2*settings.radius/layer.height,0)).unproject(camera));
+        const smooth=!shape&&settings.smooth&&!e.shiftKey;
+        const weights=smooth?points.map((_,i)=>edits[i]??item.weight):null;
         points.forEach(({world,dir},i)=>{
           const w=1-world.distanceTo(hit.point)/Math.max(radius,1e-8);if(w<=0)return;
           if(shape){
@@ -149,7 +202,9 @@ export function vertexBrush({root,canvas,camera},item,shape,settings){
             else edits[i]=dir.clone().multiplyScalar(w*settings.amount).toArray();
           }else{
             const before=edits[i]??item.weight;
-            edits[i]=T.MathUtils.lerp(before,e.shiftKey?0:settings.value,Math.min(1,w*2));
+            const adjacent=neighbors[i];
+            const value=smooth&&adjacent?.size?[...adjacent].reduce((sum,k)=>sum+weights[k],0)/adjacent.size:settings.value;
+            edits[i]=T.MathUtils.lerp(before,e.shiftKey?0:value,Math.min(1,w*2));touched.add(i);
           }
         });
       }
@@ -160,5 +215,14 @@ export function vertexBrush({root,canvas,camera},item,shape,settings){
   layer.onpointermove=paint;
   layer.onpointercancel=layer.onpointerup=()=>{active=false;};
   redraw();
-  return {edits,close:()=>layer.remove()};
+  return {edits,weights(bones,other){
+    const changes={},mirror={};
+    const indices=other&&mirrorIndices(root,other.object,points,settings.axis);
+    for(const i of touched){
+      changes[i]=edits[i];
+      if(indices)for(const j of indices[i]||[])mirror[j]=edits[i];
+    }
+    if(other&&touched.size&&!Object.keys(mirror).length)throw Error('找不到对称顶点，请检查镜像轴或关闭镜像');
+    return weightStroke(bones,item,changes,settings.normalize,other&&{bone:other,edits:mirror});
+  },close:()=>layer.remove()};
 }

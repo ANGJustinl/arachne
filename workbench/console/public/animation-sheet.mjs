@@ -1,3 +1,4 @@
+import {snapFrame} from './animation-edit.mjs';
 import {hasChannel,keyId} from './animation-keys.mjs';
 import {animationCurve} from './paint-delivery-options.mjs';
 import {same,labels} from './animation-session.mjs';
@@ -95,6 +96,12 @@ export function mountSheet(ctx,s,groups){
         btn.disabled=!t.keys.length;btn.dataset.flag=prop;btn.setAttribute('aria-pressed',!!t[prop]);line.append(btn);
       }
       list.append(line);
+      const lanes=new Set((s.clip.strips||[]).filter(o=>same(o.action,t)).map(o=>o.lane||0));
+      for(const lane of [...lanes].sort((a,b)=>b-a)){
+        tracks.push({...t,lane,keys:[]});
+        const child=action('混合轨道 '+(lane+1)+' · '+name,()=>s.select(t.kind,t.target));
+        child.className='motion-channel-child motion-lane';child.textContent='动作轨道 '+(lane+1);list.append(child);
+      }
       if(open)for(const [label,i] of groups[t.kind]){
         const axis={...t,axis:i,keys:t.keys.filter(k=>hasChannel(k,i))};
         tracks.push(axis);
@@ -305,9 +312,13 @@ export function mountSheet(ctx,s,groups){
     else if(graph)curve(s.track()||{keys:[]});
     else rows((t,y)=>{
       const py=y+row/2,active=same(t,s.current);
-      if(t.axis==null)for(const strip of s.clip.strips||[])if(same(strip.action,t)){
+      if(t.lane!=null)for(const strip of s.clip.strips||[])if(same(strip.action,t)&&(strip.lane||0)===t.lane){
         const start=x(drag?.strip===strip?drag.start:strip.start),size=strip.length*span;
-        rect(start,py-11,size*strip.repeat,22,strip.muted?'#55555588':'#7655af88');
+        const end=start+size*strip.repeat;
+        rect(start,py-11,size*strip.repeat,22,strip.muted?'#55555588':'#7655afaa');
+        if(strip.fadeIn)line(start,py+10,Math.min(end,start+strip.fadeIn*span),py-10,'#e3c8ff');
+        if(strip.fadeOut)line(end,py+10,Math.max(start,end-strip.fadeOut*span),py-10,'#e3c8ff');
+        if(end-Math.max(0,start)>28){g.save();g.beginPath();g.rect(start,py-11,end-start,22);g.clip();text(strip.name,Math.max(0,start)+6,py+4,'#eee');g.restore();}
         for(let j=Math.max(1,Math.ceil(-start/size));j<strip.repeat&&start+size*j<w;j++)rect(start+size*j,py-11,1,22,'#d9b0ff');
       }
       if(t.keys.length>1){
@@ -367,7 +378,7 @@ export function mountSheet(ctx,s,groups){
     if(!graph&&e.altKey&&py>=top){
       const target=tracks[Math.floor((py-top+list.scrollTop)/row)];
       const strip=target&&!target.locked&&target.axis==null&&s.clip.strips?.findLast(o=>
-        same(o.action,target)&&px>=x(o.start)&&px<x(o.start+o.length*o.repeat));
+        same(o.action,target)&&(o.lane||0)===target.lane&&px>=x(o.start)&&px<x(o.start+o.length*o.repeat));
       if(strip){drag={strip,start:strip.start,px};canvas.style.cursor='grabbing';return;}
     }
     const handle=handles.find(p=>hit(p,px,py));
@@ -418,7 +429,7 @@ export function mountSheet(ctx,s,groups){
     if(drag.pan!=null){range=moveWindow(s.clip,drag.range,(drag.pan-e.offsetX)/span);draw();return;}
     if(drag.ease){drag.ease[drag.j]=clamp((e.offsetY-drag.low)/(drag.high-drag.low),0,1);draw();}
     else if(drag.n!=null){
-      drag.next=inverse(e.offsetX);
+      drag.next=snapFrame(inverse(e.offsetX),s.clip,e.altKey?'off':s.snap,s.frame,9/span);
       if(drag.scalar&&s.selection.size===1){
         const [,,min,max]=groups[s.current.kind].find(([,i])=>i===component);
         drag.value=clamp(drag.initial+(drag.py-e.offsetY)*drag.scalar,min,max);

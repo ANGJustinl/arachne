@@ -1,4 +1,5 @@
 import {enhanceSelectMenu} from './paint-select.mjs';
+import {poseKeys,reflected} from './animation-edit.mjs';
 import {same} from './animation-session.mjs';
 
 const sections=[['keys','关键帧'],['rig','绑定'],['shapes','形态'],['nla','动作'],['driver','驱动'],['sound','音频'],['io','交换']];
@@ -6,12 +7,15 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
   const bar=el('div','motion-tabs'),panel=el('div','motion-inspector motion-studio editor-scroll');
   panel.hidden=true;ctx.host.prepend(bar);ctx.host.append(panel);
   let tab='keys',currentBone,currentShape,currentStrip=0,currentDriver=0,brush,oldClip,oldId,oldTarget;
-  const settings={radius:36,value:1,amount:.015};
+  let currentAction=0,oldFrame;
+  const settings={radius:36,value:1,amount:.015,axis:0,normalize:true,smooth:false,mirror:false};
   const closeBrush=()=>{if(brush){brush.close();brush=null;s.preview();}};
   const visit=key=>{
     closeBrush();tab=key;panel.scrollTop=0;
     for(const child of bar.children)child.setAttribute('aria-pressed',child.dataset.tab===tab);
     inspector.hidden=key!=='keys';panel.hidden=!inspector.hidden;
+    if(key==='rig'&&s.clip.bones?.length&&!['bone','ik','object'].includes(s.current.kind))
+      s.select('bone',s.clip.bones.find(b=>b.id===currentBone)?.id||s.clip.bones[0].id);
     if(key!=='keys')show();
   };
   for(const [key,label] of sections){
@@ -34,6 +38,13 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
   const view=()=>{const v=s.getView();if(!v)throw Error('请先载入视口');return v;};
   const save=patch=>s.write({...s.clip,...patch});
   function editTrack(kind,id){s.select(kind,id);visit('keys');}
+  function weightTools(){
+    pick('笔刷模式',[[0,'绘制'],[1,'平滑']],+settings.smooth,v=>settings.smooth=!!+v);
+    pick('自动归一化',[[1,'开启'],[0,'关闭']],+settings.normalize,v=>settings.normalize=!!+v);
+    pick('左右镜像',[['off','关闭'],[0,'X 轴'],[1,'Y 轴'],[2,'Z 轴']],settings.mirror?settings.axis:'off',v=>{
+      settings.mirror=v!=='off';if(settings.mirror)settings.axis=+v;
+    });
+  }
   function rig(shape){
     const prop=shape?'shapes':'bones',kind=shape?'shape':'bone',word=shape?'形态键':'骨骼';
     const items=s.clip[prop]||[],objects=s.entries('object').filter(([id])=>id!=='*');
@@ -45,9 +56,12 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       scalar('半径 px',settings.radius,2,300,1,x=>settings.radius=x);
       if(shape)scalar('法线偏移',settings.amount,-10,10,.001,x=>settings.amount=x);
       else scalar('笔刷权重',settings.value,0,1,.01,x=>settings.value=x);
-      row(act('应用笔触',()=>{
-        const edits=brush.edits;closeBrush();show();
-        return save({[prop]:items.map(o=>o===active?{...o,[shape?'deltas':'weights']:edits}:o)});
+      if(!shape)weightTools();
+      row(act('应用笔触',async()=>{
+        const other=!shape&&settings.mirror&&reflected(active,items);
+        if(!shape&&settings.mirror&&!other)throw Error('请使用 .L / .R 或左、右命名配对骨骼');
+        const data=shape?items.map(o=>o===active?{...o,deltas:brush.edits}:o):brush.weights(items,other);
+        if(await save({[prop]:data})){closeBrush();show();}
       },true),act('取消绘制',()=>{closeBrush();show();}));
       return;
     }
@@ -56,7 +70,7 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     pick('绑定物体',objects,target,id=>target=id);
     row(act('新建'+word,async()=>{
       const id=crypto.randomUUID(),label=objects.find(o=>o[0]===target)[1];
-      const item={id,object:target,name:label+' · '+word+' '+(items.length+1)};
+      const item={id,object:target,name:label+' · '+word+' '+(items.filter(o=>o.object===target).length+1)};
       if(shape)item.deltas={};
       else Object.assign(item,view().animationBounds(target),{chain:0,parent:'',weight:1,weights:{}});
       remember(id);
@@ -81,14 +95,43 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
         });
         field(panel,label+' XYZ',line);
       }
-      scalar('默认权重',active.weight,0,1,.01,weight=>change({weight}));
+      const ids=new Set(s.joints.has(active.id)?s.joints:[active.id]);
+      const pose=(op,all=false)=>s.write(poseKeys(s.clip,s.frame,s.pose,all?new Set(items.map(b=>b.id)):ids,op,settings.axis));
+      heading('姿态 · 已选 '+ids.size);
+      tip('在视口点选骨骼，Shift 加选。镜像按左 / 右或 .L / .R 配对。');
+      row(act('所选插帧',()=>pose('key'),true),act('全部插帧',()=>pose('key',true)));
+      pick('姿态镜像轴',[[0,'X'],[1,'Y'],[2,'Z']],settings.axis,v=>settings.axis=+v);
+      row(act('镜像姿态',()=>pose('mirror')),act('重置姿态',()=>pose('reset')));
+      heading('反向运动学 · IK');
       scalar('IK 链长',active.chain||0,0,16,1,chain=>{
         const tracks=s.clip.tracks.slice();
         if(chain&&!tracks.some(o=>o.kind==='ik'&&o.target===active.id))
           tracks.push({kind:'ik',target:active.id,keys:[{frame:s.frame,values:active.tail,interpolation:'linear'}]});
         save({bones:items.map(o=>o===active?{...o,chain}:o),tracks});
       });
-      tip('链长为 0 使用 FK。设为 2 时，末端目标带动当前骨骼和父骨骼。');
+      if(active.chain){
+        const mixes=active.mixes||{};
+        const frames=Object.keys(mixes).map(Number);
+        const a=frames.findLast(n=>n<=s.frame)??frames[0],b=frames.find(n=>n>=s.frame)??frames.at(-1);
+        const u=a===b?0:(s.frame-a)/(b-a);
+        let mix=frames.length?mixes[a]+(mixes[b]-mixes[a])*u*u*(3-2*u):active.blend??1;
+        scalar('IK 影响',mix,0,1,.01,v=>{mix=v;});
+        row(act('记录 IK 影响',()=>change({mixes:{...mixes,[s.frame]:mix}})),
+          act('应用固定影响',()=>change({mixes:{},blend:mix})));
+        tip('0 为 FK，1 为 IK。记录不同帧可平滑切换。固定影响会移除混合关键帧。');
+      }
+      if(active.chain===2){
+        const pole=active.pole||active.head;
+        const line=el('div','motion-controls');
+        for(const [i,x] of pole.entries())line.append(num('极向目标 '+'XYZ'[i],x,-100000,100000,.001,v=>{
+          const p=pole.slice();p[i]=v;change({pole:p});
+        }));
+        field(panel,'极向目标 XYZ',line);
+        const [lo,hi]=active.bend||[0,180];
+        scalar('最小弯曲 °',lo,0,hi,.1,v=>change({bend:[v,hi]}));
+        scalar('最大弯曲 °',hi,lo,180,.1,v=>change({bend:[lo,v]}));
+        row(act('恢复自由弯曲',()=>change({pole:undefined,bend:undefined})));
+      }
       row(act('编辑 FK',()=>editTrack('bone',active.id)),...(active.chain?[act('编辑 IK',()=>editTrack('ik',active.id))]:[]));
     }else{
       row(act('编辑形态影响',()=>editTrack(kind,active.id)));
@@ -99,7 +142,15 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     scalar('半径 px',settings.radius,2,300,1,x=>settings.radius=x);
     if(shape)scalar('法线偏移',settings.amount,-10,10,.001,x=>settings.amount=x);
     else scalar('笔刷权重',settings.value,0,1,.01,x=>settings.value=x);
+    if(!shape){
+      row(act(active.weightLocked?'解锁权重':'锁定权重',()=>change({weightLocked:!active.weightLocked})));
+      if(!active.weightLocked){
+        scalar('默认权重',active.weight,0,1,.01,weight=>change({weight}));
+        weightTools();
+      }
+    }
     const mode=shape?'绘制形态':'绘制权重';
+    if(shape||!active.weightLocked)
     row(act(mode,()=>{
       s.stop();const v=view();brush=v.animationBrush(active,shape,settings);
       v.animationTools(null);v.animationFrame(null);show();
@@ -109,13 +160,35 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       if(!confirm('删除「'+active.name+'」及关联的动画？'))return;
       const keep=o=>o.target!==active.id;
       if(await save({[prop]:items.filter(o=>o!==active),tracks:s.clip.tracks.filter(keep),
-        strips:(s.clip.strips||[]).filter(o=>keep(o.action)),drivers:(s.clip.drivers||[]).filter(o=>keep(o)&&o.source!==active.id)})){
+        actions:(s.clip.actions||[]).filter(o=>keep(o.track)),strips:(s.clip.strips||[]).filter(o=>keep(o.action)),drivers:(s.clip.drivers||[]).filter(o=>keep(o)&&o.source!==active.id)})){
         s.select('object',active.object);
       }
     }));
   }
   function nla(){
     const list=s.clip.strips||[],t=s.track();
+    const library=s.clip.actions||[];
+    currentAction=Math.max(0,Math.min(currentAction,library.length-1));
+    const entry=library[currentAction];
+    heading('动作库');
+    if(t)row(act('保存当前轨道为动作',()=>{
+      const track=structuredClone(t);delete track.parent;
+      currentAction=library.length;
+      save({actions:[...library,{name:s.title(t)+' · '+(library.length+1),track}]});
+    }));
+    if(entry){
+      pick('库中动作',library.map((a,i)=>[i,a.name]),currentAction,n=>{currentAction=+n;show();});
+      input('动作名称',entry.name,name=>name&&save({actions:library.map(a=>a===entry?{...a,name}:a)}));
+      row(act('插入动作',()=>{
+        const action=structuredClone(entry.track);
+        if(t?.kind===action.kind)action.target=t.target;
+        let tracks=s.clip.tracks;
+        if(!tracks.some(x=>same(x,action)))tracks=[...tracks,{kind:action.kind,target:action.target,keys:[{...action.keys[0],frame:s.frame}]}];
+        currentStrip=list.length;
+        const length=action.keys.at(-1).frame-action.keys[0].frame+1;
+        save({tracks,strips:[...list,{action,name:entry.name,lane:0,start:s.frame,length,repeat:1,influence:1,add:false,muted:false}]});
+      },true),act('移除库中动作',()=>save({actions:library.filter(a=>a!==entry)})));
+    }
     heading('非线性动画 · NLA');
     if(t){
       tip('当前轨道 · '+s.title(t));
@@ -131,6 +204,9 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     const item=list[currentStrip],patch=p=>save({strips:list.map(o=>o===item?{...o,...p}:o)});
     pick('动作片段',list.map((o,i)=>[i,(o.muted?'○ ':'')+o.name]),currentStrip,n=>{currentStrip=+n;show();});
     input('片段名称',item.name,name=>name&&patch({name}));
+    scalar('混合轨道',(item.lane||0)+1,1,32,1,v=>patch({lane:v-1}));
+    scalar('淡入帧数',item.fadeIn||0,0,100000,1,fadeIn=>patch({fadeIn}));
+    scalar('淡出帧数',item.fadeOut||0,0,100000,1,fadeOut=>patch({fadeOut}));
     scalar('片段起点',item.start,0,100000,1,start=>patch({start}));
     scalar('单次帧数',item.length,1,100001,1,length=>patch({length}));
     scalar('重复次数',item.repeat,1,1000,1,repeat=>patch({repeat}));
@@ -149,7 +225,7 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       before.disabled=!currentStrip;after.disabled=currentStrip===list.length-1;
       row(before,after);
     }
-    tip('按列表顺序混合。叠加使用相对首帧的差值。按住 Alt 拖动时间轴的紫色片段可移帧。');
+    tip('从低轨到高轨混合。同轨按列表顺序。高轨淡入时与下方重叠片段交叉过渡。Alt 拖动片段移帧。');
     if(!s.clip.tracks.some(t=>same(t,item.action)))tip('原轨道已移除，片段暂停生效。');
   }
   function drivers(){
@@ -213,14 +289,18 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       if(!confirm(result.summary))return;
       return result.patch;
     },true));
-    const output=type=>async()=>{
+    const output=(type,full=false)=>async()=>{
       const {writeMotion}=await import('./animation-exchange.mjs');
-      const blob=await writeMotion(s.clip,type);
-      const a=el('a','');a.download='Arachne-motion.'+type;a.href=URL.createObjectURL(blob);a.click();
+      const clip=s.clip;
+      const blob=await writeMotion(clip,type,full?await view().animationBindData(clip):null);
+      const a=el('a','');a.download=(full?'Arachne-rig.':'Arachne-motion.')+type;a.href=URL.createObjectURL(blob);a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),60000);
     };
     row(act('导出 glTF',output('gltf')),act('导出 FBX',output('fbx')));
-    tip('按名称匹配变换通道。导入 glTF 时可同时选择配套的 .bin。导出按帧烘焙动作，不附带模型、材质或音频。');
+    tip('按名称匹配变换通道。导入 glTF 时可同时选择配套的 .bin。');
+    heading('交付绑定模型');
+    row(act('绑定模型 glTF',output('gltf',true),true),act('绑定模型 FBX',output('fbx',true)));
+    tip('包含网格、骨架、蒙皮、形态键和逐帧烘焙的动作。材质贴图和音频需单独交付。');
   }
   function show(){
     panel.replaceChildren();
@@ -233,7 +313,8 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
   }
   return {sync(){
     if(oldId!==s.document?.id){oldId=s.document?.id;currentBone=currentShape=null;currentDriver=currentStrip=0;}
-    if(oldClip!==s.clip||oldTarget!==s.current||brush&&(s.playing||s.exporting)){
+    if(oldClip!==s.clip||oldTarget!==s.current||brush&&(s.playing||s.exporting)||tab==='rig'&&!brush&&!s.playing&&oldFrame!==s.frame){
+      oldFrame=s.frame;
       closeBrush();oldClip=s.clip;oldTarget=s.current;
       if(['bone','ik'].includes(oldTarget.kind))currentBone=oldTarget.target;
       if(oldTarget.kind==='shape')currentShape=oldTarget.target;

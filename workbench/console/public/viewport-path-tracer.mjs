@@ -173,6 +173,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
     return '';
   }
 
+  let sequenceLights=[];
   function syncScene(root,camera,bounds,settings,sourceLights,project=options.project){
     const meshes=[],imported=[];
     const excludedSet=new Set(options.restrictions?.excluded||[]);
@@ -190,6 +191,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
       }else if(project&&(object.isDirectionalLight||object.isSpotLight||object.isPointLight||object.isRectAreaLight))imported.push(object);
     });
     if(!meshes.length&&!showGround)return false;
+    if(project)sequenceLights=imported;
     const nextMesh=JSON.stringify([showGround?[project?project.lighting.ground:[settings.groundColor,settings.groundHeight,settings.groundRoughness],bounds.min,bounds.max]:null,meshes.map(({mesh,holdout})=>[
       mesh.id,mesh.geometry.id,mesh.geometry.attributes.position.version,mesh.matrixWorld.elements,
       holdout?'holdout':[mesh.material].flat().map(material=>material.id)
@@ -285,6 +287,13 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
       engine.bounces=settings.bounces;
       if(!syncScene(root,camera,bounds,settings,[]))throw Error('没有可渲染的物体');
       engine.reset();
+    },
+    sequenceLights(camera,project,bounds,settings){
+      setupLighting(settings,bounds,[],sequenceLights,project);
+      scene.updateMatrixWorld(true);
+      engine.updateLights();
+      lightingSignature=null;
+      this.sequenceCamera(camera,project);
     },
     sequenceCamera(camera,project){
       options.project=project;

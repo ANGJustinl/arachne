@@ -1,3 +1,4 @@
+import {framePlan} from './animation-edit.mjs';
 // A single video track. Timecodes are in milliseconds, each cluster starts on
 // a keyframe. Encoded time comes from frame numbers, never from render speed.
 const bytes=(n,size=1)=>Uint8Array.from({length:size},(_,i)=>Math.floor(n/256**(size-i-1))&255);
@@ -62,7 +63,7 @@ async function checkpoint(stamp){
   };
 }
 export async function exportFrames({type,width,height,clip,progress,cancelled,draw,stamp,options={}}){
-  const {start,end,fps}=clip,count=end-start+1;
+  const {start,end,fps,count,step}=framePlan(clip,options);
   const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
   let encoder,failure,mux,archive,File,size=0;
   const parts=[];
@@ -71,7 +72,7 @@ export async function exportFrames({type,width,height,clip,progress,cancelled,dr
   const check=()=>{if(cancelled())throw Error('已停止导出');if(failure)throw failure;};
   try{
     if(type==='webm'){
-      const config={codec:'vp8',width,height,framerate:fps,bitrate:Math.round(width*height*Math.min(60,fps)*.18)};
+      const config={codec:'vp8',width,height,framerate:fps,bitrate:Math.max(128000,Math.round(width*height*Math.min(60,fps)*.18))};
       if(!globalThis.VideoEncoder||!(await VideoEncoder.isConfigSupported(config)).supported)
         throw Error('此浏览器不支持 VP8 编码，请使用 PNG 序列');
       mux=webm(width,height,fps,count);
@@ -87,23 +88,24 @@ export async function exportFrames({type,width,height,clip,progress,cancelled,dr
     }
     for(let i=0;i<count;i++){
       check();
-      let png=await cache?.read(i+start);
+      const n=start+i*step;
+      let png=await cache?.read(n);
       progress(i+1,count,png?'已续用':'');
-      const repeated=!png&&await draw(i+start,canvas);
+      const repeated=!png&&await draw(n,canvas);
       check();
       if(encoder){
         const timestamp=Math.round(i*1e6/fps);
         const frame=new VideoFrame(canvas,{timestamp,duration:Math.round((i+1)*1e6/fps)-timestamp});
-        try{encoder.encode(frame,{keyFrame:i%(fps*2)===0});}finally{frame.close();}
+        try{encoder.encode(frame,{keyFrame:i%Math.max(1,Math.round(fps*2))===0});}finally{frame.close();}
         if(encoder.encodeQueueSize>6)await encoder.flush();
       }else{
         if(!png){
           png=repeated&&previous||await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
           if(!png)throw Error('PNG 编码失败');
           previous=png;
-          await cache?.save(i+start,png);
+          await cache?.save(n,png);
         }
-        const file=new File('frame_'+String(i+start).padStart(6,'0')+'.png');
+        const file=new File('frame_'+String(n).padStart(6,'0')+'.png');
         archive.add(file);file.push(new Uint8Array(await png.arrayBuffer()),true);
         if(size>1024**3)throw Error('PNG 序列超过 1 GiB，请分段导出');
       }

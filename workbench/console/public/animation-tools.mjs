@@ -29,7 +29,9 @@ function rigGuide(){
   const geo=new T.BufferGeometry().setAttribute('position',positions).setAttribute('color',colors);
   const lines=new T.LineSegments(geo,new T.LineBasicMaterial({vertexColors:true,depthTest:false,depthWrite:false,transparent:true}));
   lines.frustumCulled=false;lines.renderOrder=998;
-  function draw({clip,current,pose}){
+  const segments=[];
+  function draw({clip,current,pose,joints}){
+    segments.length=0;
     const matrices=new Map(pose.filter(p=>p.matrix).map(p=>[p.target,new T.Matrix4().set(...p.matrix.flat(),0,0,0,1)]));
     let index=0;
     for(const b of clip.bones||[]){
@@ -41,7 +43,9 @@ function rigGuide(){
       const side=new T.Vector3().crossVectors(axis,Math.abs(axis.z)<.9*axis.length()?new T.Vector3(0,0,1):new T.Vector3(0,1,0)).setLength(radius);
       const up=new T.Vector3().crossVectors(axis,side).setLength(radius);
       const ring=[side,up,side.clone().negate(),up.clone().negate()].map(p=>p.add(center));
-      const color=new T.Color(b.id===current.target?0xffb04a:0x9dbde4);
+      const color=new T.Color(b.id===current.target?0xffb04a:joints?.has(b.id)?0xffda8c:0x9dbde4);
+      const toWorld=p=>new T.Vector3(p.x,p.z,-p.y);
+      segments.push([b.id,toWorld(head),toWorld(tail)]);
       ring.forEach((v,i)=>{
         for(const p of [head,v,tail,v,v,ring[(i+1)%4]]){
           positions.setXYZ(index,p.x,p.z,-p.y);colors.setXYZ(index++,color.r,color.g,color.b);
@@ -50,7 +54,24 @@ function rigGuide(){
     }
     geo.setDrawRange(0,index);positions.needsUpdate=colors.needsUpdate=true;
   }
-  return {lines,draw,dispose(){geo.dispose();lines.material.dispose();}};
+  function pick(e,camera,canvas){
+    const r=canvas.getBoundingClientRect();
+    const project=p=>{
+      const v=p.clone().project(camera);
+      return new T.Vector3((v.x+1)*r.width/2,(1-v.y)*r.height/2,v.z);
+    };
+    let best=10,id;
+    for(const [key,a,b] of segments){
+      const u=project(a),v=project(b);
+      if(Math.abs(u.z)>1||Math.abs(v.z)>1)continue;
+      const dx=v.x-u.x,dy=v.y-u.y,x=e.clientX-r.left-u.x,y=e.clientY-r.top-u.y;
+      const f=T.MathUtils.clamp((x*dx+y*dy)/(dx*dx+dy*dy||1),0,1);
+      const d=Math.hypot(x-f*dx,y-f*dy);
+      if(d<best){best=d;id=key;}
+    }
+    return id;
+  }
+  return {lines,draw,pick,dispose(){geo.dispose();lines.material.dispose();}};
 }
 
 export function motionTools({scene,canvas,getCamera,navigate,request}){
@@ -62,6 +83,14 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
   const rig=rigGuide();
   line.renderOrder=999;group.add(line,rig.lines);
   let spec,center,prior,object,oldClip,oldRoot,oldTarget;
+  // Pick on the stage before the viewport's capture-phase box selection.
+  const stage=canvas.closest('.editor-viewport-stage')||canvas;
+  const pick=e=>{
+    if(e.target!==canvas||!spec||!group.visible||!rig.lines.visible||controls.axis||e.button!==0||e.altKey)return;
+    const id=rig.pick(e,getCamera(),canvas);
+    if(id){e.stopImmediatePropagation();e.preventDefault();spec.pickBone(id,e.shiftKey);}
+  };
+  stage.addEventListener('pointerdown',pick,true);
   const update=done=>{
     if(!spec||!prior)return;
     const p=pivot.position.clone().sub(center),r=pivot.rotation,s=pivot.scale,k=180/Math.PI;
@@ -137,6 +166,7 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
       line.visible=points.length>1;
     },
     dispose(){
+      stage.removeEventListener('pointerdown',pick,true);
       navigate(true);rig.dispose();controls.dispose();group.removeFromParent();
       line.geometry.dispose();line.material.dispose();
     }

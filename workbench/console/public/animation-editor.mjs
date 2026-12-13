@@ -1,4 +1,5 @@
 import {animationFrames} from './paint-delivery-options.mjs';
+import {framePlan,simplifyChannel} from './animation-edit.mjs';
 import {mountStudio} from './animation-studio.mjs';
 import {hasChannel} from './animation-keys.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
@@ -175,7 +176,18 @@ function exporter(ctx,s){
   const info=el('output','motion-tip');
   const engine=field(body,'渲染方式',select('渲染方式',[['raster','实时材质'],['trace','GPU 路径追踪']],'raster',()=>update()));
   const format=field(body,'格式',select('动画格式',[['webm','WebM · VP8'],['png','PNG 序列 · ZIP']],'webm',()=>update()));
-  const size=field(body,'输出尺寸',select('动画输出尺寸',['1920×1080','1280×720','1080×1920','1080×1080','640×360'].map(v=>[v,v]),'1920×1080',()=>{}));
+  const size=field(body,'输出尺寸',select('动画输出尺寸',['1920×1080','1280×720','1080×1920','1080×1080','640×360'].map(v=>[v,v]),'1920×1080',update));
+  const scale=field(body,'分辨率比例',select('分辨率比例',[[100,'100%'],[50,'50%'],[25,'25% · 快速预览']],100,update));
+  const start=field(body,'导出起点',num('导出起点',1,0,100000,1,update));
+  const end=field(body,'导出终点',num('导出终点',120,0,100000,1,update));
+  const step=field(body,'帧步长',num('帧步长',1,1,100000,1,update));
+  const range=()=>({start:+start.value,end:+end.value,step:+step.value});
+  const dimensions=()=>size.value.split('×').map(v=>2*Math.max(1,Math.round(v*scale.value/200)));
+  const applyRange=frames=>{[start.value,end.value]=frames;update();};
+  const presets=el('div','motion-actions');
+  presets.append(button('全片',()=>applyRange([s.clip.start,s.clip.end])),button('预览区间',()=>applyRange(s.clip.preview||[s.clip.start,s.clip.end])),
+    button('当前帧试渲染',()=>applyRange([s.frame,s.frame])));
+  body.append(presets);
   let samples=16;
   const count=field(body,'每帧采样',num('每帧采样',16,1,4096,1,v=>samples=v));
   const toggle=(label,on=false)=>{
@@ -185,24 +197,28 @@ function exporter(ctx,s){
   function update(){
     for(const n of [count,oidn])n.parentNode.hidden=engine.value!=='trace';
     for(const n of [alpha,resume])n.parentNode.hidden=format.value!=='png';
-    info.textContent=(s.clip.end-s.clip.start+1)+' 帧 · '+s.clip.fps+' fps'+(format.value==='png'?' · 续渲仅限本机同一修订和设置':'');
+    try{
+      const plan=framePlan(s.clip,range());
+      info.textContent=dimensions().join(' × ')+' · '+plan.count+' 帧 · '+Number(plan.fps.toFixed(3))+' fps'+(format.value==='png'?' · 保留原帧号':'');
+      go.disabled=false;
+    }catch(e){info.textContent=e.message;go.disabled=true;}
   }
   const cancel=button('取消',()=>s.exporting?s.cancel():dialog.close());
   const go=button('开始导出',async()=>{
-    const [w,h]=size.value.split('×').map(Number);
-    const busy=b=>{for(const n of [go,format,size,engine,count,oidn,alpha,resume])n.disabled=b;[size,format,engine].forEach(n=>syncSelectMenu(n));};
+    const [w,h]=dimensions();
+    const busy=b=>{for(const n of [go,format,size,scale,start,end,step,...presets.children,engine,count,oidn,alpha,resume])n.disabled=b;[size,scale,format,engine].forEach(n=>syncSelectMenu(n));};
     busy(true);info.textContent='准备渲染…';
     const trace=engine.value==='trace',png=format.value==='png';
-    const options={trace,samples:trace?samples:1,oidn:trace&&oidn.checked,transparent:png&&alpha.checked,resume:png&&resume.checked};
+    const options={...range(),trace,samples:trace?samples:1,oidn:trace&&oidn.checked,transparent:png&&alpha.checked,resume:png&&resume.checked};
     try{await s.output(format.value,w,h,(n,count,status)=>info.textContent=(status||'正在导出')+' '+n+' / '+count,options);dialog.close();}
     catch(e){info.textContent=e.message;}
     finally{busy(false);}
   },'motion-primary');
   dialog.oncancel=e=>{if(s.exporting){e.preventDefault();s.cancel();}};
   body.append(info);foot.append(cancel,go);dialog.append(header,body,foot);document.body.append(dialog);
-  [size,format,engine].forEach(n=>enhanceSelectMenu(n));
+  [size,scale,format,engine].forEach(n=>enhanceSelectMenu(n));
   return {open(){
-    s.stop();update();dialog.showModal();
+    s.stop();applyRange([s.clip.start,s.clip.end]);dialog.showModal();
   },dispose(){s.cancel();dialog.remove();}};
 }
 
@@ -243,6 +259,24 @@ function openTools(ctx,s,index){
     body.append(el('h4','',label+' · 独立插值'));
     const modes=[['auto','自动平滑'],['bezier','手动贝塞尔'],['linear','线性'],['step','恒定']];
     row(...modes.map(([mode,name])=>[name,()=>s.changeKey({curves:{...key.curves,[i]:{mode}}})]));
+  }
+  field(body,'拖动吸附',select('拖动吸附',[['off','整帧'],['markers','时间标记'],['seconds','整秒'],['playhead','播放头']],s.snap,v=>s.snap=v));
+  const track=s.track();
+  if(track&&!track.locked&&index!==''&&(track.kind!=='camera'||i<6)){
+    const name=groups[track.kind].find(([,axis])=>axis===i)?.[0];
+    const mod=track.modifiers?.[i]||{};
+    body.append(el('h4','',name+' · 曲线修改器'));
+    const cycle=field(body,'循环',el('input'));cycle.type='checkbox';cycle.checked=!!mod.cycle;
+    const noise=field(body,'噪波强度',num('噪波强度',mod.noise||0,0,10000,.001,()=>{}));
+    const period=field(body,'噪波间隔',num('噪波间隔',mod.period||8,1,100000,1,()=>{}));
+    row(['应用修改器',()=>{
+      const modifiers={...track.modifiers};
+      if(cycle.checked||+noise.value)modifiers[i]={cycle:cycle.checked,noise:+noise.value,period:+period.value};
+      else delete modifiers[i];
+      s.patchTrack(track,{modifiers});
+    }]);
+    const tol=field(body,'简化容差',num('简化容差',.001,0,10000,.001,()=>{}));
+    row(['简化线性关键帧',()=>s.patchTrack(track,{keys:simplifyChannel(track,i,+tol.value)})]);
   }
   body.append(el('h4','','局部预览'));
   let lo=a,hi=b;

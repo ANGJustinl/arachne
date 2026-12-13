@@ -1,3 +1,4 @@
+import {poseKeys} from './animation-edit.mjs';
 import {channelKey,arrangeKeys,splitKeys,keyId,hasChannel} from './animation-keys.mjs';
 import {animationFrames,sampleAnimation} from './paint-delivery-options.mjs';
 import {soundtrack} from './animation-audio.mjs';
@@ -24,6 +25,7 @@ export function createSession(project,getView,error){
   let generation=0,playback=0,controller,exporting=false,cancelled=false,writing=false,previousView,focus='',missing='';
   let auto=false,tool='',trail=false,batch,paintKey='',resolved,rest,readyTargets;
   let selection=new Set(),clipboard=[],preCut;
+  let joints=new Set(),snap='off';
   let inactiveCache,filter='';
   const audio=soundtrack();
   const listeners=new Set(),doc=()=>project.document;
@@ -73,17 +75,18 @@ export function createSession(project,getView,error){
     playback++;cancelAnimationFrame(raf);audio.stop();
     if(playing){playing=false;tell('play');preview();}
   }
-  function sample(){
+  function sample(step=1,end=clip.end){
     draft=null;rest=null;
     resolved??={...clip,markers:(clip.markers||[]).map(m=>{
       const camera=doc()?.paint.renderBookmarks?.find(b=>b.id===m.bookmark)?.camera;
       return camera?{...m,camera:packCamera(camera)}:m;
     })};
     if(!clip.tracks.length&&!clip.markers?.length&&!clip.bones?.length)pose=[];
-    else if(batch&&frame>=batch.start&&frame<batch.start+batch.data.length)pose=batch.data[frame-batch.start];
+    else if(batch&&frame>=batch.start&&(frame-batch.start)%batch.step===0&&(frame-batch.start)/batch.step<batch.data.length)
+      pose=batch.data[(frame-batch.start)/batch.step];
     else if(playing||exporting){
-      const count=Math.min(32,clip.end-frame+1,Math.ceil(512/Math.max(1,clip.tracks.length)));
-      batch={start:frame,data:animationFrames(resolved,frame,count)};
+      const count=Math.min(32,1+Math.floor((end-frame)/step),Math.ceil(512/Math.max(1,clip.tracks.length,clip.bones?.length||0)));
+      batch={start:frame,step,data:animationFrames(resolved,frame,count,step)};
       pose=batch.data[0];
     }else pose=sampleAnimation(resolved,frame);
     if(!clip.tracks.some(t=>t.kind==='camera'||t.solo)&&resolved.markers.some(m=>m.camera)){
@@ -130,6 +133,11 @@ export function createSession(project,getView,error){
     view.animationFrame(next,playing,clip);
     view.animationTools?.(exporting||playing||!current.target?null:{
       current,pose:next,tool:track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
+      joints,pickBone:(id,extend)=>{
+        if(extend&&joints.has(id)&&joints.size>1){
+          joints.delete(id);select('bone',joints.has(current.target)?current.target:[...joints].at(-1),true);
+        }else select('bone',id,extend);
+      },
       update:(v,indices,done)=>api.edit(v,indices,done)
     });
     if(!operations.length){paintKey='';view.setAnimationPaint(null);return;}
@@ -152,11 +160,13 @@ export function createSession(project,getView,error){
     frame=Math.round(Math.min(clip.end,Math.max(clip.start,n)));
     sample();preview();tell(reason);
   }
-  function select(kind,target){
+  function select(kind,target,extend=false){
     if(exporting)return;
     stop();
     if(kind!==current.kind)tool='';
     current={kind,target:target??entries(kind)[0]?.[0]??''};
+    if(!extend)joints.clear();
+    if(kind==='bone'||kind==='ik')joints.add(current.target);
     seek(frame,'all');
   }
   function sync(){
@@ -168,7 +178,8 @@ export function createSession(project,getView,error){
       if(!writing)selection.clear();
       if(id!==d.id){
         frame=clip.start;current=clip.tracks.length?{kind:clip.tracks[0].kind,target:clip.tracks[0].target}:{kind:'camera',target:'view'};
-        focus='';preCut=null;clipboard=[];tool='';
+        focus='';preCut=null;clipboard=[];tool='';joints.clear();
+        if(['bone','ik'].includes(current.kind))joints.add(current.target);
       }
       id=d.id;revision=d.revision;seek(frame,'all');
     }else if(previousView!==getView()&&!exporting){preview();tell();}
@@ -187,6 +198,9 @@ export function createSession(project,getView,error){
     error(Error('轨道已锁定'));return true;
   }
   function save(channels){
+    if(current.kind==='bone'&&joints.size>1&&!Array.isArray(channels)){
+      try{return write(poseKeys(clip,frame,api.pose,joints,'key'));}catch(e){return error(e);}
+    }
     if(protect())return;
     if(!current.target)return error(Error('请先选择动画目标'));
     const v=current.kind==='camera'&&!draft?packCamera(camera()):values();
@@ -252,7 +266,7 @@ export function createSession(project,getView,error){
       let last='';
       try{await exportFrames({type,width,height,clip:snapshot,progress,cancelled:stopped,stamp,options,
         draw:async(n,canvas)=>{
-          frame=n;sample();
+          frame=n;sample(options.step,options.end);
           const signature=JSON.stringify(pose);
           if(signature===last)return true;
           await display();
@@ -325,6 +339,9 @@ export function createSession(project,getView,error){
   const api={get frame(){return frame;},get clip(){return clip;},get playing(){return playing;},get current(){return current;},
     get mode(){return mode;},get parent(){return parent;},get loop(){return loop;},get exporting(){return exporting;},
     get missing(){return missing;},get dirty(){return !!draft;},get document(){return doc();},
+    get snap(){return snap;},set snap(v){snap=v;},
+    get joints(){return joints;},
+    get pose(){return draft?[...pose.filter(p=>!same(p,current)),{...current,values:draft}]:pose;},
     title,entries,values,track,key,select,write,save,changeKey,play,stop,output,sync,
     audio,getView,error,preview,
     patchTrack,marker,batchEdit,transform,

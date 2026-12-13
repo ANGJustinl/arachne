@@ -1,0 +1,81 @@
+import {hasChannel} from './animation-keys.mjs';
+
+export function framePlan(clip,{start=clip.start,end=clip.end,step=1}={}){
+  if(![start,end,step].every(Number.isInteger)||start<clip.start||end>clip.end||start>end||step<1||step>100000)
+    throw Error('请检查导出起止帧和步长');
+  return {start,end,step,count:Math.floor((end-start)/step)+1,fps:clip.fps/step};
+}
+
+export function reflected(bone,bones){
+  const name=bone.name.replace(/左|右|([._ -])([LR])(?=$|[._ -])/i,(m,p,c)=>
+    m==='左'?'右':m==='右'?'左':p+({L:'R',R:'L',l:'r',r:'l'})[c]);
+  const matches=bones.filter(b=>name!==bone.name&&b.name===name);
+  return matches.length===1?matches[0]:null;
+}
+
+export function poseKeys(clip,frame,pose,ids,operation,axis=0){
+  const tracks=clip.tracks.slice(),bones=clip.bones||[];
+  for(const bone of bones.filter(b=>ids.has(b.id))){
+    const dst=operation==='mirror'?reflected(bone,bones):bone;
+    if(!dst)throw Error('未找到唯一的左右配对骨骼 · '+bone.name);
+    for(const kind of ['bone','ik']){
+      const p=pose.find(p=>p.kind===kind&&p.target===bone.id);
+      if(kind==='ik'&&(!dst.chain||!p))continue;
+      const index=tracks.findIndex(t=>t.kind===kind&&t.target===dst.id);
+      const t=tracks[index]||{kind,target:dst.id,keys:[]};
+      if(t.locked)throw Error('请先解锁 · '+dst.name);
+      let v=p?.values.slice()||[0,0,0,0,0,0];
+      if(operation==='reset')v=kind==='ik'?dst.tail:[0,0,0,0,0,0];
+      if(operation==='mirror'){
+        if(kind==='ik')v=v.map((x,i)=>dst.tail[i]+(x-bone.tail[i])*(i===axis?-1:1));
+        else v=v.map((x,i)=>i===axis||i>=3&&i-3!==axis?-x:x);
+      }
+      const prior=t.keys.find(k=>k.frame===frame);
+      const key={interpolation:'smooth',...prior,frame,values:v};delete key.channels;
+      tracks[index<0?tracks.length:index]={...t,keys:t.keys.filter(k=>k!==prior).concat(key).sort((a,b)=>a.frame-b.frame)};
+    }
+  }
+  return {...clip,tracks};
+}
+
+// Ramer-Douglas-Peucker in frame/value space. Protect handles, holds and sibling axes.
+export function simplifyChannel(track,index,tolerance){
+  const keys=track.keys.filter(k=>hasChannel(k,index));
+  const keep=new Set([keys[0],keys.at(-1)]);
+  for(let i=0;i<keys.length;i++){
+    const k=keys[i];
+    if((k.curves?.[index]?.mode??k.interpolation)!=='linear'||k.curves?.[index]?.left){
+      keep.add(k);keep.add(keys[i+1]);keep.add(keys[i-1]);
+    }
+  }
+  const stack=[];
+  let first=0;
+  for(let i=1;i<keys.length;i++)if(keep.has(keys[i])){stack.push([first,i]);first=i;}
+  while(stack.length){
+    const [a,b]=stack.pop(),l=keys[a],r=keys[b];
+    let max=tolerance,pivot;
+    for(let j=a+1;j<b;j++){
+      const u=(keys[j].frame-l.frame)/(r.frame-l.frame);
+      const error=Math.abs(keys[j].values[index]-l.values[index]*(1-u)-r.values[index]*u);
+      if(error>max+1e-10){max=error;pivot=j;}
+    }
+    if(pivot!=null){keep.add(keys[pivot]);stack.push([a,pivot],[pivot,b]);}
+  }
+  return track.keys.flatMap(k=>{
+    if(keep.has(k)||!hasChannel(k,index))return [k];
+    const channels=(k.channels||k.values.map((_,i)=>i)).filter(i=>i!==index);
+    const curves={...k.curves};delete curves[index];
+    return channels.length?[{...k,channels,curves}]:[];
+  });
+}
+
+export function snapFrame(n,clip,mode,playhead,radius){
+  if(mode==='off')return n;
+  if(mode==='seconds')return Math.max(clip.start,Math.min(clip.end,clip.start+Math.round((n-clip.start)/clip.fps)*clip.fps));
+  let best=n;
+  for(const m of mode==='markers'?clip.markers||[]:[{frame:playhead}]){
+    const d=Math.abs(n-m.frame);
+    if(d<=radius&&m.frame>=clip.start&&m.frame<=clip.end){best=m.frame;radius=d;}
+  }
+  return best;
+}
