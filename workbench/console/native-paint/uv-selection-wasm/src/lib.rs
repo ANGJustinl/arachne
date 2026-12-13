@@ -175,6 +175,7 @@ mod render_texture_atlas;
 mod render_visibility;
 mod selection_command;
 mod scene_outline;
+mod uv_link;
 mod uv_mesh;
 mod uv_atlas;
 mod uv_space;
@@ -553,6 +554,12 @@ mod wasm {
     pub unsafe extern "C" fn plan_layer_stack(pointer: *const u8, length: usize) -> u64 {
         let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
         reply(&layer_batch::plan(bytes))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn uv_selection_link(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        reply(&super::uv_link::process(bytes))
     }
 
     #[no_mangle]

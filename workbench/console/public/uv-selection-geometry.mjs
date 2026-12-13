@@ -956,6 +956,23 @@ export function createModelEditSelection(resolveItem){
       kernel.toggle_model_edit_item(allocate(),mesh,owner,kind,first,second,sourceA??-1,sourceB??-1,weldA??0,weldB??0,faceId??0);
       snapshot=null;
     },
+    // Reuse the same identity rules as box selection. Several UV seams may
+    // refer to one source element, so add the batch instead of toggling rows.
+    addRows(mesh,owner,element,rows,topology,welds){
+      const face=element==='face',sources=face?topology?.polygonIds:topology?.vertices;
+      const mode=face?(sources?3:4):element==='edge'?1:0;
+      const records=mode===4?rows.flatMap(index=>[index,0,0,0]):rows;
+      const n=sources?.length??0,m=welds?.length??0;
+      const state=allocate(),length=records.length+n+m;
+      const buffer=coordinates(Math.ceil(length/2));
+      const words=new Uint32Array(buffer.buffer,coordinatePointer,length);
+      words.set(records);
+      if(n)words.set(sources,records.length);
+      if(m)words.set(welds,records.length+n);
+      const start=coordinatePointer+4*records.length;
+      kernel.select_model_edit_items(state,editActions.add,mode,mesh,owner,coordinatePointer,records.length,start,n,start+n*4,m);
+      snapshot=null;
+    },
     apply(geometry,topology,kind,filter,action,mesh,owner,sources,welds){
       const batch=modelEditElementBatch(geometry,topology,kind,filter,{mesh,sources,welds});
       if(!batch?.length)return;
@@ -1585,6 +1602,7 @@ function projectJSON(entry,request,contents,tail){
 }
 
 export const uvMeshTopology=mesh=>projectJSON('uv_mesh_topology',mesh);
+export const uvSelectionLink=request=>projectJSON('uv_selection_link',request);
 export const layoutMarking=request=>projectJSON('layout_marking',request);
 export const planArrangement=request=>projectJSON('plan_arrangement',request);
 export const planMeshFaces=request=>projectJSON('plan_mesh_faces',request);

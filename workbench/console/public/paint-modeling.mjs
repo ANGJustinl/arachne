@@ -517,6 +517,30 @@ export function createPaintModeling(report, project = {}) {
   function editMeshes(){
     return meshes.filter(mesh=>ownerOf(mesh)===object&&isVisible(mesh)&&inLocalView(mesh));
   }
+  function componentParts(){
+    const parts=[],byMesh=new Map();
+    if(element==='vertex'){
+      // Match transform selection across split UV seams and material slots.
+      for(const target of selectionTargets())byMesh.set(meshes[target.mesh],{selected:target.vertices});
+    }else for(const entry of selected.values()){
+      if(!byMesh.has(entry.mesh))byMesh.set(entry.mesh,{selected:[],polygons:new Set()});
+      const rows=byMesh.get(entry.mesh);
+      if(element==='edge')rows.selected.push(...entry.indices);
+      else if(entry.triangle!=null)rows.selected.push(entry.triangle);
+      else rows.polygons.add(entry.polygon);
+    }
+    for(const mesh of editMeshes()){
+      const primitive=Number(mesh.userData.original.userData.modelingPrimitive?.split(':')[1]);
+      if(!Number.isInteger(primitive))return null;
+      const rows=byMesh.get(mesh);
+      if(!rows)continue;
+      if(element==='face'){
+        meshTopology(mesh)?.polygonIds?.forEach((id,i)=>{if(rows.polygons.has(id))rows.selected.push(i);});
+      }
+      if(rows.selected.length)parts.push({primitive,selected:rows.selected});
+    }
+    return parts;
+  }
   function selectNeighborhood(action){
     if(!canEditSelection()||!selected.size&&action!=='boundary')return false;
     const parts=editMeshes().map(mesh=>({mesh:mesh.userData.modelingMesh,topology:meshTopology(mesh)}));
@@ -1515,6 +1539,32 @@ export function createPaintModeling(report, project = {}) {
     beginDuplicate,
     objectLayout,
     hideUnselected,
+    readComponents(){
+      if(mode!=='edit'||topologyState!=='ready')return null;
+      return {node:object?.userData.modelingId,mode:element,material:boundMaterial(selected.last()?.mesh),parts:selected.size?componentParts():[]};
+    },
+    selectComponents({node,mode:next,parts}){
+      if(!active||mode!=='edit'||gesture||saving||pendingOperation||gizmo.dragging||topologyState!=='ready')return false;
+      if(!['vertex','edge','face'].includes(next))return false;
+      const owner=objects.get(node),batch=[];
+      if(parts.length&&(!owner||!isSelectable(owner)||!isVisible(owner)||!inLocalView(owner)))return false;
+      for(const {primitive,selected:rows} of parts){
+        const mesh=meshes.find(m=>ownerOf(m)===owner&&Number(m.userData.original.userData.modelingPrimitive?.split(':')[1])===primitive);
+        if(!mesh||!isVisible(mesh)||!inLocalView(mesh))return false;
+        const count=mesh.geometry.attributes.position.count;
+        const limit=next==='face'?(mesh.geometry.index?.count??count)/3:count;
+        if(rows.some(i=>!Number.isSafeInteger(i)||i<0||i>=limit)||next==='edge'&&rows.length%2)return false;
+        const topology=meshTopology(mesh),sources=topology?.vertices;
+        const weld=next!=='face'&&(!sources||sources.some(id=>id<0))?welded(mesh):null;
+        batch.push({mesh,rows,topology,weld});
+      }
+      if(parts.length&&owner!==object)assignObjectSelection('assign',[owner],owner);
+      if(parts.length&&object!==owner)return false;
+      selected.clear();element=next;
+      for(const {mesh,rows,topology,weld} of batch)
+        selected.addRows(mesh.userData.modelingMesh,owner.id,element,rows,topology,weld);
+      error='';selectionVersion++;updateSelection();return true;
+    },
     deletion(ids){
       if(!active||gesture||saving||pendingOperation)return null;
       if(ids||mode==='object'){
@@ -1523,28 +1573,8 @@ export function createPaintModeling(report, project = {}) {
         return {type:'deleteObjects',nodes:[...nodes]};
       }
       if(!canEditSelection()||!selected.size||topologyState!=='ready')return null;
-      const parts=[],byMesh=new Map();
-      if(element==='vertex'){
-        // Match transform selection across split UV seams and material slots.
-        for(const target of selectionTargets())byMesh.set(meshes[target.mesh],{selected:target.vertices});
-      }else for(const entry of selected.values()){
-        if(!byMesh.has(entry.mesh))byMesh.set(entry.mesh,{selected:[],polygons:new Set()});
-        const rows=byMesh.get(entry.mesh);
-        if(element==='edge')rows.selected.push(...entry.indices);
-        else if(entry.triangle!=null)rows.selected.push(entry.triangle);
-        else rows.polygons.add(entry.polygon);
-      }
-      for(const mesh of editMeshes()){
-        const primitive=Number(mesh.userData.original.userData.modelingPrimitive?.split(':')[1]);
-        if(!Number.isInteger(primitive))return null;
-        const rows=byMesh.get(mesh);
-        if(!rows)continue;
-        if(element==='face'){
-          meshTopology(mesh)?.polygonIds?.forEach((id,i)=>{if(rows.polygons.has(id))rows.selected.push(i);});
-        }
-        if(rows.selected.length)parts.push({primitive,selected:rows.selected});
-      }
-      return parts.length?{type:'deleteElements',node:object.userData.modelingId,mode:element,parts}:null;
+      const parts=componentParts();
+      return parts?.length?{type:'deleteElements',node:object.userData.modelingId,mode:element,parts}:null;
     },
     meshOperation(type){
       if(!active||!object||gesture||saving||pendingOperation)return null;

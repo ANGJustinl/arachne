@@ -72,7 +72,7 @@ pub(super) fn process(bytes: &[u8]) -> Value {
         }
     }
     let islands: Vec<_> = (0..parents.len()).map(|i| root(&mut parents, i)).collect();
-    json!({"vertices":vertices,"rows":rows,"corners":corners,"islands":islands})
+    json!({"vertices":vertices,"rows":rows,"corners":corners,"islands":islands,"aliases":groups.unwrap_or_else(||aliases.into_iter().map(|i|i as usize).collect())})
 }
 
 /// # Safety

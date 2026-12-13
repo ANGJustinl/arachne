@@ -939,7 +939,7 @@ export function registerAreaEditors(registry,bridge){
     cameraFrameObserver.observe(stage);
     const modeler=createPaintModeling(next=>{
       if(next.modal&&modelState?.modal){modelState=next;status.textContent=next.summary;return;}
-      modelState=next;view.dataset.objectSelection=JSON.stringify(next.selectedIds);view.dataset.activeObject=String(next.activeId??'');visible(component,mode==='edit');visible(tool,['object','edit'].includes(mode));
+      modelState=next;view.dataset.elementCount=String(next.elementCount);view.dataset.objectSelection=JSON.stringify(next.selectedIds);view.dataset.activeObject=String(next.activeId??'');visible(component,mode==='edit');visible(tool,['object','edit'].includes(mode));
       view.dataset.transformOrientation=next.orientation;visible(orientation,['object','edit'].includes(mode));orientation.disabled=next.dragging;syncSelectMenu(orientation);
       snapping.sync(inModeling(),next.dragging||!!project.sceneElement);
       view.dataset.transformPivot=next.pivotMode;visible(transformPivot,inModeling());transformPivot.disabled=cursorButton.disabled=next.dragging;syncSelectMenu(transformPivot);
@@ -984,6 +984,12 @@ export function registerAreaEditors(registry,bridge){
         activeLabel:sceneItems.find(item=>item.id===activeId)?.label||null,
         selectedLabels:selectedIds.map(id=>sceneItems.find(item=>item.id===id)?.label).filter(Boolean),
         select:(id,extend)=>{if(id!=null)project.selectSceneElement?.(null,'scene');setMode('object');modeler.selectObject(id,extend);},
+        readComponents:modeler.readComponents,
+        selectComponents:selection=>{
+          if(mode!=='edit'||!modeler.selectComponents(selection))return false;
+          if(selectedElement!==selection.mode){selectedElement=selection.mode;onChange();}
+          project.selectSceneElement?.(null,'uv');return true;
+        },
         selectMany:(ids,id)=>{if(ids?.length)project.selectSceneElement?.(null,'scene');setMode('object');modeler.setObjectSelection(ids,id);},
         toggle:id=>{setMode('object');modeler.toggleVisibility(id);},
         frame:id=>frameSceneObjects([id]),
@@ -2199,6 +2205,13 @@ function createImageEditor(ctx,bridge,uv){
   }
   const horizontalCenter=()=>stage.clientWidth/2;
   if(uv)uvEditor=createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints:uvShortcutHints,signal,
+    followMaterial:name=>{
+      const doc=project.document;
+      if(!name||!doc||name===(slot||doc.source.material))return false;
+      if(name!==doc.source.material&&!Object.hasOwn(doc.paint.textureSets??{},name))return false;
+      slotPicker.value=name===doc.source.material?'':name;
+      syncSelectMenu(slotPicker);slotPicker.onchange();return true;
+    },
     material:()=>slot||project.document?.source.material,handHeld:()=>space||!!nav,
     view:()=>{
       const width=stage.clientWidth,height=stage.clientHeight,base=extent(),size=base*zoom;

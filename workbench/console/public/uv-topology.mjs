@@ -1,9 +1,9 @@
-import {transformUVPairs} from './uv-selection-geometry.mjs';
+import {transformUVPairs,uvSelectionLink} from './uv-selection-geometry.mjs';
 
 export function uvTopology(layout){
-  const points=[],edges=[],faces=[],islands=[],triangles=[],nodes=[];
+  const points=[],edges=[],faces=[],islands=[],triangles=[],nodes=[],links=new Map();
   for(const part of layout){
-    const base=points.length,byEdge=new Map(),byFace=new Map(),byIsland=new Map();
+    const base=points.length,edgeBase=edges.length,faceIds=[],byEdge=new Map(),byFace=new Map(),byIsland=new Map();
     for(const pair of part.vertices){points.push(pair);nodes.push(part.node);}
     function group(map,items,id){
       if(!map.has(id)){map.set(id,items.length);items.push(new Set());}
@@ -13,7 +13,7 @@ export function uvTopology(layout){
       const ids=part.corners.slice(i,i+3).map(id=>id+base);
       const face=group(byFace,faces,part.faces?.[i/3]??i/3);
       const island=group(byIsland,islands,part.islands[i/3]);
-      triangles.push({ids,face,island});
+      triangles.push({ids,face,island});faceIds.push(face);
       for(let j=0;j<3;j++){
         const a=ids[j],b=ids[(j+1)%3];
         faces[face].add(a);islands[island].add(a);
@@ -25,9 +25,33 @@ export function uvTopology(layout){
       }
     }
     for(const edge of byEdge.values())if(!edge.internal)edges.push(edge);
+    if(part.indices&&part.aliases){
+      if(!links.has(part.node))links.set(part.node,[]);
+      links.get(part.node).push({primitive:part.primitive,indices:part.indices,aliases:part.aliases,corners:part.corners,
+        vertexBase:base,edgeBase,edges:edges.slice(edgeBase).map(edge=>edge.ids.map(i=>i-base)),faces:faceIds});
+    }
   }
   const groups=[points.map((_,i)=>[i]),edges.map(e=>e.ids),faces.map(set=>[...set]),islands.map(set=>[...set])];
-  return {points,nodes,edges,triangles,groups,layout};
+  return {points,nodes,edges,triangles,groups,layout,links};
+}
+
+const elements=['vertex','edge','face'];
+export function readLinkedUV(mesh,{node,mode,parts}){
+  const kind=elements.indexOf(mode),links=mesh.links.get(node);
+  if(!links||!parts?.length||kind<0)return [];
+  const rows=new Map(parts.map(({primitive,selected})=>[primitive,Array.from(selected)]));
+  return uvSelectionLink({mode:kind,parts:links.filter(p=>rows.has(p.primitive))
+    .map(p=>({...p,selected:rows.get(p.primitive)}))}).ids;
+}
+export function modelSelectionFromUV(mesh,mode,selected,active){
+  // As in the 3D edit tools, a component edit has exactly one owner. An
+  // island selects its complete faces, never a box of overlapping UV points.
+  const nodes=new Set(Array.from(selected,id=>mesh.nodes[mesh.groups[mode][id][0]]));
+  const node=nodes.has(active)?active:[...nodes].at(-1)??active;
+  const parts=mesh.links.get(node)??[];
+  const uv=mode===3?[...new Set(mesh.triangles.filter(t=>selected.has(t.island)).map(t=>t.face))]:[...selected];
+  const kind=Math.min(mode,2);
+  return {node,mode:elements[kind],multiple:nodes.size>1,parts:uv.length?uvSelectionLink({mode:kind,parts,uv}).parts:[]};
 }
 
 export function pickUV(mesh,mode,[x,y],radius){

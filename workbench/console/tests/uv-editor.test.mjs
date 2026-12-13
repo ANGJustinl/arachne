@@ -7,7 +7,7 @@ import {restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
 import {paintToolsExecutable} from '../paint-tools.mjs';
 import {uvMeshTopology,inspectUV} from '../public/uv-selection-geometry.mjs';
 import {classifyUV} from '../public/uv-inspection.mjs';
-import {uvTopology,pickUV,uvTransform,uvBounds} from '../public/uv-topology.mjs';
+import {uvTopology,pickUV,uvTransform,uvBounds,readLinkedUV,modelSelectionFromUV} from '../public/uv-topology.mjs';
 import {readUVLayout,analyzeUVLayout} from '../mesh-uv.mjs';
 import {unpack,writer,rows} from '../mesh-glb.mjs';
 import {evaluateMesh,meshHistory} from '../hard-surface.mjs';
@@ -285,4 +285,26 @@ test('island-wide stretch correction restores a stretched template without repro
   assert.ok(report.stretch.every(v=>v===1000));
   assert.deepEqual(report.overlap,[]);assert.deepEqual(report.mirrored,[]);
   await assert.rejects(evaluateMesh(bytes,{operation:{...operation,keepSize:true}}),/原尺寸/);
+});
+
+test('edit selection uses primitive identity, links both sides of a UV seam and excludes polygon diagonals',()=>{
+  const positions=[[0,0,0],[1,0,0],[0,1,0],[1,0,0],[0,0,0],[1,-1,0]];
+  const uv=[[0,0],[.5,0],[0,.5],[.5,1],[0,1],[.5,.5]],indices=[0,1,2,3,4,5];
+  const part={...uvMeshTopology({positions,uv,indices}),indices,node:6,primitive:3};
+  const mesh=uvTopology([{...part,node:2},part,{...part,primitive:5}]);
+  const read=(mode,selected)=>readLinkedUV(mesh,{node:6,mode,parts:[{primitive:3,selected}]});
+  assert.deepEqual(read('vertex',[0]),[6,10]);
+  assert.deepEqual(read('edge',[1,0]),[6,9]);
+  assert.deepEqual(read('face',[1]),[3]);
+  const back=(mode,...ids)=>modelSelectionFromUV(mesh,mode,new Set(ids),6);
+  assert.deepEqual(back(0,6,10).parts,[{primitive:3,selected:[0]}]);
+  assert.deepEqual(back(1,9,6).parts,[{primitive:3,selected:[0,1]}]);
+  assert.deepEqual(back(2,2,3).parts,[{primitive:3,selected:[0,1]}]);
+  assert.deepEqual(back(3,3).parts,[{primitive:3,selected:[1]}]);
+  assert.equal(back(0,1,6).multiple,true);
+  assert.equal(back(0,1,6).node,6);
+  assert.deepEqual(back(1).parts,[]);
+  const quad=uvTopology([{...fixture(),indices:[0,1,2,3,4,5,6,7,8]}]);
+  assert.deepEqual(readLinkedUV(quad,{node:0,mode:'edge',parts:[{primitive:0,selected:[0,2]}]}),[]);
+  assert.deepEqual(modelSelectionFromUV(quad,2,new Set([0]),0).parts,[{primitive:0,selected:[0,1]}]);
 });

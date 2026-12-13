@@ -33,8 +33,8 @@ function topology(file,part){
 }
 export function readUVLayout(file,name){
   return {layout:parts(file,name).map(({node,primitive,name,part})=>{
-    const {vertices,corners,islands}=topology(file,part);
-    return {node,primitive,name,vertices,corners,islands,faces:part.extras?.arachneFaceGroups};
+    const {vertices,corners,islands,indices,aliases}=topology(file,part);
+    return {node,primitive,name,vertices,corners,islands,indices,aliases,faces:part.extras?.arachneFaceGroups};
   })};
 }
 

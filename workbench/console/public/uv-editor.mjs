@@ -1,7 +1,7 @@
 import {createEditorSidebar} from './editor-sidebar.mjs';
 import {createUVSidebar} from './uv-sidebar.mjs';
 import {chromeButton,createContextActions,setShortcutHints} from './area-chrome.mjs';
-import {uvTopology,pickUV,uvBounds,uvTransform} from './uv-topology.mjs';
+import {uvTopology,pickUV,uvBounds,uvTransform,readLinkedUV,modelSelectionFromUV} from './uv-topology.mjs';
 import {drawUVOverlay,exportUVLayout} from './uv-overlay.mjs';
 import {showUVAtlas} from './uv-atlas-dialog.mjs';
 import {markLimit} from './marking-layer.mjs';
@@ -22,13 +22,13 @@ const pressed=(el,on)=>el.setAttribute('aria-pressed',String(on));
 const command=(label,run,shortcut='',enabled=true,icon)=>({label,run,shortcut,enabled,icon});
 const allIds=groups=>groups.map((_,i)=>i);
 
-export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,signal,material,view,setView,handHeld}){
+export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,signal,material,followMaterial,view,setView,handHeld}){
   const {project,state}=ctx;
   const options={overlay:true,grid:true,wire:true,image:true,tools:true,panel:false,snap:false,link:false,cursorPivot:false,
     tab:0,pixelUnits:false,fixedGrid:false,divisions:16,opacity:72,wireOpacity:55,keepPaint:false,...state.uvOptions};
   let mode=modes[state.uvMode]?state.uvMode:3,tool='box',mesh=null,sourceKey='',generation=0;
   let selected=new Set(),vertices=new Set(),pointer=null,drag=null,transform=null,pending=false;
-  let message='',frame=0,sceneSelection='',sendingSelection=false,restore=null;
+  let message='',frame=0,sceneSelection='',lastFollow='',sendingSelection=false,restore=null;
   const cursor=state.uvCursor?.slice()??[0,1],menus=[],overlay=make('canvas','uv-lines');
   overlay.setAttribute('aria-hidden','true');stage.classList.add('uv-stage');
   const rail=make('div','uv-tool-rail'),tools=make('div','uv-tool-buttons');
@@ -43,7 +43,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   const focus=()=>stage.focus({preventScroll:true});
   function toggle(key){
     options[key]=!options[key];
-    if(key==='link'&&options.link){sceneSelection='';readScene();}
+    if(key==='link'&&options.link){sceneSelection=lastFollow='';readScene();}
     refresh();ctx.onChange();
     if(key==='panel'&&options.panel)frameSidebar.focus();
     else focus();
@@ -52,7 +52,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   function toggleButton(parent,label,icon,key,hint){
     const b=button(label,icon,()=>toggle(key),hint);parent.append(b);toggles.push([b,key]);return b;
   }
-  toggleButton(start,'同步物体选择','chain','link');
+  toggleButton(start,'同步选择','chain','link').title='同步三维与 UV 选择 · 物体模式同步物体，编辑模式同步顶点、边和面';
   start.append(switches);
   const modeButtons=['vertexSelect','edgeSelect','faceSelect','uv'].map((icon,i)=>{
     const b=button('UV '+modes[i]+'选择',icon,()=>{changeMode(i);focus();},i+1);
@@ -89,7 +89,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   function selectionItems(){
     return [command('全选',()=>selectAll(true),'A',!!mesh),command('取消选择',()=>selectAll(false),'Alt A',!!selected.size),
       command('反选',invert,'Ctrl I',!!mesh),null,command('选择相连 UV',linked,'Ctrl L',!!selected.size),
-      command('选择来自三维视图的物体',()=>readScene(true),'',!!project.scene?.selectedIds.length),null,...inspection.items()];
+      command('从三维视图读取选区',()=>readScene(true),'',!!project.scene),null,...inspection.items()];
   }
   const atlasSettings={margin:8,angle:60,rotate:true,...state.uvAtlas};
   function atlas(method){
@@ -188,7 +188,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     for(const [b,key] of toggles)if(b.type==='checkbox')b.checked=options[key];else pressed(b,options[key]);
     modeButtons.forEach((b,i)=>pressed(b,i===mode));
     for(const [id,b] of toolButtons)pressed(b,id===tool);
-    stage.dataset.uvTool=tool;
+    stage.dataset.uvTool=tool;stage.dataset.uvCount=String(selected.size);
     canvas.style.opacity=options.image?options.opacity/100:0;
     frameSidebar.sync(options.panel);rail.hidden=!options.tools;
     inspection.sync();
@@ -208,29 +208,56 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     if(mesh&&!pending)message='';
     refresh();
     const scene=project.scene;
-    if(send&&options.link&&scene&&scene.mode==='object'&&!scene.dragging){
-      const nodes=[...new Set([...vertices].map(i=>mesh.nodes[i]))];
-      // Switching the active 3D object emits intermediate scene updates. Do
-      // not expand a single UV island to every island on its owner.
-      sendingSelection=true;
-      try{scene.selectMany(nodes,nodes.at(-1)??null);}
-      finally{sendingSelection=false;sceneSelection=JSON.stringify(project.scene?.selectedIds??[]);}
-    }
+    if(!send||!options.link||!scene||scene.dragging||scene.projectId!==project.document?.id)return;
+    sendingSelection=true;
+    try{
+      if(scene.mode==='object'){
+        const nodes=[...new Set([...vertices].map(i=>mesh.nodes[i]))];
+        scene.selectMany(nodes,nodes.at(-1)??null);
+      }else if(scene.mode==='edit'&&scene.selectComponents&&scene.topologyState==='ready'){
+        const selection=modelSelectionFromUV(mesh,mode,selected,scene.activeId);
+        if(!scene.selectComponents(selection)){
+          message='目标物体已隐藏或不可选';refresh();
+        }else if(selection.multiple){
+          // Modeling edits have one active owner. Keep the two highlights in
+          // agreement when a UV marquee spans several objects.
+          setSelection([...selected].filter(i=>mesh.nodes[mesh.groups[mode][i][0]]===selection.node),false);
+          message='编辑模式仅同步当前物体';refresh();
+        }
+      }
+    }finally{sendingSelection=false;sceneSelection=lastFollow=signature(project.scene);}
+  }
+  function signature(scene){
+    return JSON.stringify([scene?.owner,scene?.mode,scene?.activeId,scene?.selectedIds,
+      scene?.element,scene?.selectionKey,scene?.topologyState]);
   }
   function readScene(force=false){
-    if(!mesh||!project.scene||sendingSelection||pending||!force&&!options.link)return;
-    const ids=project.scene.selectedIds,signature=JSON.stringify(ids);
-    if(!force&&signature===sceneSelection)return;
-    sceneSelection=signature;
-    const nodes=new Set(ids);
-    setSelection(allIds(mesh.groups[mode]).filter(i=>nodes.has(mesh.nodes[mesh.groups[mode][i][0]])),false);
+    const scene=project.scene;
+    if(!mesh||!scene||scene.projectId!==project.document?.id||scene.dragging||sendingSelection||pending||!force&&!options.link)return;
+    const next=signature(scene);
+    if(!force&&next===sceneSelection)return;
+    if(scene.mode==='edit'){
+      const selection=scene.readComponents?.();
+      if(!selection)return;
+      const current=['vertex','edge','face'].indexOf(selection.mode);
+      if(current<0)return;
+      sceneSelection=next;
+      const follow=lastFollow!==next;lastFollow=next;
+      if(follow&&selection.material&&followMaterial?.(selection.material))return;
+      if(mode!==current){mode=current;ctx.onChange();}
+      setSelection(readLinkedUV(mesh,selection),false);
+    }else if(scene.mode==='object'){
+      sceneSelection=next;
+      const nodes=new Set(scene.selectedIds);
+      setSelection(allIds(mesh.groups[mode]).filter(i=>nodes.has(mesh.nodes[mesh.groups[mode][i][0]])),false);
+    }
   }
   function changeMode(next){
     if(transform||drag)return;
     mode=next;ctx.onChange();
     if(!mesh){refresh();return;}
     const groups=mesh.groups[mode];
-    setSelection(allIds(groups).filter(i=>groups[i].every(id=>vertices.has(id))),false);
+    setSelection(allIds(groups).filter(i=>groups[i].every(id=>vertices.has(id))),project.scene?.mode==='edit');
   }
   function chooseTool(id){tool=id;refresh();focus();}
   function selectAll(on){if(mesh)setSelection(on?allIds(mesh.groups[mode]):[]);}
@@ -256,7 +283,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       if(ticket!==generation||signal.aborted)return;
       mesh=uvTopology(layout);message='';
       if(prior&&prior.name===name&&prior.mode===mode){
-        sceneSelection=JSON.stringify(project.scene?.selectedIds??[]);
+        sceneSelection=signature(project.scene);
         setSelection(prior.ids.filter(i=>i<mesh.groups[mode].length),false);
       }
       else readScene();
