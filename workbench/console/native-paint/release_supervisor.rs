@@ -1,7 +1,9 @@
 //! Launch or reuse the installed workbench, with desktop ownership via stdin EOF.
 
 use crate::{
-    local_workbench::{app_version, read_json, user_root, write_json, Release, Workbench},
+    local_workbench::{
+        host_node, read_json, update_action, user_root, write_json, Release, Workbench,
+    },
     native_runtime,
     owned_worker::{owner_closed, pipe_owner},
     service_lock::active_owner,
@@ -30,7 +32,7 @@ const STOP_TIMEOUT: Duration = Duration::from_secs(10);
 #[derive(Serialize)]
 struct Ready<'a> {
     url: String,
-    version: &'static str,
+    version: &'a str,
     data: &'a Path,
     owned: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -107,21 +109,23 @@ fn spawn_service(
     log: File,
     port: u16,
 ) -> Result<Server> {
-    let executable = if cfg!(windows) {
-        release.resources.with_file_name("Arachne.exe")
-    } else {
-        release.resources.join("runtime/node/bin/node")
-    };
-    let mut command = Command::new(executable);
+    let mut command = Command::new(host_node(&release.resources));
     command
-        .arg(release.console.join("server.mjs"))
+        .arg("server.mjs")
         .args(["--port", &port.to_string()])
         .current_dir(&release.console)
         .env("ARACHNE_DATA_DIR", data)
         .env("ARACHNE_ALLOW_EXTERNAL_DATA", "1")
         .env("ARACHNE_PATH_ALIASES", aliases)
         .env("ARACHNE_PAINT_KERNEL", kernel)
-        .env("ARACHNE_PAINT_TOOLS", env::current_exe()?)
+        .env(
+            "ARACHNE_PAINT_TOOLS",
+            release
+                .console
+                .join("arachne-paint-tools")
+                .with_extension(env::consts::EXE_EXTENSION),
+        )
+        .env("ARACHNE_HOST_RESOURCES", &release.resources)
         .env("ARACHNE_BUILD_ID", &release.build_id)
         .env("ARACHNE_BROWSER", browser)
         .env("ARACHNE_SERVICE_STDIN", "1")
@@ -169,12 +173,13 @@ fn start(owner: &Receiver<()>) -> Result<()> {
     if owner_closed(owner, Duration::ZERO) {
         return Ok(());
     }
-    let release = Release::locate()?;
+    let base = Release::locate()?;
     let user = user_root()?;
     let data = user.join("data");
     fs::create_dir_all(&data)?;
 
     if let Some(existing) = active_owner(&data)? {
+        let release = update_action(&base.resources, "current")?.unwrap_or(base);
         let workbench = Workbench::from_url(&existing.url)?;
         if !release.matches(&workbench) {
             return Err("另一个构建正在使用工程目录，请先退出该版本".into());
@@ -183,7 +188,7 @@ fn start(owner: &Receiver<()>) -> Result<()> {
             &user,
             &Ready {
                 url: format!("{}/paint.html", workbench.base),
-                version: app_version(),
+                version: &release.version,
                 data: &data,
                 owned: false,
                 pid: None,
@@ -193,7 +198,43 @@ fn start(owner: &Receiver<()>) -> Result<()> {
         return Ok(());
     }
 
-    let workspace = release.resources.join("workspace");
+    // Serialize selection until the new service owns the data lock and answers health.
+    let lock = arachne_paint::open_process_lock(&user.join("launch.lock"))?;
+    lock.try_lock().map_err(|_| "另一个工作台正在启动")?;
+    if active_owner(&data)?.is_some() {
+        return Err("已有工作台正在启动".into());
+    }
+    let selected = update_action(&base.resources, "select").unwrap_or_else(|err| {
+        eprintln!("{err}");
+        None
+    });
+    let mut started = false;
+    if let Some(ref release) = selected {
+        match launch(release, &user, &data, owner, &lock, &mut started) {
+            Ok(()) => return Ok(()),
+            Err(e) if started => return Err(e),
+            Err(e) => eprintln!("候选版本启动失败：{e}"),
+        }
+        if let Some(restored) = update_action(&base.resources, "reject")? {
+            return launch(&restored, &user, &data, owner, &lock, &mut started);
+        }
+    }
+    launch(&base, &user, &data, owner, &lock, &mut started)
+}
+
+fn launch(
+    release: &Release,
+    user: &Path,
+    data: &Path,
+    owner: &Receiver<()>,
+    lock: &File,
+    started: &mut bool,
+) -> Result<()> {
+    let workspace = release
+        .console
+        .ancestors()
+        .nth(2)
+        .ok_or("无效的工作台路径")?;
     let browser = release
         .resources
         .join("runtime/browser")
@@ -207,15 +248,39 @@ fn start(owner: &Receiver<()>) -> Result<()> {
     } else {
         "libarachne_paint.dylib"
     });
-    native_runtime::check(&kernel, [browser.as_path()])?;
+    if release.console == release.resources.join("workspace/workbench/console") {
+        native_runtime::check(&kernel, [browser.as_path()])?;
+    } else {
+        let mut tool = Command::new(
+            release
+                .console
+                .join("arachne-paint-tools")
+                .with_extension(env::consts::EXE_EXTENSION),
+        );
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            tool.creation_flags(0x08000000);
+        }
+        if !tool
+            .arg("check-runtime")
+            .arg(&kernel)
+            .arg(&browser)
+            .output()?
+            .status
+            .success()
+        {
+            return Err("更新包绘制库与工具不匹配".into());
+        }
+    }
     let aliases = user.join("install-roots.json");
-    update_aliases(&aliases, &workspace)?;
+    update_aliases(&aliases, workspace)?;
     if owner_closed(owner, Duration::ZERO) {
         return Ok(());
     }
 
     let mut seed = Vec::new();
-    arachne_paint::install_release_demo(&release.console, &data, &mut seed)?;
+    arachne_paint::install_release_demo(&release.console, data, &mut seed)?;
     let seed: String = serde_json::from_slice(&seed)?;
     if owner_closed(owner, Duration::ZERO) {
         return Ok(());
@@ -228,8 +293,8 @@ fn start(owner: &Receiver<()>) -> Result<()> {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
-        .open(logs.join(format!("{}.log", app_version())))?;
-    let mut service = spawn_service(&release, &data, &aliases, &browser, &kernel, log, port)?;
+        .open(logs.join(format!("{}.log", release.version)))?;
+    let mut service = spawn_service(release, data, &aliases, &browser, &kernel, log, port)?;
     let deadline = Instant::now() + START_TIMEOUT;
     while !release.matches(&workbench) {
         if service.stopped()? {
@@ -249,11 +314,16 @@ fn start(owner: &Receiver<()>) -> Result<()> {
         return Ok(());
     }
 
+    if release.console != release.resources.join("workspace/workbench/console") {
+        update_action(&release.resources, "confirm")?;
+    }
+    *started = true;
+    lock.unlock()?;
     publish_ready(
-        &user,
+        user,
         &Ready {
             url: format!("{}/paint.html?project={seed}", workbench.base),
-            version: app_version(),
+            version: &release.version,
             data: &data,
             owned: true,
             pid: Some(service.0.id()),

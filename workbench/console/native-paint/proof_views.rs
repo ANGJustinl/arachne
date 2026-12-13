@@ -92,6 +92,17 @@ pub struct ProofViews {
 }
 
 impl ProofViews {
+    /// A local geometry preview, with neither external textures nor scene scripts.
+    pub(crate) fn archive(bytes: &[u8], uv: &str) -> Result<Vec<u8>> {
+        let model = crate::registered_glb::RegisteredGlb::parse_geometry(bytes)?;
+        if model.uv_digest()? != uv {
+            return Err("预览模型 UV 指纹不符".into());
+        }
+        let (mesh, _, objects) = load_model_surface(&model, None, &SurfaceSettings::default(), false)?;
+        let view = Self { mesh, objects, slots: HashMap::new(), colors: HashMap::new() };
+        view.png(&[[1.0, 0.69, 1.2]], 256)
+    }
+
     pub fn open(doc: &Value) -> Result<Self> {
         let source = &doc["source"];
         if source["format"] != "glb" {

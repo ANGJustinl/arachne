@@ -70,7 +70,7 @@ try{
   for(const name of ['LICENSE','THIRD_PARTY.md'])await copy(path.join(workspaceRoot,name),path.join(workspace,name));
   await copy(path.join(root,'release-support/使用说明.md'),path.join(staging,'使用说明.md'));
   await copy(path.join(root,'release-support/install-cli.sh'),path.join(staging,'install-cli.sh'));
-  const info={version:APP_VERSION,packageVersion:PACKAGE_VERSION,tag:RELEASE_TAG,buildId:crypto.randomUUID(),sourceCommit:run('git',['rev-parse','HEAD']).trim(),platform:'macos-arm64',minimumMacOS:'14.0',node:process.version,browser:run(path.join(resources,'runtime/browser/chrome-headless-shell'),['--version']).trim(),created:new Date().toISOString(),macIcon:{source:'bundled',sha256:await hash(appIcon)},inputs};
+  const info={updateKey:process.env.ARACHNE_UPDATE_PUBLIC_KEY||null,version:APP_VERSION,packageVersion:PACKAGE_VERSION,tag:RELEASE_TAG,buildId:crypto.randomUUID(),sourceCommit:run('git',['rev-parse','HEAD']).trim(),platform:'macos-arm64',minimumMacOS:'14.0',node:process.version,browser:run(path.join(resources,'runtime/browser/chrome-headless-shell'),['--version']).trim(),created:new Date().toISOString(),macIcon:{source:'bundled',sha256:await hash(appIcon)},inputs};
   await writeJSON(path.join(resources,'build-info.json'),info);
   run('/usr/bin/codesign',['--force','--sign','-',app]);run('/usr/bin/codesign',['--verify','--deep','--strict',app]);
   const files={};async function manifest(dir){for(const entry of await fs.readdir(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())await manifest(file);else if(entry.isFile())files[path.relative(staging,file)]=await hash(file);else throw Error('Unexpected symlink in release: '+file);}}

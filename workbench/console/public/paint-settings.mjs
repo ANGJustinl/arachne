@@ -47,7 +47,9 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
   minutes.replaceChildren(...Array.from(document.querySelectorAll('[data-autosave-minutes]'),item=>
     new Option(item.textContent,item.dataset.autosaveMinutes)));
   const group=(prefs,control)=>control.dataset.group==='preferences'?prefs:prefs[control.dataset.group];
+  let updates;
   function showTab(id){
+    if(id==='updates')void (updates??=import('./updates.mjs').then(m=>m.setupUpdates())).then(refresh=>refresh());
     lastTab=id;try{localStorage.setItem('arachne-settings-category',id);}catch{}
     for(const tab of tabs){const active=tab.dataset.settingsTab===id;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
     for(const section of sections)section.hidden=section.dataset.settingsSection!==id;
@@ -170,6 +172,7 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
     autoDetail:'4K 高清 预览',detailDelay:'停笔 延迟 4K',laptopViews:'数字键 视角 笔记本',invertZoom:'鼠标 滚轮'};
   const entries=[...controls.map(el=>({el,title:el.getAttribute('aria-label')||el.labels[0].textContent.trim(),
     aliases:synonyms[el.dataset.setting]||''})),...shortcuts.map(el=>({el,title:el.textContent,aliases:el.nextElementSibling.textContent}))];
+  entries.push({el:$('settings-updates').querySelector('h2'),title:'软件更新',aliases:'版本 锁定 回滚 渠道 升级 update'});
   const search=$('settings-search'),results=$('settings-results'),notice=$('settings-search-message');
   function clearSearch(){search.value='';results.replaceChildren();results.hidden=true;notice.textContent='';search.setAttribute('aria-expanded','false');search.removeAttribute('aria-activedescendant');}
   const picker=createSearchPicker({input:search,list:results,message:notice,onSelect:index=>{

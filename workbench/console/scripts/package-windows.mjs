@@ -139,13 +139,14 @@ try{
   await copy(path.join(native,'Windows.md'),path.join(bundle,'使用说明.md'));
   const sourceCommit=run('git',['rev-parse','HEAD'],{stdio:'pipe',encoding:'utf8'}).trim();
   const sourceDirty=Boolean(run('git',['status','--porcelain'],{stdio:'pipe',encoding:'utf8'}).trim());
-  const info={version:APP_VERSION,packageVersion:PACKAGE_VERSION,buildId:randomUUID(),sourceCommit,sourceDirty,platform:'windows-x64',
+  const info={updateKey:process.env.ARACHNE_UPDATE_PUBLIC_KEY||null,version:APP_VERSION,packageVersion:PACKAGE_VERSION,buildId:randomUUID(),sourceCommit,sourceDirty,platform:'windows-x64',
     electron,inputs,created:new Date().toISOString()};
   await write(path.join(resources,'build-info.json'),info);
 
   const signer=windowsSigning();
   if(signer)for(const file of ['Arachne.exe','bin/arachne.exe','resources/workspace/workbench/console/arachne-paint-tools.exe',
     'resources/workspace/workbench/console/arachne_paint.dll'])signer.sign(path.join(bundle,file));
+  await copy(path.join(bundle,'bin','arachne.exe'),path.join(consoleOut,'arachne.exe'));
   console.log('Compressing Windows desktop package');
   const packed=path.join(staging,baseName+'.zip');
   run(hostTool,['pack-release',bundle,packed]);

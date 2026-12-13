@@ -27,3 +27,21 @@ Both Windows builds are unsigned. The Mac build is locally signed and has no App
 `Ctrl / ⌘ + S` saves to a local project. Check its revision and last save time in 文件 → 工程详情. To resume, find it by name in 文件 → 打开工程.
 
 Opening an archive creates an independent copy. To work on a second computer, use 文件 → 导出工程文件 (.arcd) and transfer the new file. Your original download stays unchanged.
+
+## Update center
+
+Signed-feed desktop builds expose **Settings → Update Center**. Source workbenches use Git. Version 0.1.0 needs a one-time manual installation of a desktop build with a pinned update key. Keep your old installer.
+
+- The default is manual checks on Stable. Choose Preview, daily checks or automatic downloads. Apply the policy separately. Locking cancels a pending switch.
+- Review the notes and download sizes. Keep working during transfers. Retry after disconnection to resume. No downloader stays running after exit.
+- Save, quit and reopen to switch. A failed startup attempts to restore the previous environment. Rollback schedules the prior build and locks it after restart.
+- Set HTTPS mirror directories, switch retained versions or clean the download cache under Sources. Import a matching `.arcupdate` offline. Obtain a fresh official copy if verification fails.
+- Choose the full workbench if range requests fail. Shell and bundled browser changes require a complete desktop installer.
+
+## Project compatibility
+
+Selecting a file displays a read-only summary and, where available, a model thumbnail without painted materials. Open an upgraded copy to create a local project. The original file is preserved. Export a separate `.arcd` and keep the matching application before editing across versions.
+
+- Formats v1 and v2 open after validation. Older files may lack environment metadata. Some delivery archives require an existing registered model.
+- For newer formats or unsupported fields, only readable metadata is available. Use the corresponding application.
+- Switching versions does not undo edits. Compatible builds share the local project library. Retaining an older build does not back up your projects.

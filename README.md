@@ -119,6 +119,8 @@ arachne material set --name "潮位站 R17 · 季检后的遥测接线盒" --lay
 
 [下载 Mac 版 0.1.0](https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-macos-arm64.zip)（Apple Silicon，macOS 14 及以上）。本版采用本地签名，未经 Apple 公证。
 
+0.1.0 需要手动安装。后续带发布公钥的桌面版支持增量下载、重启切换、锁定和回滚。详见[更新与工程兼容说明](docs/desktop-updates.md)。
+
 ## 从源码启动
 
 当前源码版本为 **0.2.0**。浏览器版连接本机服务，桌面版支持 Apple Silicon Mac 和 Windows x64。[源码 ZIP](https://github.com/AvroraCL/arachne/archive/refs/heads/main.zip) · [Mac 打包说明](WORKBENCH.zh-CN.md#构建-mac-应用) · [Windows 打包说明](WORKBENCH.zh-CN.md#windows-x64-桌面版)

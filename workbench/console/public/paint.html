@@ -467,6 +467,7 @@
       <button id="settings-tab-input" type="button" role="tab" data-settings-tab="input" aria-controls="settings-input" aria-selected="false" tabindex="-1">输入与导航</button>
       <button id="settings-tab-preview" type="button" role="tab" data-settings-tab="preview" aria-controls="settings-preview" aria-selected="false" tabindex="-1">性能与预览</button>
       <button id="settings-tab-shortcuts" type="button" role="tab" data-settings-tab="shortcuts" aria-controls="settings-shortcuts" aria-selected="false" tabindex="-1">快捷键</button>
+      <button id="settings-tab-updates" type="button" role="tab" data-settings-tab="updates" aria-controls="settings-updates" aria-selected="false" tabindex="-1">更新中心</button>
       <div class="settings-transfer"><button id="import-settings" type="button">导入设置…</button><button id="export-settings" type="button">导出设置</button><input id="settings-file" type="file" accept=".json,application/json" aria-label="导入设置文件" hidden></div>
     </nav>
     <form id="settings-form">
@@ -497,6 +498,34 @@
         <label class="settings-check"><input id="settings-auto-detail" data-group="preferences" data-setting="autoDetail" type="checkbox">全分辨率预览</label>
         <label>材质预览停笔等待<span><input id="settings-detail-delay" data-group="preferences" data-setting="detailDelay" aria-label="材质预览停笔等待时间" type="range" min="300" max="5000" step="100"><output></output></span></label>
         <p class="settings-hint">开启后，二维画布按文档尺寸更新。材质预览在停笔后按所设时间更新 4K 贴图。</p>
+      </section>
+      <section id="settings-updates" role="tabpanel" aria-labelledby="settings-tab-updates" data-settings-section="updates" hidden>
+        <h2 tabindex="-1">更新中心</h2>
+        <div class="update-line"><strong id="update-version"></strong><button type="button" data-update="check">检查更新</button></div>
+        <p id="update-status" role="status"></p><progress id="update-progress" hidden></progress>
+        <div id="update-offer" hidden><strong></strong><p></p></div>
+        <div class="update-line">
+          <button type="button" class="primary" data-update="download" hidden>下载增量更新</button>
+          <button type="button" data-update="full" hidden>下载完整工作台</button>
+          <button type="button" data-update="pause" hidden>暂停</button>
+          <button type="button" data-update="cancel" hidden>取消切换</button>
+          <button type="button" data-update="rollback" hidden>回滚</button>
+          <button type="button" id="update-open" disabled>导入离线包</button>
+          <input type="file" id="update-file" accept=".arcupdate" hidden>
+        </div>
+        <p class="settings-hint">重启后切换版本，保留原工程。支持读取工程格式 v1、v2，打开文件时创建副本。</p>
+        <div class="settings-field">
+          <label>发布渠道<select id="update-channel"><option value="stable">稳定版</option><option value="preview">预览版</option></select></label>
+          <label>更新方式<select id="update-mode"><option value="manual">手动检查</option><option value="check">每天检查</option><option value="auto">自动下载，重启更新</option></select></label>
+          <label class="settings-check"><input id="update-locked" type="checkbox">锁定当前版本，取消待切换更新</label>
+        </div>
+        <details><summary>下载源与本机版本</summary>
+          <label>首选镜像<input id="update-mirror" placeholder="默认 GitHub Releases" maxlength="1024"></label>
+          <label>备用镜像<input id="update-backup" placeholder="https://" maxlength="1024"></label>
+          <div id="update-history"></div>
+          <button type="button" data-update="clean">清理下载缓存</button>
+        </details>
+        <button type="button" data-update="configure">应用更新策略</button>
       </section>
       <section id="settings-shortcuts" role="tabpanel" aria-labelledby="settings-tab-shortcuts" data-settings-section="shortcuts" hidden>
         <h2>快捷键</h2><p class="settings-hint">可按命令名称或按键搜索。</p>
@@ -803,8 +832,9 @@
         <button id="choose-paint-import" type="button">选择文件…</button>
         <input id="paint-import-file" type="file" accept=".arcd,.zip,application/zip" aria-label="选择工程文件" hidden>
       </div>
+      <div id="archive-preview" hidden><img alt="登记模型预览" hidden><div><strong></strong><p></p><small></small></div></div>
     </div>
-    <div class="paint-form-footer"><span id="paint-import-error" role="alert"></span><button id="paint-import-submit" type="submit" class="primary" disabled>打开</button></div>
+    <div class="paint-form-footer"><span id="paint-import-error" role="alert"></span><button id="paint-import-submit" type="submit" class="primary" disabled>打开升级副本</button></div>
   </form>
 </dialog>
 <dialog id="paint-text-dialog" class="paint-form-dialog" aria-labelledby="paint-text-title">

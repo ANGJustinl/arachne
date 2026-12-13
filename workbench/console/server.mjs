@@ -9,7 +9,8 @@ import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
 import {modelUploadLimit,planFileUpload} from './public/uv-selection-geometry.mjs';
 import {stageMultipartUpload,stageRawUpload} from './file-upload.mjs';
 import {saveProjectModel,preparePaintGeometry,prepareModelGeometry,modelGeometryStatus,modelGeometryLog,stopModelGeometry} from './project-model.mjs';
-import {runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,tileBasePreview,placeSourceMark,PAINT,createPaint,initializeTemplate,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
+import {installedUpdates} from './update-center.mjs';
+import {inspectPaint,runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,tileBasePreview,placeSourceMark,PAINT,createPaint,initializeTemplate,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
 import {livePaint,liveUvGuide,stopLivePaint,tryCoveragePreview,textureCacheStats} from './paint-live.mjs';
 import {assetPreview} from './asset-preview.mjs';
 import {resolvePaintRenderSettings} from './render-options.mjs';
@@ -135,7 +136,7 @@ async function body(req,limit=50*1024*1024){
 const maxPaintArchive=1024*1024*1024;
 const paintArchiveSizeError='涂装交付包不能超过 1 GiB';
 let importingPaintArchive=false;
-async function receivePaintArchive(req){
+async function receivePaintArchive(req,inspect=false){
   if(Number(req.headers['content-length'])>maxPaintArchive)
     throw Object.assign(Error(paintArchiveSizeError),{status:413});
   if(importingPaintArchive)throw Object.assign(Error('已有涂装交付包正在导入'),{status:429});
@@ -145,7 +146,7 @@ async function receivePaintArchive(req){
     scratch=await fs.promises.mkdtemp(path.join(DATA,'.paint-import-'));
     const archive=path.join(scratch,'delivery.zip');
     await stageRawUpload(req.iterator({destroyOnReturn:false}),archive,maxPaintArchive,paintArchiveSizeError);
-    return await restorePaint(archive,scratch);
+    return inspect?await inspectPaint(archive):await restorePaint(archive,scratch);
   }finally{
     try{if(scratch)await fs.promises.rm(scratch,{recursive:true,force:true});}
     finally{importingPaintArchive=false;}
@@ -206,11 +207,22 @@ async function verifyExportPreview(res,doc,previewId){
     return !res.destroyed;
   }finally{res.off('close',disconnect);}
 }
+const updates=await installedUpdates(DATA);
 const server=http.createServer(async(req,res)=>{
   try{
     if(![`127.0.0.1:${PORT}`,`localhost:${PORT}`].includes(req.headers.host)){send(res,403,{error:'仅限本地访问'});return;}
     if(req.headers.origin&&![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'拒绝跨来源访问'});return;}
     const url=new URL(req.url,local);
+    if(url.pathname==='/api/updates'){
+      if(req.method==='POST'){
+        if(![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'请在本机工作台管理更新'});return;}
+        if(req.headers['content-type']==='application/octet-stream')
+          await updates.action({action:'offline'},(file,limit)=>stageRawUpload(req.iterator({destroyOnReturn:false}),file,limit,'更新包过大'));
+        else if(req.headers['content-type']==='application/json')await updates.action(await body(req,16384));
+        else {send(res,415,{error:'不支持的更新请求'});return;}
+      }else if(req.method!=='GET'){send(res,405,{error:'方法不支持'});return;}
+      send(res,200,await updates.status());return;
+    }
     const normalBake=url.pathname.match(/^\/api\/projects\/([\w-]{1,100})\/paint\/mesh-normal$/);
     if(req.method==='POST'&&normalBake){
       if(req.headers['content-type']!=='model/gltf-binary'){send(res,415,{error:'请选择 GLB 高模'});return;}
@@ -253,9 +265,10 @@ const server=http.createServer(async(req,res)=>{
         :await receiveModelFiles(req,modelFormat,{...options,workingColorSpace,initialize});
       send(res,201,project);return;
     }
-    if(req.method==='POST'&&url.pathname==='/api/projects/paint-import'){
+    if(req.method==='POST'&&['/api/projects/paint-import','/api/archive-inspect'].includes(url.pathname)){
       if(req.headers['content-type']!=='application/zip'){send(res,415,{error:'请选择涂装交付 ZIP'});return;}
-      send(res,201,await receivePaintArchive(req));return;
+      const inspect=url.pathname==='/api/archive-inspect';
+      send(res,inspect?200:201,await receivePaintArchive(req,inspect));return;
     }
     const pngUpload=req.method==='POST'&&req.headers['content-type']==='image/png'&&
       /^\/api\/projects\/([\w-]{1,100})\/paint\/assets$/.exec(url.pathname);
@@ -776,10 +789,12 @@ server.on('error',e=>{
   void shutdown(1);
 });
 server.listen(PORT,'127.0.0.1',()=>console.log(`阿拉克涅 Web 控制台 ${local}\n仅本机 · 数据保存在 ${DATA}`));
+const updateTimer=updates.auto?setInterval(()=>updates.auto().catch(e=>console.error(e.message)),3600000).unref():null;
+if(updateTimer)setTimeout(()=>updates.auto().catch(e=>console.error(e.message)),12000).unref();
 let stopping=false;
 async function shutdown(code=0){
   if(stopping)return;
-  stopping=true;
+  stopping=true;clearInterval(updateTimer);updates.stop?.();
   server.close();meshMapQueue.close();meshMapShutdown.abort();
   stopLivePaint();stopViewport();stopModelGeometry();stopMeshWorker();
   try{flushAllProjects();}

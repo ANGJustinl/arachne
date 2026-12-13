@@ -202,6 +202,8 @@ fn main() -> ExitCode {
         })(),
         [command, directory, family @ ..] if command == "generate-icc-profiles" && family.len() <= 1 =>
             icc_profiles::generate(Path::new(directory), family.first().map_or("all", |value| value.to_str().unwrap_or_default())),
+        [command, archive] if command == "inspect-archive" =>
+            restore_archive::inspect(Path::new(archive), io::stdout().lock()),
         [command, archive, staging, projects] if command == "prepare-archive-restore" =>
             restore_archive::prepare(Path::new(archive), Path::new(staging), Path::new(projects),
                 io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),

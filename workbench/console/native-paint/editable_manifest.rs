@@ -148,6 +148,7 @@ struct Editable<'a> {
     manifest_path: &'static str,
     asset_count: usize,
     inventory: Value,
+    environment: Value,
     geometry: Geometry<'a>,
 }
 
@@ -446,6 +447,13 @@ pub(crate) fn prepare(json: &[u8], asset_root: &Path, out: &Path) -> Result<Prep
         manifest_path: MANIFEST,
         asset_count: assets.len(),
         inventory,
+        environment: serde_json::json!({
+            "schema":1, "format":version, "storage":1, "api":crate::WORKBENCH_API,
+            "application":include_str!("../public/app-version.mjs").lines().next().unwrap().split("'").nth(1),
+            "build":std::env::var("ARACHNE_BUILD_ID").ok(),
+            "platform":std::env::consts::OS, "arch":std::env::consts::ARCH,
+            "engine":format!("{:016x}", crate::arachne_workbench_signature_v1())
+        }),
         geometry,
     };
     let expected = registration.as_ref().into_iter().flat_map(|entry| &entry.files)

@@ -76,6 +76,11 @@ async function renderAttempt(input,files,{signal,onSample,onDenoise,registerBrow
       return route.abort();
     });
     await page.exposeFunction('reportRenderSample',onSample);
+    // A fixed blue-noise sequence only for repeatable CPU regression images.
+    if(cpu&&process.env.ARACHNE_REGRESSION_RENDER==='1')await page.addInitScript(()=>{
+      let state=0x41c6ce57;
+      Math.random=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296);
+    });
     await page.goto(origin);
     const exr=fileFormat==='OPEN_EXR';
     const waitForDownload=name=>page.waitForEvent('download',{

@@ -1534,6 +1534,9 @@ async function runPaintToolJson(args,fallback,{input,signal,maxBuffer=256*1024}=
   if(sent.status==='rejected')throw Error(fallback,{cause:sent.reason});
   return result.value.stdout;
 }
+export async function inspectPaint(archive){
+  return JSON.parse(await runPaintToolJson(['inspect-archive',archive],'工程清单无效',{maxBuffer:4*1024**2}));
+}
 export async function restorePaint(archive,scratch){
   const folder=path.join(scratch,'editable');
   const {manifest,source,hasRegistration}=JSON.parse(await runPaintToolJson(

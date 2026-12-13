@@ -172,6 +172,7 @@ pub(crate) struct Release {
     pub(crate) console: PathBuf,
     pub(crate) resources: PathBuf,
     pub(crate) build_id: String,
+    pub(crate) version: String,
 }
 
 impl Release {
@@ -190,12 +191,13 @@ impl Release {
             console: console.to_owned(),
             resources: resources.to_owned(),
             build_id: build.build_id,
+            version: build.version,
         })
     }
 
     pub(crate) fn matches(&self, workbench: &Workbench) -> bool {
         workbench.request("/api/health", None).is_ok_and(|health| {
-            health["version"] == app_version() && health["buildId"] == self.build_id
+            health["version"] == self.version && health["buildId"] == self.build_id
         })
     }
 }
@@ -224,4 +226,56 @@ pub(crate) fn write_json(file: &Path, content: &impl Serialize) -> Result<()> {
         let _ = fs::remove_file(temporary);
     }
     result
+}
+
+// The trust anchor and the bootstrap always come from the original installation.
+// Never import the candidate's JavaScript to decide whether it is trusted.
+pub(crate) fn host_node(resources: &Path) -> PathBuf {
+    if cfg!(windows) {
+        resources.with_file_name("Arachne.exe")
+    } else {
+        resources.join("runtime/node/bin/node")
+    }
+}
+
+pub(crate) fn update_action(resources: &Path, action: &str) -> Result<Option<Release>> {
+    let home = user_root()?.join("updates");
+    if !home.exists() {
+        return Ok(None);
+    }
+    let build = read_json(&resources.join("build-info.json"))?;
+    let id = build["buildId"].as_str().ok_or("缺少安装标识")?;
+    Uuid::parse_str(id)?;
+    let dir = home.join(id);
+    if !dir.join("state.json").is_file() {
+        return Ok(None);
+    }
+    let mut cmd = std::process::Command::new(host_node(resources));
+    cmd.current_dir(resources.join("workspace/workbench/console"))
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH")
+        .args(["update-boot.mjs", action])
+        .arg(&dir);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.env("ELECTRON_RUN_AS_NODE", "1")
+            .creation_flags(0x08000000);
+    }
+    let out = cmd.output()?;
+    if !out.status.success() {
+        return Err("更新验证失败，未加载外部组件".into());
+    }
+    let slot: Option<Build> = serde_json::from_slice(&out.stdout)?;
+    let Some(slot) = slot else { return Ok(None) };
+    let uuid = Uuid::parse_str(&slot.build_id)?;
+    Ok(Some(Release {
+        console: dir
+            .join("slots")
+            .join(uuid.to_string())
+            .join("workspace/workbench/console"),
+        resources: resources.to_owned(),
+        build_id: slot.build_id,
+        version: slot.version,
+    }))
 }

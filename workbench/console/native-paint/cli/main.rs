@@ -823,7 +823,26 @@ fn brief(mut value: Value, projected: bool) -> Value {
     value
 }
 
+fn delegate_update() -> Result<Option<ExitCode>, Box<dyn std::error::Error>> {
+    if env::var_os("ARACHNE_SLOT_CLI").is_some() { return Ok(None); }
+    let Ok(ws) = workspace() else { return Ok(None) };
+    let Some(resources) = ws.parent() else { return Ok(None) };
+    if !resources.join("build-info.json").is_file() || !local_workbench::host_node(resources).is_file() {
+        return Ok(None);
+    }
+    let Some(slot) = local_workbench::update_action(resources, "current")? else { return Ok(None) };
+    let status = std::process::Command::new(slot.console.join("arachne").with_extension(env::consts::EXE_EXTENSION))
+        .args(env::args_os().skip(1)).env("ARACHNE_SLOT_CLI", "1")
+        .env("ARACHNE_NODE", local_workbench::host_node(resources)).env("ARACHNE_BUILD_ID",slot.build_id).status()?;
+    Ok(Some(ExitCode::from(status.code().unwrap_or(1) as u8)))
+}
+
 fn main() -> ExitCode {
+    match delegate_update() {
+        Ok(Some(code)) => return code,
+        Err(error) => { eprintln!("{error}"); return ExitCode::FAILURE; }
+        Ok(None) => {}
+    }
     let args: Vec<_> = env::args_os().collect();
     let json_output = args.iter().any(|arg| arg == "--json" || arg == "--brief");
     let cli = match Cli::try_parse_from(args) {

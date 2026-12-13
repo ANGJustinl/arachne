@@ -450,6 +450,13 @@ fn unpack(archive: &Path, output: &Path) -> Result<Box<RawValue>> {
     check_archive(archive, output, Some(output), |_, bytes, assets| restore_manifest(bytes, assets))
 }
 
+fn compatible(manifest:&Value, report:&Value) -> bool {
+    matches!(manifest["version"].as_u64(), Some(1 | 2))
+        && report["editable"].get("environment").is_none_or(|env|
+            env["schema"] == 1 && env["format"] == manifest["version"] && env["storage"] == 1
+            && env["api"].as_u64().is_some_and(|api| api <= crate::WORKBENCH_API as u64))
+}
+
 fn check_archive<T>(
     archive: &Path, output: &Path, asset_dir: Option<&Path>,
     finish: impl FnOnce(&Value, &[u8], &BTreeMap<&str, RestoredAsset<'_>>) -> Result<T>,
@@ -462,6 +469,7 @@ fn check_archive<T>(
     let hashes = object(field(&report, "fileSha256")?)?;
     let manifest_bytes = input.read(MANIFEST, 64 * MIB, Some(hash_of(hashes, MANIFEST)?))?;
     let manifest = archive_json::parse(&manifest_bytes)?;
+    require(compatible(&manifest,&report), "工程需要不同的格式或运行环境，请使用对应版本打开")?;
     metadata_matches(&manifest, &report, project)?;
     check_editable_manifest(&manifest, project)?;
     // Older projects retain their existing manifest, asset and geometry checks.
@@ -491,6 +499,42 @@ fn check_archive<T>(
     }
     let assets = unpack_assets(&mut input, asset_dir, paint, field(&report, "editable")?, hashes)?;
     finish(&manifest, &manifest_bytes, &assets)
+}
+
+/// Inspect the hash-bound manifest only. No extraction, registration or migration.
+/// Unknown versions may be described but never passed to an older writer.
+pub fn inspect(archive: &Path, output: impl Write) -> Result<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut input = Input::open(archive)?;
+    let project = input.entries.contains_key(PROJECT);
+    require(project != input.entries.contains_key(DELIVERY), BAD_ZIP)?;
+    let report = input.json(if project { PROJECT } else { DELIVERY }, 8 * MIB, None)?;
+    let hashes = object(field(&report, "fileSha256")?)?;
+    let manifest = input.json(MANIFEST, 64 * MIB, Some(hash_of(hashes, MANIFEST)?))?;
+    let version = number(field(&manifest, "version")?)?;
+    let env = report["editable"].get("environment");
+    let supported = compatible(&manifest,&report)
+        && metadata_matches(&manifest, &report, project).is_ok()
+        && check_editable_manifest(&manifest, project).is_ok();
+    let paint = &manifest["paint"];
+    let mut thumbnail = None;
+    let model = "registration/model.glb";
+    if supported && input.entries.contains_key(model) && input.size(model)? <= 32 * MIB {
+        if let Some(uv) = report["registration"]["uvSha256"].as_str() {
+            let bytes = input.read(model, 32 * MIB, Some(hash_of(hashes, model)?))?;
+            thumbnail = crate::ProofViews::archive(&bytes, uv).ok().map(|png| STANDARD.encode(png));
+        }
+    }
+    serde_json::to_writer(output, &serde_json::json!({
+        "version":version,"supported":supported,"environment":env,"thumbnail":thumbnail,
+        "name":text(field(&manifest,"name")?)?.chars().take(120).collect::<String>(),
+        "revision":manifest["revision"].as_u64(),
+        "layers":paint["layers"].as_array().map_or(0,Vec::len),
+        "sets":paint["textureSets"].as_object().map_or(0,Map::len)+1,
+        "cameras":paint["renderBookmarks"].as_array().map_or(0,Vec::len),
+        "model":manifest["geometry"]["modelSha256"].as_str().unwrap_or("").chars().take(64).collect::<String>()
+    }))?;
+    Ok(())
 }
 
 pub(crate) fn verify_snapshot(archive: &Path, staging: &Path, doc: &Value) -> Result<()> {
@@ -670,6 +714,51 @@ mod tests {
     use zip::{write::SimpleFileOptions, ZipWriter};
 
     #[test]
+    fn bundled_history_opens_without_rewriting_sources() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples");
+        for (name, layers, cameras) in [
+            ("m01/M-01.arcd", 22, 6),
+            ("tide-station-r17.zip", 49, 5),
+            ("tidewing-04.zip", 3, 4),
+            ("mavic-4-pro.zip", 1, 2),
+            ("mavic-4-pro-studio.zip", 1, 2),
+        ] {
+            let archive = examples.join(name);
+            let before = Sha256::digest(fs::read(&archive).unwrap());
+            let mut summary = Vec::new();
+            inspect(&archive, &mut summary).unwrap();
+            let preview: Value = serde_json::from_slice(&summary).unwrap();
+            assert_eq!(preview["supported"], true, "{name}");
+            assert_eq!(preview["layers"], layers, "{name}");
+            assert_eq!(preview["cameras"], cameras, "{name}");
+            let dst = std::env::temp_dir().join(format!("arachne-history-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&dst).unwrap();
+            let result = unpack(&archive, &dst);
+            fs::remove_dir_all(dst).unwrap();
+            let saved: Value = serde_json::from_str(result.unwrap().get()).unwrap();
+            assert_eq!(saved["geometry"]["modelSha256"], preview["model"], "{name}");
+            assert_eq!(saved["revision"], preview["revision"], "{name}");
+            assert_eq!(Sha256::digest(fs::read(&archive).unwrap()), before, "{name}");
+        }
+    }
+
+    #[test]
+    fn format_and_runtime_matrix() {
+        for version in [1,2] {
+            let manifest=json!({"version":version});
+            assert!(compatible(&manifest,&json!({})));
+            let report=json!({"editable":{"environment":{"schema":1,"storage":1,"format":version,"api":crate::WORKBENCH_API}}});
+            assert!(compatible(&manifest,&report));
+            for key in ["format","schema","storage","api"] {
+                let mut future=report.clone();
+                future["editable"]["environment"][key]=json!(99);
+                assert!(!compatible(&manifest,&future));
+            }
+        }
+        assert!(!compatible(&json!({"version":3}),&json!({})));
+    }
+
+    #[test]
     fn restore_asset_png_with_checked_dimensions_and_label() {
         let folder = std::env::temp_dir().join(format!("arachne-restore-assets-{}", std::process::id()));
         fs::create_dir(&folder).unwrap();
@@ -759,6 +848,14 @@ mod tests {
             })).unwrap()).unwrap();
             zip.finish().unwrap();
         };
+        let mut future = manifest.clone();
+        future["version"] = json!(99);
+        write(&future,None);
+        let mut summary = Vec::new();
+        inspect(&archive,&mut summary).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&summary).unwrap()["supported"],false);
+        assert!(unpack(&archive,&dst).is_err());
+        assert_eq!(fs::read_dir(&dst).unwrap().count(),0);
         write(&manifest, Some("0".repeat(64)));
         assert_eq!(unpack(&archive, &dst).unwrap_err().to_string(), FINGERPRINT);
         for (key, value) in [("name", json!("\u{feff} ")), ("revision", json!(9_007_199_254_740_992u64)), ("previewId", json!("不可用"))] {

@@ -96,7 +96,7 @@ function fileDialog({dialog,input,drop,label,size,choose,clear,close,submit,erro
     close.disabled=working;
     choose.disabled=working;
     if(clear){clear.hidden=!selected&&!invalid;clear.disabled=working;}
-    submit.disabled=pending||invalid||requiresFile()&&!selected;
+    submit.disabled=pending||invalid||selected?.preview?.supported===false||requiresFile()&&!selected;
     const file=selected?.file||(!validating&&staged.find(item=>modelExtension.test(item.name)));
     label.textContent=file?.name||(optional&&requiresFile()?'尚未选择模型':defaultLabel);
     label.title=file?.name||'';
@@ -327,7 +327,20 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
       if(files.length!==1)throw Error('一次请选择一个工程文件');
       const [file]=files;
       await checkArchive(file);
-      return {file,size:file.size};
+      const response=await fetch('/api/archive-inspect',{method:'POST',headers:{'Content-Type':'application/zip'},body:file});
+      const preview=await response.json();
+      if(!response.ok)throw Error(preview.error||'无法检查工程');
+      return {file,size:file.size,preview};
+    },
+    onFile(archive){
+      const area=byId('archive-preview'),p=archive?.preview,img=area.querySelector('img');
+      area.hidden=!p;img.removeAttribute('src');
+      if(!p)return;
+      img.hidden=!p.thumbnail;if(p.thumbnail)img.src='data:image/png;base64,'+p.thumbnail;
+      area.querySelector('strong').textContent='只读预览 · '+p.name;
+      area.querySelector('p').textContent='格式 v'+p.version+' · '+(p.environment?.application?'Arachne '+p.environment.application:'未记录环境')+
+        ' · '+p.layers+' 个主材质图层 · '+p.cameras+' 个机位';
+      area.querySelector('small').textContent=p.supported?'打开时创建独立副本，原文件保持不变。':'仅可查看摘要，请使用匹配的版本打开。';
     },
     defaultLabel:'拖入 .arcd 或 .zip 文件',defaultHint:'工程副本或交付包',commit:(archive,error)=>restore(archive.file,error)
   });
