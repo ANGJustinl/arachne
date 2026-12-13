@@ -16,6 +16,13 @@ type Fields<'a> = IndexMap<String, &'a RawValue>;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Edit<'a> {
+    EffectDrop {
+        count: usize,
+        source: usize,
+        target: usize,
+        above: bool,
+        copy: bool,
+    },
     Duplicate {
         #[serde(borrow)]
         copies: Vec<Copy<'a>>,
@@ -59,6 +66,19 @@ struct Mask<'a> {
 fn apply(bytes: &[u8]) -> Result<Vec<u8>, Error> {
     let edit: Edit<'_> = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
     match edit {
+        Edit::EffectDrop { count, source, target, above, copy } => {
+            // Both effect views show the last operation first. Plan in stored order,
+            // returning the destination index after removal, or null for a no-op.
+            let limit = crate::material_stack::EFFECT_LIMIT;
+            let dest = if source >= count || target >= count || count > limit || copy && count == limit {
+                None
+            } else {
+                let gap = target + usize::from(above);
+                let index = gap - usize::from(!copy && source < gap);
+                (copy || index != source).then_some(index)
+            };
+            Ok(serde_json::to_vec(&dest).map_err(|_| INVALID)?)
+        }
         Edit::Duplicate { copies, name } => {
             let name = utf16_json(&name).map_err(|_| INVALID)?;
             let id_at = |index: usize| copies.get(index).map(|copy| copy.id).ok_or(INVALID);

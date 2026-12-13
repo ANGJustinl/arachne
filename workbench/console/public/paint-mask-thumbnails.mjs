@@ -1,9 +1,49 @@
 import {requestMaterial} from './material-preview-requests.mjs';
-import {liveStride} from './paint-channels.mjs';
+import {channelSpecs,liveStride} from './paint-channels.mjs';
 import {renderChannel} from './paint-live-raster.mjs';
 import {processThumbnailPreview} from './uv-selection-geometry.mjs';
 const material=request=>processThumbnailPreview({material:request});
 const geometryKeys=new WeakMap();
+const thumbnailSize=128;
+
+// Reuse the preview pixels. Hovering never submits a second render job.
+function bindMagnifier(panel){
+  let timer,preview,current;
+  function hide(){
+    clearTimeout(timer);
+    preview?.remove();preview=null;current=null;
+  }
+  function show(canvas){
+    if(!canvas.isConnected||!canvas.matches(':hover')||!canvas.dataset.drawnThumbnail)return;
+    current=canvas;
+    preview=document.createElement('div');preview.className='layer-preview-popup';
+    const image=document.createElement('canvas'),label=document.createElement('strong'),info=document.createElement('small');
+    image.width=image.height=thumbnailSize;
+    image.getContext('2d').drawImage(canvas,0,0);
+    const mask=canvas.closest('.layer-mask');
+    label.textContent=canvas.closest('.layer-row').querySelector('.layer-title').textContent;
+    info.textContent=mask?'蒙版 · Alt 单击查看 · Shift 启停':(channelSpecs[canvas.dataset.previewChannel]?.name||'颜色')+' · 拖动排序';
+    preview.append(image,label,info);
+    document.body.append(preview);
+    const r=canvas.getBoundingClientRect(),w=preview.offsetWidth,h=preview.offsetHeight;
+    preview.style.left=Math.max(4,r.left>w+10?r.left-w-8:Math.min(innerWidth-w-4,r.right+8))+'px';
+    preview.style.top=Math.max(4,Math.min(innerHeight-h-4,(r.top+r.bottom-h)/2))+'px';
+  }
+  panel.addEventListener('pointerover',event=>{
+    if(event.buttons||!event.target.matches('.layer-mask canvas,canvas[data-layer-preview]'))return;
+    hide();
+    timer=setTimeout(()=>show(event.target),320);
+  });
+  for(const type of ['pointerout','pointerdown','dragstart'])panel.addEventListener(type,hide);
+  document.addEventListener('scroll',hide,{capture:true,passive:true});
+  window.addEventListener('blur',hide);
+  return canvas=>{
+    if(current&&!current.isConnected)hide();
+    if(canvas&&canvas.matches(':hover')&&!preview){
+      clearTimeout(timer);timer=setTimeout(()=>show(canvas),320);
+    }
+  };
+}
 
 export function planMaterialThumbnails(doc,targets,schedule=false){
   if(!geometryKeys.has(doc))geometryKeys.set(doc,material({geometry:{
@@ -19,6 +59,7 @@ export function planMaterialThumbnails(doc,targets,schedule=false){
 export function createMaskThumbnails({context,canRun}){
   const pixelsByKey=new Map();let syncTimer=null,retryTimer=null,running=null,suspended=false;
   const panel=document.getElementById('layers'),scrollport=panel?.closest('.dock-content');
+  const updateHover=bindMagnifier(panel);
   const nodes=()=>Array.from(panel?.querySelectorAll('.layer-mask canvas,.layer-thumb canvas[data-layer-preview]')||[]);
   const keyFor=canvas=>canvas.dataset.thumbnailKey||canvas.dataset.maskThumbnail;
   function applyCanvas(canvas,key,pixels,state){
@@ -27,6 +68,7 @@ export function createMaskThumbnails({context,canRun}){
     if(pixels&&canvas.dataset.drawnThumbnail!==key){
       canvas.getContext('2d').putImageData(pixels,0,0);
       canvas.dataset.drawnThumbnail=key;
+      updateHover(canvas);
     }
   }
   function apply(key,pixels,state){
@@ -63,9 +105,9 @@ export function createMaskThumbnails({context,canRun}){
       const sourceContext=source.getContext('2d'),image=sourceContext.createImageData(256,256);
       renderChannel(pixels,256,item.channel,image.data);
       sourceContext.putImageData(image,0,0);
-      const small=document.createElement('canvas');small.width=small.height=64;
-      const smallContext=small.getContext('2d');smallContext.drawImage(source,0,0,64,64);
-      const thumbnail=smallContext.getImageData(0,0,64,64);
+      const small=document.createElement('canvas');small.width=small.height=thumbnailSize;
+      const smallContext=small.getContext('2d');smallContext.drawImage(source,0,0,thumbnailSize,thumbnailSize);
+      const thumbnail=smallContext.getImageData(0,0,thumbnailSize,thumbnailSize);
       pixelsByKey.set(key,thumbnail);
       result='ready';
       apply(key,thumbnail,'ready');
@@ -81,6 +123,7 @@ export function createMaskThumbnails({context,canRun}){
     }
   }
   function sync(){
+    updateHover();
     if(suspended)return;
     clearTimeout(syncTimer);
     syncTimer=setTimeout(()=>{
@@ -92,11 +135,16 @@ export function createMaskThumbnails({context,canRun}){
           const id=canvas.closest('.layer-row').dataset.layerId,mask=!canvas.hasAttribute('data-layer-preview');
           const slot=(mask?'mask:':'layer:')+id;
           visible.set(slot,canvas);
-          targets.push({id,mask});
+          targets.push({id,mask,channel:canvas.dataset.layerPreview});
         }
         const {entries,cancel}=planMaterialThumbnails(doc,targets,true);
-        for(const {id,mask,key,ready} of entries){
+        for(const {id,mask,channel,key,ready} of entries){
           const canvas=visible.get((mask?'mask:':'layer:')+id);
+          if(canvas.dataset.previewChannel!==channel&&canvas.dataset.drawnThumbnail){
+            canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+            delete canvas.dataset.drawnThumbnail;
+          }
+          canvas.dataset.previewChannel=channel;
           canvas.dataset.thumbnailKey=key;
           if(mask)canvas.dataset.maskThumbnail=key;
           if(ready)applyCanvas(canvas,key,pixelsByKey.get(key),'ready');

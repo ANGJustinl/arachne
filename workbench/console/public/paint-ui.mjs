@@ -66,6 +66,7 @@ import {layerParent,layerChildren,layerIsVisible,layerLockOwner,materialLayerRow
 import {showMarkingDialog} from './marking-dialog.mjs';
 import {markingLayer,markKinds} from './marking-layer.mjs';
 import {libraryFill,materialDragType} from './smart-material-placement.mjs';
+import {createEffectDrag} from './material-effect-drag.mjs';
 import {createMaterialLayerDrag,materialLayerDrop} from './material-layer-drag.mjs';
 import {navigationCommand,laptopViewCommand,setNavigationPreferences,projectionCamera} from './viewport-navigation.mjs';
 import {canvasZoomPercent,canvasScale,zoomCanvas,resizeCanvas} from './paint-canvas-navigation.mjs';
@@ -82,9 +83,17 @@ const names={...Object.fromEntries(paintChannels.map(k=>[k,channelSpecs[k].name]
 const geometryStatusNodes={status:$('model-geometry-status'),retry:$('model-geometry-retry'),log:$('model-geometry-log')};
 geometryStatusNodes.retry.onclick=()=>run(async()=>{await post('model-prepare');liveView.refresh();});
 let shaderEditor=null,historyPanel=null,libraryUI=null,areaSystem=null,taskMonitor=null,cameraBatch=null;
-let autoTimer=null,inspectChannel=false,inspectMask=false,isolatedLayerId=null,activeMaskEffect=null;
-const collapsedMaskEffects=new Set();
-let draggedStackEffect=null,stackEffectMarker=null,copiedMaskSource=null;
+let autoTimer=null,inspectChannel=false,inspectMask=false,isolatedLayerId=null,activeEffect=null;
+const collapsedEffects=new Set();
+let copiedMaskSource=null;
+const bindEffectDrag=createEffectDrag({
+  read:()=>doc,canDrag:l=>!busy&&!lockOwner(l)&&!maskEditor.isOpen()&&!surfaceTools.isEditing()
+});
+const effectIdAt=(effect,index)=>effect.id||'legacy-'+index;
+const effectProp=target=>target==='mask'?'maskEffects':'layerEffects';
+function selectedEffectId(){
+  return activeEffect&&activeEffect.layerId===selected&&activeEffect.prop===effectProp(paintTarget)?activeEffect.effectId:null;
+}
 let paintTarget='material';
 const channelShortLabels={color:'色',metallic:'金',roughness:'粗',normal:'法',height:'高',emission:'发',alpha:'透',ao:'遮'};
 const colorFilterKinds=['blur','sharpen','dilate','erode'];
@@ -410,7 +419,7 @@ function layer(){return doc.paint.layers.find(l=>l.id===selected);}
 function setSelection(ids=[], {current=ids.at(-1)??null,anchor=current,followMaterial=true}={}){
   layerSelectionGeneration++;displacedLayer=null;
   const leavingMask=paintTarget==='mask';
-  selection=new Set(ids);selected=current;selectionAnchor=anchor;inspectMask=false;activeMaskEffect=null;
+  selection=new Set(ids);selected=current;selectionAnchor=anchor;inspectMask=false;activeEffect=null;
   paintTarget='material';
   const materialId=doc?.paint.layers.find(l=>l.id===current)?.materialId;
   if(materialId&&followMaterial)libraryUI?.select('materials',materialId);
@@ -865,7 +874,7 @@ const meshMaps=createMeshMapDialog({read:()=>doc,api,refresh,assetUrl});
 bindNormalBakeDialog({read:()=>doc,refresh,assetUrl});
 function appendMaskEffectParameters(body,effect,label,mode,sources,change,numeric,summary=null,color=false){
   if(!color)body.append(field(label+'合成','select',mode,blend=>change({blend}),{choices:maskEffectBlends}));
-  body.append(numeric('opacity',label+'强度',{min:0,max:1}));
+  body.append(numeric('opacity','效果不透明度',{min:0,max:1}));
   if(effect.kind==='anchor'){
     body.append(field('来源锚点','select',effect.source,source=>change({source}),{choices:sources.map(layer=>[layer.id,layer.name])}),
       field('锚点取样','select',effect.channel,channel=>change({channel}),{choices:[['coverage','颜色覆盖范围'],['luminance','颜色亮度']]}));
@@ -885,8 +894,7 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
   const prop=color?'layerEffects':'maskEffects',title=color?'图层颜色滤镜':'蒙版效果';
   const effects=l[prop]||[],stack=element('section'),states=form.propertySections??={};
   const sources=color?[]:paintAnchorSources(doc.paint.layers,l).reverse();
-  let dragged=null,marker=null;
-  const key=(color?'layerEffects:':'effect:')+doc.id+':'+l.id+':',idFor=(effect,index)=>effect.id||'legacy-'+index;
+  const key=(color?'layerEffects:':'effect:')+doc.id+':'+l.id+':',idFor=effectIdAt;
   const stateKey=(effect,index)=>key+idFor(effect,index);
   stack.className='mask-effects';
   stack.setAttribute('aria-label',title+' · '+l.name);
@@ -902,23 +910,6 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
       return {...effect,id};
     })});
   }
-  function clearDrop(){
-    marker?.removeAttribute('data-effect-drop');marker=null;
-  }
-  function effectDrop(event,row,index){
-    if(dragged===null)return null;
-    event.preventDefault();event.stopPropagation();
-    if(dragged===index){event.dataTransfer.dropEffect='none';clearDrop();return null;}
-    const bounds=row.getBoundingClientRect();
-    const side=event.clientY<bounds.top+bounds.height/2?'above':'below';
-    const remaining=effects.filter((_,i)=>i!==dragged);
-    // Rows are displayed in reverse execution order.
-    remaining.splice(remaining.indexOf(effects[index])+(side==='above'?1:0),0,effects[dragged]);
-    if(remaining.every((effect,i)=>effect===effects[i])){event.dataTransfer.dropEffect='none';clearDrop();return null;}
-    if(marker!==row)clearDrop();
-    marker=row;row.dataset.effectDrop=side;event.dataTransfer.dropEffect='move';
-    return remaining;
-  }
   if(effects.length<maskEffectLimit){
     const add=field(color?'添加颜色滤镜':'添加效果','select','',kind=>{
       if(!kind)return;
@@ -929,7 +920,8 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
         Object.assign(effect,{source:sources[0].id,channel:'coverage',blend:'replace'});
       }
       states[key+effect.id]=true;
-      if(!color)activeMaskEffect={layerId:l.id,effectId:effect.id};
+      revealEffects(l.id);
+      if(l.id===selected&&effectProp(paintTarget)===prop)activeEffect={layerId:l.id,effectId:effect.id,prop};
       return applyEffects([...effects,effect]);
     },{choices:[['',color?'添加滤镜…':'添加效果…'],...Object.entries(maskEffectLabels).filter(([kind])=>!color||colorFilterKinds.includes(kind))]});
     add.classList.add('mask-effects-add');add.firstChild.remove();header.append(add);
@@ -960,26 +952,12 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
     }
     updateOpen();
     toggle.disabled=!effect.enabled;
-    if(effects.length>1){
+    if(!lockOwner(l)){
       const grip=localButton('',()=>{});
-      grip.className='mask-effect-grip';grip.draggable=true;grip.innerHTML=workspaceIcons.grip;
-      grip.setAttribute('aria-label','拖动排序 · '+label);grip.title='拖动排序 · '+label;
-      grip.tabIndex=-1; // The adjacent Up/Down buttons retain keyboard access.
-      grip.ondragstart=event=>{
-        if(grip.disabled||busy||!event.dataTransfer){event.preventDefault();return;}
-        event.stopPropagation();
-        dragged=index;section.dataset.effectDragging='';
-        event.dataTransfer.effectAllowed='move';
-        event.dataTransfer.setData('application/x-arachne-mask-effect',idFor(effect,index));
-      };
-      grip.ondragend=()=>{dragged=null;clearDrop();delete section.dataset.effectDragging;};
-      row.ondragover=event=>effectDrop(event,row,index);
-      row.ondragleave=event=>{if(marker===row&&!row.contains(event.relatedTarget))clearDrop();};
-      row.ondrop=event=>{
-        const next=effectDrop(event,row,index);
-        dragged=null;clearDrop();
-        if(next)void run(()=>applyEffects(next));
-      };
+      grip.className='mask-effect-grip';grip.innerHTML=workspaceIcons.grip;
+      grip.setAttribute('aria-label','拖动排序 · '+label);grip.title='拖动排序 · Alt 拖动复制';
+      grip.tabIndex=-1;
+      bindEffectDrag({row,handle:grip,layer:l,prop,index,apply:next=>void run(()=>applyEffects(next))});
       row.append(grip);
     }
     row.append(toggle);
@@ -1152,26 +1130,28 @@ function renderProperties(form=$('properties'),scope=null){
     section.append(actions);return;
   }
   const maskTarget=(scoped?scope.target:paintTarget)==='mask'&&!!l;
-  const focusedEffectId=maskTarget?(scoped?scope.effectId:(activeMaskEffect?.layerId===l.id?activeMaskEffect.effectId:null)):null;
-  const maskEffectsList=l.maskEffects||[];
-  const focusedEffectIndex=focusedEffectId?maskEffectsList.findIndex((effect,i)=>(effect.id||'legacy-'+i)===focusedEffectId):-1;
-  if(maskTarget&&focusedEffectIndex>=0){
-    const effect=maskEffectsList[focusedEffectIndex];
+  const prop=maskTarget?'maskEffects':'layerEffects';
+  const focusedEffectId=scoped?scope.effectId:selectedEffectId();
+  const effects=l[prop]||[];
+  const focusedEffectIndex=focusedEffectId?effects.findIndex((effect,i)=>effectIdAt(effect,i)===focusedEffectId):-1;
+  if(focusedEffectIndex>=0){
+    const effect=effects[focusedEffectIndex];
     const label=maskEffectLabels[effect.kind]||effect.kind;
     const mode=effect.blend||'replace';
-    const sources=paintAnchorSources(doc.paint.layers,l).reverse();
-    propertyHeading(form,{name:label,type:l.name+' · 蒙版效果',icon:maskEffectIcon(effect.kind),scope:undefined});
+    const sources=maskTarget?paintAnchorSources(doc.paint.layers,l).reverse():[];
+    propertyHeading(form,{name:label,type:maskTarget?'蒙版效果':'颜色滤镜',icon:maskTarget?maskEffectIcon(effect.kind):'adjustment',scope:undefined});
     const nav=element('div');nav.className='property-effect-bar';
     const back=localButton('',()=>{
-      activeMaskEffect=null;
+      activeEffect=null;
       render();areaSystem?.materialSelectionChanged();
     });
     back.className='property-effect-back';back.dataset.lockAction='view';
-    back.innerHTML=workspaceIcons.return+'<span>返回蒙版</span>';
-    back.title='返回查看完整蒙版设置';
-    const replaceEffect=patch=>({maskEffects:maskEffectsList.map((item,i)=>i===focusedEffectIndex?{...item,...patch}:item)});
+    back.innerHTML=workspaceIcons.return;
+    back.append(element('span',maskTarget?'返回蒙版':'返回图层'));
+    back.title='返回 '+l.name;
+    const replaceEffect=patch=>({[prop]:effects.map((item,i)=>i===focusedEffectIndex?{...item,...patch}:item)});
     const change=patch=>editTarget(replaceEffect(patch));
-    const applyEffects=next=>editTarget({maskEffects:next});
+    const applyEffects=next=>editTarget({[prop]:next});
     const enabledToggle=field('启用','checkbox',effect.enabled,enabled=>change({enabled}));
     enabledToggle.classList.add('property-effect-enabled');
     const ops=element('div');ops.className='property-effect-ops';
@@ -1181,26 +1161,26 @@ function renderProperties(form=$('properties'),scope=null){
     };
     for(const [delta,text,icon] of [[1,'上移','moveUp'],[-1,'下移','moveDown']]){
       opBtn(text+label,icon,()=>{
-        const next=maskEffectsList.slice();
+        const next=effects.slice();
         [next[focusedEffectIndex],next[focusedEffectIndex+delta]]=[next[focusedEffectIndex+delta],next[focusedEffectIndex]];
         return applyEffects(next);
-      },focusedEffectIndex+delta<0||focusedEffectIndex+delta>=maskEffectsList.length);
+      },focusedEffectIndex+delta<0||focusedEffectIndex+delta>=effects.length);
     }
     opBtn('复制'+label,'copy',()=>{
-      const id=crypto.randomUUID(),next=maskEffectsList.slice();
+      const id=crypto.randomUUID(),next=effects.slice();
       next.splice(focusedEffectIndex+1,0,{...structuredClone(effect),id});
-      activeMaskEffect={layerId:l.id,effectId:id};
+      activeEffect={layerId:l.id,effectId:id,prop};
       return applyEffects(next);
-    },maskEffectsList.length>=maskEffectLimit);
+    },effects.length>=maskEffectLimit);
     opBtn('删除'+label,'trash',()=>{
-      activeMaskEffect=null;
-      return applyEffects(maskEffectsList.filter((_,i)=>i!==focusedEffectIndex));
+      activeEffect=null;
+      return applyEffects(effects.filter((_,i)=>i!==focusedEffectIndex));
     });
     nav.append(back,enabledToggle,ops);
     form.append(nav);
     const section=propertySection(form,'focused-effect',label+'参数',{open:true});
-    const numeric=(key,name,options)=>liveField(name,'number',effect[key],value=>replaceEffect({[key]:value}),{...options,previewMask:true});
-    appendMaskEffectParameters(section,effect,label,mode,sources,change,numeric);
+    const numeric=(key,name,options)=>liveField(name,'number',effect[key],value=>replaceEffect({[key]:value}),{...options,previewMask:maskTarget});
+    appendMaskEffectParameters(section,effect,label,mode,sources,change,numeric,null,!maskTarget);
     renderPropertyLock(form,l||null,scoped?1:selection.size);
     return;
   }
@@ -1208,6 +1188,20 @@ function renderProperties(form=$('properties'),scope=null){
     type:maskTarget?'蒙版':({fill:'填充',paint:'绘制',decal:'投影',group:'文件夹'}[l?.kind]||'填充'),
     icon:maskTarget?'mask':({paint:'brush',decal:'image',group:'fillLayer'}[l?.kind]||'fillLayer'),
     scope:undefined});
+  if(!scoped&&hasLayerMask(l)){
+    const switcher=element('div');switcher.className='property-layer-targets';
+    switcher.dataset.lockAction='view';
+    for(const [key,label] of [['material','图层'],['mask','蒙版']]){
+      const control=localButton(label,()=>{
+        if(key===paintTarget||busy)return;
+        if(key==='mask')void selectMaskTarget(l);
+        else selectMaterialLayerById(l.id,{});
+      });
+      control.setAttribute('aria-pressed',String(key===paintTarget));
+      switcher.append(control);
+    }
+    form.querySelector('.property-target').append(switcher);
+  }
   const marking=markingLayer(l,doc.paint,doc.source.material);
   if(marking){
     const info=marking.request?.mark;
@@ -1601,33 +1595,45 @@ function syncLayerSelection(){
     if(mask)mask.setAttribute('aria-pressed',String(maskId===layerId));
   }
   for(const sub of $('layers').querySelectorAll('.layer-effect-row')){
-    const active=paintTarget==='mask'&&selected===sub.dataset.effectLayerId&&
-      activeMaskEffect?.layerId===selected&&activeMaskEffect?.effectId===sub.dataset.effectId;
+    const active=selected===sub.dataset.effectLayerId&&sub.dataset.effectProp===effectProp(paintTarget)&&
+      selectedEffectId()===sub.dataset.effectId;
     sub.toggleAttribute('data-active-effect',active);
     sub.querySelector('.layer-effect-select')?.setAttribute('aria-pressed',String(active));
   }
   $('exit-layer-isolation').hidden=!isolatedLayerId;
   maskThumbnails.sync();
 }
-function openEffectSection(layerId,effectId){
+function saveEffectFolds(){
+  try{localStorage.setItem('arachne-effect-folds-'+doc.id,JSON.stringify([...collapsedEffects]));}catch{}
+}
+function revealEffects(id){
+  if(collapsedEffects.delete(id))saveEffectFolds();
+}
+function openEffectSection(layerId,effectId,color){
   if(!doc||!effectId)return;
-  const key='effect:'+doc.id+':'+layerId+':'+effectId;
+  const key=(color?'layerEffects:':'effect:')+doc.id+':'+layerId+':'+effectId;
   for(const form of document.querySelectorAll('#properties,.editor-properties[data-material-properties]')){
     form.propertySections??={};
     form.propertySections[key]=true;
-    form.propertySections['mask-edit']=true;
+    form.propertySections[color?'color-filters':'mask-edit']=true;
   }
 }
-async function focusMaskEffect(item,effectId){
-  if(!item||!effectId)return;
-  openEffectSection(item.id,effectId);
-  const ok=await selectMaskTarget(item,{preserveEffect:effectId});
-  if(!ok)return;
-  requestAnimationFrame(()=>{
-    const selector='.mask-effect[data-effect-id="'+CSS.escape(effectId)+'"]';
-    document.querySelector('.editor-properties[data-material-properties] '+selector+' , #properties '+selector)
-      ?.scrollIntoView({block:'nearest',inline:'nearest'});
-  });
+async function focusLayerEffect(item,effectId,prop='maskEffects'){
+  if(!item||!effectId||busy||surfaceTools.isEditing()||maskEditor.isOpen()||uvSelection.isTransforming())return;
+  revealEffects(item.id);
+  openEffectSection(item.id,effectId,prop==='layerEffects');
+  if(prop==='maskEffects'){
+    if(!await selectMaskTarget(item,{preserveEffect:effectId}))return;
+  }else{
+    setSelection([item.id]);
+    activeEffect={layerId:item.id,effectId,prop};
+    render();areaSystem?.materialSelectionChanged();
+  }
+  // Rebuilding the stack replaces the clicked button. Keep keyboard actions
+  // (particularly Delete) scoped to the newly selected effect.
+  const control=$('layers').querySelector('[data-active-effect] .layer-effect-select');
+  control?.focus({preventScroll:true});
+  control?.scrollIntoView({block:'nearest'});
 }
 async function selectMaskTarget(item,{altKey=false,mode='mask',maskBase=undefined,preserveEffect=null}={}){
   if(!item||busy||workArea==='modeling'&&!areaSystem||maskEditor.isOpen()||surfaceTools.isEditing()||uvSelection.isTransforming())return;
@@ -1641,7 +1647,7 @@ async function selectMaskTarget(item,{altKey=false,mode='mask',maskBase=undefine
   const shouldInspect=hadMask&&altKey;
   const wasInspected=inspectedMask()?.id===item.id;
   isolatedLayerId=null;setSelection([item.id]);paintTarget='mask';
-  activeMaskEffect=preserveEffect?{layerId:item.id,effectId:preserveEffect}:null;
+  activeEffect=preserveEffect?{layerId:item.id,effectId:preserveEffect,prop:'maskEffects'}:null;
   $('brush-erase').checked=false;
   inspectMask=shouldInspect&&!wasInspected;activateSurface(mode);render();areaSystem?.materialSelectionChanged();areaSystem?.maskTarget({openViewport:!shouldInspect,mode});
   if(!areaSystem&&workArea==='drawing')$('uv-view').focus({preventScroll:true});
@@ -1687,7 +1693,7 @@ async function pasteLayerMask(item,origin){
   const source=availableCopiedMask(item);
   if(!source||!item||lockOwner(item))return;
   if(await run(()=>command([{op:'transferMask',id:item.id,sourceId:source.id,copy:true}]))&&(!origin||doc?.id===origin.id)){
-    collapsedMaskEffects.delete(item.id);
+    revealEffects(item.id);
     const current=doc.paint.layers.find(l=>l.id===item.id);
     if(current)await selectMaskTarget(current);
   }
@@ -1698,9 +1704,9 @@ async function applySmartMaskPreset(item,preset,origin){
   const patch={maskEnabled:true,maskBase:0,mask:null,maskEffects:effects};
   const ops=hasLayerMask(item)?[{op:'removeMask',id:item.id},{op:'update',id:item.id,patch}]:[{op:'update',id:item.id,patch}];
   if(await run(()=>command(ops))&&(!origin||doc?.id===origin.id)){
-    collapsedMaskEffects.delete(item.id);
+    revealEffects(item.id);
     const current=doc.paint.layers.find(l=>l.id===item.id);
-    if(current)await focusMaskEffect(current,effects[0].id);
+    if(current)await focusLayerEffect(current,effects[0].id);
   }
 }
 function smartMaskMenuItems(item,editable,guard,origin){
@@ -1775,9 +1781,9 @@ async function addQuickMaskEffect(item,kind,origin){
     patch.maskEnabled=true;
   }
   if(await run(()=>command([{op:'update',id:item.id,patch}]))&&(!origin||doc?.id===origin.id)){
-    collapsedMaskEffects.delete(item.id);
+    revealEffects(item.id);
     const current=doc.paint.layers.find(layer=>layer.id===item.id);
-    if(current)await focusMaskEffect(current,effect.id);
+    if(current)await focusLayerEffect(current,effect.id);
   }
 }
 async function invertLayerMask(item,origin){
@@ -1793,7 +1799,7 @@ async function invertLayerMask(item,origin){
   const effect={...newMaskEffect('invert'),id:crypto.randomUUID()};
   if(await run(()=>command([{op:'update',id:item.id,patch:{maskEffects:[...effects,effect],maskEnabled:true}}]))&&(!origin||doc?.id===origin.id)){
     const current=doc.paint.layers.find(layer=>layer.id===item.id);
-    if(current)await focusMaskEffect(current,effect.id);
+    if(current)await focusLayerEffect(current,effect.id);
   }
 }
 function clearLayerMask(item,maskBase=item?.maskBase??0){
@@ -1809,17 +1815,16 @@ function deleteMaterialLayers(ids){
 function deleteCurrentMaterialTarget(){
   if(!doc||busy||!selection.size||maskEditor.isOpen()||surfaceTools.isEditing()||uvSelection.isTransforming())return;
   const active=selection.size===1?layer():null;
-  if(active&&!lockOwner(active)&&paintTarget==='mask'){
-    if(activeMaskEffect?.layerId===active.id){
-      const effects=active.maskEffects||[];
-      const idx=effects.findIndex((effect,i)=>(effect.id||'legacy-'+i)===activeMaskEffect.effectId);
-      if(idx>=0){
-        activeMaskEffect=null;
-        return run(()=>command([{op:'update',id:active.id,patch:{maskEffects:effects.filter((_,i)=>i!==idx)}}]));
-      }
+  if(active&&!lockOwner(active)){
+    if(selectedEffectId()){
+      const prop=effectProp(paintTarget),effects=active[prop]||[];
+      const idx=effects.findIndex((effect,i)=>effectIdAt(effect,i)===selectedEffectId());
+      if(idx<0)return;
+      activeEffect=null;
+      return run(()=>command([{op:'update',id:active.id,patch:{[prop]:effects.filter((_,i)=>i!==idx)}}]));
     }
-    if(hasLayerMask(active)){
-      activeMaskEffect=null;
+    if(paintTarget==='mask'&&hasLayerMask(active)){
+      activeEffect=null;
       return run(()=>command([{op:'removeMask',id:active.id}]));
     }
   }
@@ -1829,7 +1834,7 @@ $('delete-material-layer').onclick=()=>{void deleteCurrentMaterialTarget();};
 $('layers').addEventListener('keydown',event=>{
   if(event.key!=='Delete'&&event.key!=='Backspace')return;
   if(event.target.closest('input,select,textarea'))return;
-  event.preventDefault();
+  event.preventDefault();event.stopPropagation();
   void deleteCurrentMaterialTarget();
 });
 function clearLayerIsolation(){
@@ -1930,12 +1935,12 @@ function renderLayers(){
   const query=layerSearch.value.trim(),filtering=!!query;
   const rows=materialLayerRows(doc.paint.layers,{query,collapsed:collapsedFolders,revealId:revealedDrop});
   const stack=$('layers');
-  const previous=stack.dataset.projectId===doc.id
+  const previous=stack.dataset.projectId===doc.id&&stack.dataset.material===(doc.source.material??'')
     ?new Map([...stack.children].filter(row=>row.dataset.layerId).map(row=>[row.dataset.layerId,row]))
     :new Map();
   const focused=document.activeElement;
   let replacementFocus=null;
-  stack.dataset.projectId=doc.id;
+  stack.dataset.projectId=doc.id;stack.dataset.material=doc.source.material??'';
   const nodes=[];
   for(const entry of rows){
     const row=renderLayer(entry,channel,filtering,rows),old=previous.get(entry.layer.id);
@@ -1945,17 +1950,19 @@ function renderLayers(){
       }
       for(const selector of ['.layer-thumb canvas','.layer-mask canvas']){
         const existing=old.querySelector(selector),replacement=row.querySelector(selector);
-        if(!existing||!replacement)continue;
+        if(!existing||!replacement||existing.dataset.layerPreview!==replacement.dataset.layerPreview)continue;
         const state=existing.parentElement.dataset.thumbnailState;
         if(state)replacement.parentElement.dataset.thumbnailState=state;
         replacement.replaceWith(existing);
       }
     }
     nodes.push(row);
-    const effects=hasLayerMask(entry.layer)?(entry.layer.maskEffects||[]):[];
-    if(effects.length&&!collapsedMaskEffects.has(entry.layer.id)){
-      for(const [index,effect] of [...effects.entries()].reverse()){
-        nodes.push(renderLayerEffectRow(entry,effect,index));
+    if(!collapsedEffects.has(entry.layer.id)){
+      for(const prop of ['layerEffects','maskEffects']){
+        if(prop==='maskEffects'&&!hasLayerMask(entry.layer))continue;
+        for(const [index,effect] of [...(entry.layer[prop]||[]).entries()].reverse()){
+          nodes.push(renderLayerEffectRow(entry,effect,index,prop));
+        }
       }
     }
   }
@@ -1964,33 +1971,35 @@ function renderLayers(){
   syncLayerSelection();
   replacementFocus?.focus({preventScroll:true});
 }
-function renderLayerEffectRow({layer:l,depth,visible,lockOwner:owner},effect,index){
-  const effectId=effect.id||'legacy-'+index;
+function renderLayerEffectRow({layer:l,depth,visible,lockOwner:owner},effect,index,prop){
+  const color=prop==='layerEffects',effects=l[prop];
+  const effectId=effectIdAt(effect,index);
   const label=maskEffectLabels[effect.kind]||effect.kind;
   const mode=effect.blend||'replace';
   const sub=element('div');
   sub.className='layer-effect-row';
   sub.dataset.effectLayerId=l.id;
+  sub.dataset.effectProp=prop;
   sub.dataset.effectId=effectId;
   sub.dataset.effectIndex=String(index);
   sub.style.setProperty('--layer-depth',depth);
   sub.toggleAttribute('data-effect-disabled',!effect.enabled);
-  sub.toggleAttribute('data-mask-disabled',l.maskEnabled===false);
+  sub.toggleAttribute('data-mask-disabled',!color&&l.maskEnabled===false);
   sub.toggleAttribute('data-inherited-hidden',!l.visible||!visible);
   const branch=element('span');branch.className='layer-effect-branch';branch.setAttribute('aria-hidden','true');
   const select=localButton('',()=>{
     if(busy||maskEditor.isOpen()||surfaceTools.isEditing())return;
-    void focusMaskEffect(l,effectId);
+    void focusLayerEffect(l,effectId,prop);
   });
   select.className='layer-effect-select';
   select.setAttribute('aria-pressed','false');
   const anchorSource=effect.kind==='anchor'?doc.paint.layers.find(item=>item.id===effect.source)?.name:null;
-  select.title=label+(anchorSource?' · '+anchorSource:'')+' · 点击编辑参数';
-  const icon=element('span');icon.className='layer-effect-icon';icon.innerHTML=workspaceIcons[maskEffectIcon(effect.kind)]||'';
+  select.title=(color?'颜色滤镜':'蒙版效果')+' · '+label+(anchorSource?' · '+anchorSource:'')+' · 点击编辑参数 · 拖动排序 · Alt 拖动复制';
+  const icon=element('span');icon.className='layer-effect-icon';icon.innerHTML=workspaceIcons[color?'adjustment':maskEffectIcon(effect.kind)]||'';
   const name=element('span',anchorSource?label+' · '+anchorSource:label);name.className='layer-effect-name';
   select.append(icon,name);
-  const replaceEffect=patch=>({maskEffects:(l.maskEffects||[]).map((item,i)=>i===index?{...item,...patch}:item)});
-  const blendControl=createInlineBlendSelect({
+  const replaceEffect=patch=>({[prop]:effects.map((item,i)=>i===index?{...item,...patch}:item)});
+  const blendControl=color?element('span','颜色'):createInlineBlendSelect({
     isBusy:()=>busy,
     value:mode,
     choices:maskEffectBlends,
@@ -2002,8 +2011,8 @@ function renderLayerEffectRow({layer:l,depth,visible,lockOwner:owner},effect,ind
   const opacityControl=createInlineOpacityScrub({
     isBusy:()=>busy,
     value:effect.opacity??1,
-    title:label+'强度',
-    ariaLabel:label+'强度',
+    title:label+' · 效果不透明度',
+    ariaLabel:label+' · 效果不透明度',
     disabled:!!owner,
     onDraft:opacity=>updatePaintDraft(opacity===null?null:{op:'update',id:l.id,patch:replaceEffect({opacity})}),
     onCommit:opacity=>run(()=>command([{op:'update',id:l.id,patch:replaceEffect({opacity})}]),null,{lightweight:true})
@@ -2018,41 +2027,10 @@ function renderLayerEffectRow({layer:l,depth,visible,lockOwner:owner},effect,ind
   toggle.disabled=!!owner;
   toggle.title=(effect.enabled?'停用 ':'启用 ')+label;
   toggle.setAttribute('aria-label',toggle.title);
+  if(color)blendControl.className='layer-inline-blend-spacer layer-filter-kind';
   sub.append(branch,select,blendControl,opacityControl,toggle);
-  const effects=l.maskEffects||[];
-  if(!owner&&effects.length>1){
-    const clearMarker=()=>{stackEffectMarker?.removeAttribute('data-effect-drop');stackEffectMarker=null;};
-    const planDrop=event=>{
-      if(!draggedStackEffect||draggedStackEffect.layerId!==l.id)return null;
-      event.preventDefault();event.stopPropagation();
-      if(draggedStackEffect.index===index){event.dataTransfer.dropEffect='none';clearMarker();return null;}
-      const bounds=sub.getBoundingClientRect();
-      const side=event.clientY<bounds.top+bounds.height/2?'above':'below';
-      const remaining=effects.filter((_,i)=>i!==draggedStackEffect.index);
-      remaining.splice(remaining.indexOf(effects[index])+(side==='above'?1:0),0,effects[draggedStackEffect.index]);
-      if(remaining.every((item,i)=>item===effects[i])){event.dataTransfer.dropEffect='none';clearMarker();return null;}
-      if(stackEffectMarker!==sub)clearMarker();
-      stackEffectMarker=sub;sub.dataset.effectDrop=side;event.dataTransfer.dropEffect='move';
-      return remaining;
-    };
-    sub.draggable=true;
-    sub.ondragstart=event=>{
-      if(busy||event.target.closest('select,input,.layer-inline-opacity,.layer-inline-blend')||!event.dataTransfer){event.preventDefault();return;}
-      event.stopPropagation();
-      draggedStackEffect={layerId:l.id,index};
-      sub.dataset.effectDragging='';
-      event.dataTransfer.effectAllowed='move';
-      event.dataTransfer.setData('application/x-arachne-stack-effect',l.id+':'+effectId);
-    };
-    sub.ondragend=()=>{draggedStackEffect=null;clearMarker();delete sub.dataset.effectDragging;};
-    sub.ondragover=planDrop;
-    sub.ondragleave=event=>{if(stackEffectMarker===sub&&!sub.contains(event.relatedTarget))clearMarker();};
-    sub.ondrop=event=>{
-      const next=planDrop(event);
-      draggedStackEffect=null;clearMarker();
-      if(next)void run(()=>command([{op:'update',id:l.id,patch:{maskEffects:next}}]));
-    };
-  }
+  if(!owner)bindEffectDrag({row:sub,handle:select,layer:l,prop,index,
+    apply:next=>void run(()=>command([{op:'update',id:l.id,patch:{[prop]:next}}]))});
   return sub;
 }
 function renderLayer({layer:l,depth,visible,lockOwner:owner,open},channel,filtering,rows){
@@ -2094,12 +2072,25 @@ function renderLayer({layer:l,depth,visible,lockOwner:owner,open},channel,filter
     thumbBtn.className='layer-thumb-btn';
     thumbBtn.setAttribute('aria-label','选择图层内容 · '+l.name);
     thumbBtn.title='编辑图层内容 · '+l.name;
-    const thumbnail=element(l.kind==='decal'?'img':'span');
+    const thumbnail=element('span');
     thumbnail.className='layer-thumb';
-    if(l.kind==='decal'){thumbnail.src=route()+'/assets/'+l.image;thumbnail.alt='';}
-    else if(folder){thumbnail.classList.add('folder-thumb');thumbnail.toggleAttribute('data-open',open);thumbnail.innerHTML=workspaceIcons.folderThumb;}
-    else if(l.kind==='paint'||l.materialId){const canvas=element('canvas');canvas.width=canvas.height=64;canvas.dataset.layerPreview='';canvas.setAttribute('aria-hidden','true');thumbnail.append(canvas);}
-    else thumbnail.style.background=l.values.color;
+    if(folder){
+      thumbnail.classList.add('folder-thumb');
+      thumbnail.toggleAttribute('data-open',open);
+      thumbnail.innerHTML=workspaceIcons.folderThumb;
+    }else if(channelInactive||!paintChannels.some(key=>l.channels?.[key])){
+      thumbnail.classList.add('empty-channel');
+      thumbnail.textContent='–';
+      thumbBtn.title=(names[channel]||'通道')+'未启用 · '+l.name;
+    }else{
+      // Route decals and mapped fills through the same isolated PBR pass as strokes.
+      const canvas=element('canvas');
+      canvas.width=canvas.height=128;
+      canvas.dataset.layerPreview=channel;
+      canvas.setAttribute('aria-hidden','true');
+      thumbnail.append(canvas);
+      thumbBtn.removeAttribute('title');
+    }
     thumbBtn.append(thumbnail);
     thumbs.append(thumbBtn);
 
@@ -2116,12 +2107,12 @@ function renderLayer({layer:l,depth,visible,lockOwner:owner,open},channel,filter
       });
       const maskLabel='绘制蒙版 · '+l.name;
       maskButton.className='layer-mask';
-      maskButton.title=maskLabel+' · Alt 单击查看 · Shift 单击启停 · 拖动移动 · Alt 拖动复制';
+      maskButton.setAttribute('aria-description','Alt 单击查看 · Shift 单击启停 · 拖动移动 · Alt 拖动复制');
       maskButton.draggable=true;
       maskButton.toggleAttribute('data-mask-disabled',l.maskEnabled===false);
       maskButton.toggleAttribute('data-mask-effects',!!l.maskEffects?.length);
       maskButton.setAttribute('aria-label',maskLabel);
-      const image=element('canvas');image.width=image.height=64;image.setAttribute('aria-hidden','true');
+      const image=element('canvas');image.width=image.height=128;image.setAttribute('aria-hidden','true');
       maskButton.append(image);
       maskButton.setAttribute('aria-pressed',String(paintTarget==='mask'&&selected===l.id));
       thumbs.append(maskButton);
@@ -2173,23 +2164,23 @@ function renderLayer({layer:l,depth,visible,lockOwner:owner,open},channel,filter
       anchorBadge.title='已发布涂装锚点，上方图层可在蒙版中「引用锚点」';
       submeta.append(anchorBadge);
     }
-    const effectCount=hasMask?(l.maskEffects?.length||0):0;
-    if(effectCount){
-      const collapsed=collapsedMaskEffects.has(l.id);
-      const badge=element('span',(collapsed?'▸ ':'▾ ')+effectCount+' 效果');
-      badge.className='layer-effects-toggle';
-      badge.setAttribute('role','button');
-      badge.tabIndex=0;
-      badge.title=(collapsed?'展开':'收起')+' '+effectCount+' 个蒙版效果';
-      const toggleCollapse=event=>{
-        event.stopPropagation();event.preventDefault();
-        if(collapsedMaskEffects.has(l.id))collapsedMaskEffects.delete(l.id);
-        else collapsedMaskEffects.add(l.id);
+    const maskCount=hasMask?(l.maskEffects?.length||0):0,colorCount=l.layerEffects?.length||0;
+    if(maskCount+colorCount){
+      const collapsed=collapsedEffects.has(l.id);
+      const badge=localButton('',()=>{
+        if(collapsed)collapsedEffects.delete(l.id);
+        else collapsedEffects.add(l.id);
+        saveEffectFolds();
         renderLayers();
-      };
-      badge.onclick=toggleCollapse;
-      badge.onkeydown=event=>{if(event.key==='Enter'||event.key===' ')toggleCollapse(event);};
-      submeta.append(badge);
+        $('layers').querySelector('[data-layer-id="'+CSS.escape(l.id)+'"] .layer-effects-toggle')?.focus({preventScroll:true});
+      });
+      badge.className='layer-effects-toggle';
+      badge.setAttribute('aria-expanded',String(!collapsed));
+      badge.title=(collapsed?'展开':'收起')+'效果 · '+[colorCount&&colorCount+' 个颜色滤镜',maskCount&&maskCount+' 个蒙版效果'].filter(Boolean).join(' / ');
+      badge.setAttribute('aria-label',badge.title);
+      badge.innerHTML=workspaceIcons.chevron;
+      badge.append(element('span',String(maskCount+colorCount)));
+      thumbs.append(badge);
     }
     if(submeta.childElementCount)meta.append(submeta);
     node.append(meta);
@@ -2215,6 +2206,9 @@ function renderLayer({layer:l,depth,visible,lockOwner:owner,open},channel,filter
 
     row.append(thumbs,node,blendControl,opacityControl,visibility);
     materialLayerDrag.bind(node,row,l.id,{...layerPlacementView,...(maskButton?{mask:maskButton}:{})});
+    thumbBtn.draggable=node.draggable;
+    thumbBtn.ondragstart=node.ondragstart;
+    thumbBtn.ondragend=node.ondragend;
     return row;
 }
 function isLayerUnder(layer,folder){
@@ -2232,7 +2226,11 @@ function colorFilterMenu(item,editable,guard){
   const filters=item.layerEffects||[];
   return {label:'添加图层颜色滤镜',icon:'adjustment',enabled:editable&&!!item.channels?.color&&filters.length<maskEffectLimit,
     children:colorFilterKinds.map(kind=>({label:maskEffectLabels[kind],icon:'adjustment',
-      run:guard(()=>run(()=>command([{op:'update',id:item.id,patch:{layerEffects:[...filters,{...newMaskEffect(kind),id:crypto.randomUUID()}]}}])))
+      run:guard(async()=>{
+        const effect={...newMaskEffect(kind),id:crypto.randomUUID()},projectId=doc.id;
+        const saved=await run(()=>command([{op:'update',id:item.id,patch:{layerEffects:[...filters,effect]}}]));
+        if(saved&&doc?.id===projectId)await focusLayerEffect(doc.paint.layers.find(l=>l.id===item.id),effect.id,'layerEffects');
+      })
     }))};
 }
 function maskEffectMenuItems(item,editable,guard,origin){
@@ -2279,9 +2277,9 @@ $('add-layer-effect').onclick=event=>{
   }
   materialEffectMenu.open(event,'添加效果',items,{anchor:$('add-layer-effect')});
 };
-function openMaskEffectMenu(event,layerId,effectId){
+function openLayerEffectMenu(event,layerId,effectId,prop){
   const item=doc?.paint.layers.find(layer=>layer.id===layerId);
-  const effects=item?.maskEffects||[];
+  const effects=item?.[prop]||[],color=prop==='layerEffects';
   const index=effects.findIndex((effect,i)=>(effect.id||'legacy-'+i)===effectId);
   const effect=index>=0?effects[index]:null;
   if(!item||!effect||busy||maskEditor.isOpen()||surfaceTools.isEditing()||uvSelection.isTransforming())return;
@@ -2291,9 +2289,9 @@ function openMaskEffectMenu(event,layerId,effectId){
   const guard=action=>()=>{if(doc?.id!==origin.id||doc.revision!==origin.revision||busy)throw Error('工程已更新，请重新打开效果菜单');return action();};
   const edit=(label,icon,action,enabled=true,shortcut='')=>({label,icon,enabled,shortcut,run:guard(()=>run(action))});
   const label=maskEffectLabels[effect.kind]||effect.kind;
-  const applyEffects=next=>command([{op:'update',id:item.id,patch:{maskEffects:next}}]);
-  materialLayerMenu.open(event,'蒙版效果 · '+label,[
-    {label:'编辑参数',icon:maskEffectIcon(effect.kind),enabled:true,run:guard(()=>focusMaskEffect(item,effectId))},
+  const applyEffects=next=>command([{op:'update',id:item.id,patch:{[prop]:next}}]);
+  materialLayerMenu.open(event,(color?'颜色滤镜 · ':'蒙版效果 · ')+label,[
+    {label:'编辑参数',icon:color?'adjustment':maskEffectIcon(effect.kind),enabled:true,run:guard(()=>focusLayerEffect(item,effectId,prop))},
     edit(effect.enabled?'停用效果':'启用效果',effect.enabled?'hidden':'eye',
       ()=>applyEffects(effects.map((it,i)=>i===index?{...it,enabled:!it.enabled}:it)),editable),
     null,
@@ -2311,10 +2309,10 @@ function openMaskEffectMenu(event,layerId,effectId){
       return applyEffects(next);
     },editable&&effects.length<maskEffectLimit),
     null,
-    {label:'添加蒙版生成器 / 效果',icon:'wand',enabled:editable&&effects.length<maskEffectLimit,children:maskEffectMenuItems(item,editable,guard,origin)},
+    color?colorFilterMenu(item,editable,guard):{label:'添加蒙版生成器 / 效果',icon:'wand',enabled:editable&&effects.length<maskEffectLimit,children:maskEffectMenuItems(item,editable,guard,origin)},
     null,
     edit('删除效果','trash',()=>{
-      if(activeMaskEffect?.layerId===item.id&&activeMaskEffect?.effectId===effectId)activeMaskEffect=null;
+      if(activeEffect?.layerId===item.id&&activeEffect.prop===prop&&activeEffect.effectId===effectId)activeEffect=null;
       return applyEffects(effects.filter((_,i)=>i!==index));
     },editable)
   ]);
@@ -2415,7 +2413,7 @@ function openMaterialLayerMenu(event,id,rename=startLayerRename,view=layerPlacem
 }
 $('layers').addEventListener('contextmenu',event=>{
   const effectRow=event.target.closest('.layer-effect-row');
-  if(effectRow){openMaskEffectMenu(event,effectRow.dataset.effectLayerId,effectRow.dataset.effectId);return;}
+  if(effectRow){openLayerEffectMenu(event,effectRow.dataset.effectLayerId,effectRow.dataset.effectId,effectRow.dataset.effectProp);return;}
   openMaterialLayerMenu(event,event.target.closest('[data-layer-id]')?.dataset.layerId||null);
 });
 stackBlank?.addEventListener('contextmenu',event=>openMaterialLayerMenu(event,null));
@@ -2469,6 +2467,7 @@ function render(keepLayerRows=false){
   if(paintTarget==='mask'&&(!layer()||!hasLayerMask(layer()))){
     paintTarget='material';inspectMask=false;surfaceTools.setMode(layer()?.kind==='paint'?'paint':'orbit');
   }
+  if(activeEffect&&!layer()?.[effectProp(paintTarget)]?.some((e,i)=>effectIdAt(e,i)===selectedEffectId()))activeEffect=null;
   rememberMaterialTarget();
   $('revision').textContent='修订 '+doc.revision;
   if(isolatedLayerId&&!doc.paint.layers.some(l=>l.id===isolatedLayerId))isolatedLayerId=null;
@@ -2876,6 +2875,11 @@ async function load(id,{initialLayer,restoring=false}={}){
   setLayerSearch(false,false);
   pendingBackupId=null;
   collapsedFolders=new Set();
+  collapsedEffects.clear();
+  try{
+    const stored=JSON.parse(localStorage.getItem('arachne-effect-folds-'+id));
+    if(Array.isArray(stored))for(const key of stored)if(typeof key==='string')collapsedEffects.add(key);
+  }catch{}
   try{
     const stored=JSON.parse(localStorage.getItem('arachne-paint-folders-'+id));
     if(Array.isArray(stored))collapsedFolders=new Set(stored);
@@ -4123,12 +4127,12 @@ function renderCanvasChrome(){
   const activeItem=selection.size===1?layer():null;
   const singleEditable=!!doc&&!busy&&!!activeItem&&!lockOwner(activeItem)&&!uvSelection.isTransforming();
   $('add-layer-mask').disabled=!singleEditable;
-  $('add-layer-effect').disabled=!singleEditable||(activeItem?.maskEffects?.length||0)>=maskEffectLimit;
+  $('add-layer-effect').disabled=!singleEditable||((activeItem?.maskEffects?.length||0)>=maskEffectLimit&&
+    (!activeItem.channels?.color||(activeItem.layerEffects?.length||0)>=maskEffectLimit));
   const deleteBtn=$('delete-material-layer');
   deleteBtn.disabled=!doc||busy||!selectedItems.length||selectedItems.some(lockOwner)||uvSelection.isTransforming();
-  const deleteHint=activeItem&&paintTarget==='mask'
-    ?(activeMaskEffect?.layerId===activeItem.id?'删除选中的蒙版效果 · Delete':hasLayerMask(activeItem)?'删除选中的蒙版 · Delete':'删除所选图层 · Delete')
-    :'删除所选图层 · Delete';
+  const deleteHint=activeItem&&selectedEffectId()?(paintTarget==='mask'?'删除选中的蒙版效果 · Delete':'删除选中的颜色滤镜 · Delete'):
+    activeItem&&paintTarget==='mask'&&hasLayerMask(activeItem)?'删除选中的蒙版 · Delete':'删除所选图层 · Delete';
   deleteBtn.title=deleteHint;deleteBtn.setAttribute('aria-label',deleteHint);
   renderPaintColors();
   const kind=$('uv-view').dataset.selectionTool;
@@ -4364,7 +4368,7 @@ areaSystem=setupPaintAreas({read:()=>doc,focusMaterial,initial:workArea,restoreA
   colorPair:target=>paintColors.pair(target),setColor:(target,slot,value)=>changePaintColors(()=>paintColors.set(target,slot,value),target),
   colorKey:(key,target)=>changePaintColors(target=>key==='x'?paintColors.swap(target):paintColors.reset(target),target),
   workspaceChanged:(name,animate=true)=>workspaceMotion.sync(name,{animate}),
-  contextChanged:renderAssetRoles,renderProperties,propertyKey:()=>[doc?.id,doc?.revision,doc?.source.material,selected,paintTarget,activeMaskEffect?.layerId===selected?activeMaskEffect.effectId:'',selection.size,workArea],propertyTarget:()=>({layerId:selected,target:paintTarget,effectId:activeMaskEffect?.layerId===selected?activeMaskEffect.effectId:null,multiple:selection.size>1}),
+  contextChanged:renderAssetRoles,renderProperties,propertyKey:()=>[doc?.id,doc?.revision,doc?.source.material,selected,paintTarget,selectedEffectId(),selection.size,workArea],propertyTarget:()=>({layerId:selected,target:paintTarget,effectId:selectedEffectId(),multiple:selection.size>1}),
   viewAsset:showAsset,error:message=>$('status').textContent=message,remember:rememberWorkbenchSession,
   activateImage:()=>!!doc&&selectWorkArea('drawing'),
   releaseImage:()=>{surfaceTools.cancel();uvSelection.stop();},

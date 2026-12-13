@@ -73,6 +73,17 @@ test('mask thumbnail caches ignore paint color/opacity but invalidate changed ma
   assert.equal(maskKey(doc,anchored),maskKey(doc,{...anchored,maskEffects:[{...anchored.maskEffects[0],id:'copy'}]}));
 });
 
+test('layer previews select enabled channels and isolate mask and document caches',()=>{
+  const layer={id:'fill',kind:'fill',channels:{color:true,roughness:true},documentMaps:{color:'drawing'}};
+  const doc={id:'example',source:{files:{}},paint:{layers:[layer]}};
+  const entry=(channel,mask=false,revision=1)=>planMaterialThumbnails({...doc,revision},[{id:layer.id,mask,channel}]).entries[0];
+  assert.equal(entry('roughness').channel,'roughness');
+  assert.equal(entry('metallic').channel,'color');
+  assert.notEqual(entry('roughness').key,entry('color').key);
+  assert.equal(entry('roughness',true).key,entry('color',true).key);
+  assert.notEqual(entry('color').key,entry('color',false,2).key);
+});
+
 test('material thumbnails resume after painting and drop obsolete work on a revision switch',()=>{
   const layer={id:'paint',kind:'paint',maskStrokes:[],channels:{roughness:true,normal:true}};
   const doc={id:'fixture',revision:1,source:{files:{}},paint:{layers:[layer]}};

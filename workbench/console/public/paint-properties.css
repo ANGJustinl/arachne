@@ -196,3 +196,9 @@
 
 :is(#properties,form.editor-properties).property-inspector .property-channel :is(select,.custom-select-button){min-height:26px;font-size:13px}
 @container(max-width:280px){:is(#properties,form.editor-properties).property-inspector .property-channel-switches{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.property-layer-targets{display:flex;align-items:center;padding:2px;background:#1c1c1c;border-radius:5px}
+#workspace .property-layer-targets>button{
+  padding:2px 7px;min-height:20px;min-width:0;background:transparent;color:#bbb;border:0;border-radius:3px;font-size:11px
+}
+#workspace .property-layer-targets>button:is(:hover,[aria-pressed=true]){background:#414141;color:#fff}
+#workspace .property-layer-targets>button[aria-pressed=true]{background:#36557e}

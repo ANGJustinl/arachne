@@ -31,6 +31,15 @@ Right-click a layer folder and choose 保存为智能材质. Double-click it in 
 
 {{development}}
 
+## Edit effects in the layer stack
+
+Choose a channel above the stack and hover over a thumbnail for a larger preview. A dash indicates a disabled channel. All channels shows the first enabled channel on each layer. Switch between the layer and its mask in the inspector header.
+
+Click the count beside a thumbnail to expand or collapse effects. This preference stays on this device. Color filters show 颜色, while mask effects show a blend mode. Click a name to edit parameters. Delete removes the selected effect only.
+
+- Drag a layer name or content thumbnail to reorder layers. Drag a mask to move it or hold Alt to copy it.
+- Within one layer and effect type, drag an effect name or inspector grip to reorder, or hold Alt to copy. You can drag between these views. Effects run from bottom to top.
+
 ## Share a finish across texture sets
 
 Right-click a fill layer and instance it into one or all other texture sets. For example, create a camouflage fill in Porcelain and link it to Signal and Graphite on M-01. Editing color, maps, roughness, blending, opacity, color filters or projection on any instance updates the others.

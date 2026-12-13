@@ -637,7 +637,7 @@ body:has(#mask-editor.surface-mask[open]) #viewport canvas{cursor:crosshair}
 /* Selected controls use the shipped semibold face; regular labels stay 400. */
 .paint-menubar button[aria-pressed=true],.workspace-switch button[aria-pressed=true],.model-object-name[aria-pressed=true],.layer-select[aria-pressed=true]{font-weight:600}
 
-.layer-thumb canvas[data-layer-preview]{display:block;width:100%;height:100%;object-fit:contain;background:#383838}.layer-thumb[data-thumbnail-state=loading] canvas,.layer-thumb[data-thumbnail-state=failed] canvas{opacity:.45}.layer-thumb[data-thumbnail-state=failed]{outline:1px dashed #777}
+.layer-thumb canvas[data-layer-preview]{display:block;width:100%;height:100%;object-fit:contain;background:#383838}.layer-thumb[data-thumbnail-state=loading] canvas,.layer-thumb[data-thumbnail-state=failed] canvas{opacity:.45}.layer-thumb[data-thumbnail-state=failed]{background:#503536}
 
 #paint-text-dialog .paint-text-fields{grid-template-columns:repeat(auto-fit,minmax(102px,1fr))}
 .paint-text-effects{display:grid;gap:2px}

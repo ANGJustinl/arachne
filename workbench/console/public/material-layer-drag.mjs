@@ -6,6 +6,12 @@ const mime='application/x-arachne-material-layer';
 const maskMime='application/x-arachne-material-mask';
 
 export function materialLayerDrop(layers,ids,targetId,zone){
+  if(targetId===null){
+    // The end pad sits below the lowest root row. Skip selected siblings.
+    targetId=layers.find(layer=>layerParent(layer)===null&&!ids.includes(layer.id))?.id;
+    if(!targetId)return null;
+    zone='below';
+  }
   return planMaterialLayers('materialDrop',layers,{ids,targetId,placement:zone});
 }
 
@@ -19,7 +25,7 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
     marker=null;
     location?.remove();location=null;
   }
-  function showShelfDestination(row,drop){
+  function showDestination(row,drop){
     const header=row.closest('.editor-area')?.querySelector(':scope > .area-header');
     if(!header)return;
     const layers=read().paint.layers,folders=[];
@@ -52,13 +58,13 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
   function findDrop(event,row,id){
     if(!session||!event.dataTransfer.types.includes(mime))return null;
     const doc=read();
-    if(!doc||!canDrag()||session.origin.id!==doc.id||session.origin.revision!==doc.revision||!session.source.isConnected){
+    if(!doc||!canDrag()||session.origin.id!==doc.id||session.origin.revision!==doc.revision||session.slot!==doc.textureSetName||!session.source.isConnected){
       cancel();
       return null;
     }
     const target=doc.paint.layers.find(layer=>layer.id===id);
-    if(!target)return null;
-    const zone=dropZone(event,row,target);
+    if(!target&&id!==null)return null;
+    const zone=target?dropZone(event,row,target):'above';
     if(session.last?.id===id&&session.last.zone===zone)return session.last;
     return session.last={id,zone,operation:materialLayerDrop(doc.paint.layers,session.ids,id,zone)};
   }
@@ -71,7 +77,7 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
   function findMaskDrop(event,id){
     const doc=read(),sourceId=session?.mask;
     if(!doc||!sourceId||sourceId===id||!canDrag()||!session.source.isConnected||
-       doc.id!==session.origin.id||doc.revision!==session.origin.revision)return null;
+       doc.id!==session.origin.id||doc.revision!==session.origin.revision||session.slot!==doc.textureSetName)return null;
     const layers=doc.paint.layers,target=layers.find(layer=>layer.id===id),source=layers.find(layer=>layer.id===sourceId);
     const copy=event.altKey;
     if(!target||!hasMaterialMask(source)||layerLockOwner(layers,target)||!copy&&layerLockOwner(layers,source))return null;
@@ -88,7 +94,7 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
         return;
       }
       cancel();
-      session={origin:{id:doc.id,revision:doc.revision},ids,source:row,last:null};
+      session={origin:{id:doc.id,revision:doc.revision},slot:doc.textureSetName,ids,source:row,last:null};
       row.dataset.dragging='';
       event.dataTransfer.setData(mime,id);
       event.dataTransfer.effectAllowed='move';
@@ -100,7 +106,7 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
         const doc=read(),layer=doc?.paint.layers.find(item=>item.id===id);
         if(!doc||!hasMaterialMask(layer)||!canDrag()){event.preventDefault();return;}
         cancel();
-        session={origin:{id:doc.id,revision:doc.revision},mask:id,source:row};
+        session={origin:{id:doc.id,revision:doc.revision},slot:doc.textureSetName,mask:id,source:row};
         row.dataset.dragging='';
         event.dataTransfer.setData(maskMime,id);
         event.dataTransfer.effectAllowed=layerLockOwner(doc.paint.layers,layer)?'copy':'copyMove';
@@ -126,7 +132,8 @@ export function createMaterialLayerDrag({read,selection,canDrag,commit,applyShel
       event.dataTransfer.dropEffect=shelf||drop.operation?.copy?'copy':'move';
       if(row.dataset.layerDrop!==drop.zone){
         row.dataset.layerDrop=drop.zone;
-        if(shelf)showShelfDestination(row,drop);
+        if(shelf)showDestination(row,drop);
+        else if(drop.zone!=='mask')showDestination(row,{...drop.operation,targetId:id,zone:drop.zone});
       }
       if(marker!==row){
         marker=row;

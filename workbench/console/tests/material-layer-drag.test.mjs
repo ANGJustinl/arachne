@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {effectDestination} from '../public/material-effect-drag.mjs';
 import {materialLayerDrop} from '../public/material-layer-drag.mjs';
 import {applyMaterialLayerArrangement,editMaterialProperties,planMaterialLayers} from '../public/material-layer-plan.mjs';
 import {paintAnchorSources} from '../public/paint-layer-tree.mjs';
@@ -12,12 +13,30 @@ import {newMaskEffect} from '../public/paint-mask-effects.mjs';
 import {validateProjectPaint} from '../paint.mjs';
 import {applyMaterialLayers} from '../public/uv-selection-geometry.mjs';
 
+test('effect drops use bottom-up order, skip unchanged slots and enforce the copy limit',()=>{
+  assert.equal(effectDestination(3,0,2,true,false),2);
+  assert.equal(effectDestination(3,2,0,false,false),0);
+  assert.equal(effectDestination(3,1,2,false,false),null);
+  assert.equal(effectDestination(3,1,1,true,false),null);
+  assert.equal(effectDestination(3,1,1,true,true),2);
+  assert.equal(effectDestination(12,0,1,true,true),null);
+  assert.equal(effectDestination(12,0,1,true,false),1);
+  assert.equal(effectDestination(2,2,1,true,false),null);
+});
+
 const layers=[
   {id:'bottom',kind:'fill'},{id:'middle',kind:'fill'},
   {id:'folder',kind:'group'},{id:'child',kind:'paint',parentId:'folder'},
   {id:'nested',kind:'group',parentId:'folder'},
   {id:'locked',kind:'group',locked:true},{id:'inherited',kind:'paint',parentId:'locked'}
 ];
+
+test('dragging below the stack moves to the root and skips unchanged ordering',()=>{
+  assert.deepEqual(materialLayerDrop(layers,['child'],null,'above'),
+    {op:'arrange',ids:['child'],parentId:null,anchorId:'bottom',placement:'below'});
+  assert.equal(materialLayerDrop(layers,['bottom'],null,'above'),null);
+  assert.equal(materialLayerDrop(layers,['inherited'],null,'above'),null);
+});
 
 test('material drag computes a single sibling reorder or parent change in paint order',()=>{
   assert.deepEqual(materialLayerDrop(layers,['bottom','middle'],'folder','inside'),

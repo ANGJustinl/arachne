@@ -11,7 +11,7 @@ const ATTRIBUTES: &str = "不支持的属性";
 const LAYER: &str = "图层属性无效";
 const STACK: &str = "底层或图层数量无效";
 const LEGACY: &[&str] = &["color", "metallic", "roughness"];
-const EFFECT_LIMIT: usize = 12;
+pub(crate) const EFFECT_LIMIT: usize = 12;
 
 pub(super) const MASK_FIELDS: &[&str] = &[
     "mask",

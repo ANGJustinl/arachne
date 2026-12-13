@@ -58,6 +58,8 @@ pub(super) enum Request<'a> {
 pub(super) struct Target {
     id: String,
     mask: bool,
+    #[serde(skip_serializing)]
+    channel: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -143,10 +145,16 @@ fn item(
             hash_part(&mut hash, raw(graphs, &material));
         }
         let channels: Fields<'_> = serde_json::from_str(raw(layer, "channels")).unwrap_or_default();
-        paint_channels()
-            .keys()
-            .find(|key| raw(&channels, key) == "true")
-            .map_or_else(|| "color".into(), Clone::clone)
+        let names = paint_channels();
+        let channel = target.channel.as_ref()
+            .filter(|key| names.contains_key(*key) && raw(&channels, key) == "true")
+            .or_else(|| names.keys().find(|key| raw(&channels, key) == "true"))
+            .map_or_else(|| "color".into(), Clone::clone);
+        hash_part(&mut hash, &channel);
+        if raw(layer, "documentMaps") != "null" {
+            hash_part(&mut hash, &revision.unwrap_or_default().to_string());
+        }
+        channel
     };
     Item {
         target,
@@ -196,7 +204,7 @@ pub(super) fn process(request: Request<'_>) -> Value {
                 .collect();
             STATE.with_borrow_mut(|state| {
                 let entries: Vec<_> = items.iter().map(|item| {
-                    json!({"id":item.target.id,"mask":item.target.mask,"key":item.key,"ready":state.cached.contains(&item.key)})
+                    json!({"id":item.target.id,"mask":item.target.mask,"channel":item.channel,"key":item.key,"ready":state.cached.contains(&item.key)})
                 }).collect();
                 if schedule {
                     state.desired = items.into_iter().filter(|item| !state.cached.contains(&item.key))
