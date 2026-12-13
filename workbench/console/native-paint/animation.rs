@@ -1,4 +1,6 @@
 //! The clip is project data. Preview, output and the CLI share frame evaluation.
+#[path = "animation_motion.rs"]
+mod motion;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -10,6 +12,16 @@ pub struct Clip {
     pub end: u32,
     pub fps: u32,
     tracks: Vec<Track>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bones: Vec<motion::Bone>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    shapes: Vec<motion::Shape>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    strips: Vec<motion::Strip>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    drivers: Vec<motion::Driver>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    audio: Option<motion::Sound>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     markers: Vec<Marker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -147,7 +159,9 @@ fn valid(kind: &str, v: &[f64]) -> bool {
             v.len() == 4 && v[3] >= 0. && v[3] <= 20. && v[..3].iter().all(|x| x.abs() <= 12.)
         }
         "material" => v.len() == 2 && v.iter().all(|x| (0.0..=1.).contains(x)),
-        "opacity" => v.len() == 1 && (0.0..=1.).contains(&v[0]),
+        "bone" => v.len() == 6,
+        "ik" => v.len() == 3,
+        "shape" | "opacity" => v.len() == 1 && (0.0..=1.).contains(&v[0]),
         _ => false,
     }
 }
@@ -181,9 +195,16 @@ impl Clip {
         }
         let mut seen = HashSet::new();
         let mut parents = HashMap::new();
-        for t in &mut clip.tracks {
+        clip.validate_motion()?;
+        let main_count = clip.tracks.len();
+        for (idx, t) in clip
+            .tracks
+            .iter_mut()
+            .chain(clip.strips.iter_mut().map(|s| &mut s.action))
+            .enumerate()
+        {
             if !name(&t.target)
-                || !seen.insert((&t.kind, &t.target))
+                || idx < main_count && !seen.insert((&t.kind, &t.target))
                 || (t.kind == "camera" && t.target != "view")
                 || t.keys.is_empty()
             {
@@ -310,6 +331,7 @@ impl Clip {
         if let Some(m) = cut.filter(|_| !solo && !self.tracks.iter().any(|t| t.kind == "camera")) {
             result.push(json!({"kind":"camera","target":"view","values":m.camera}));
         }
+        self.compose(frame, &mut result);
         Value::Array(result)
     }
 }
@@ -445,7 +467,7 @@ impl Track {
                     *v = v.max(0.0001)
                 }
             }
-            "material" | "opacity" => {
+            "material" | "opacity" | "shape" => {
                 for v in &mut out {
                     *v = v.clamp(0., 1.)
                 }

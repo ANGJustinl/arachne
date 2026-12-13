@@ -136,3 +136,20 @@ dialog.motion-export{color:#eee;background:#2b2b2e;width:min(350px,94vw);border:
   .motion-body{--motion-side:181px}
 }
 .motion-export .motion-row[hidden]{display:none}
+
+.motion-tabs{display:flex;align-items:center;gap:2px;padding:5px 6px;background:#232324;flex:none;overflow:auto;scrollbar-width:thin}
+#workspace .motion-tabs button{flex:1;white-space:nowrap;border:0;border-radius:4px;background:transparent;color:#bbb;min-width:max-content;font:12px system-ui;padding:4px 6px}
+#workspace .motion-tabs button:hover{background:#353538;color:white}
+#workspace .motion-tabs button[aria-pressed=true],#workspace .motion-studio button.motion-primary{background:#406ca9;color:white}
+.motion-controls{display:flex;gap:5px;align-items:center;min-width:0;margin:6px 0}
+.motion-controls>*{flex:1;min-width:0}
+.motion-studio .motion-row{margin-bottom:7px}
+.motion-studio .motion-tip{line-height:1.65;margin:8px 0}
+.motion-studio input[type=text]{background:#39393b;border:none;outline:none;box-shadow:none;border-radius:4px;color:#eee;padding:6px;min-width:0}
+.motion-studio h4{overflow-wrap:anywhere}
+.motion-brush{position:absolute;inset:0;z-index:20;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.motion-wave,.motion-sound{height:38px;flex:none;background:#203735}
+.motion-sound{font:12px/38px system-ui;color:#97dcc7;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-left:10px}
+.motion-wave{position:absolute;left:0;bottom:0;width:100%;cursor:crosshair}
+.motion-plot:has(.motion-wave:not([hidden])) .motion-sheet{height:calc(100% - 38px)}
+.motion-inspector[hidden],.motion-wave[hidden],.motion-sound[hidden]{display:none}

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {withSkin} from './animation-skin.mjs';
 
 export const packCamera=c=>[...c.eye,...c.target,...c.up,c.fov,c.orthoHeight,Number(c.projection==='orthographic')];
 export function unpackCamera(v){
@@ -17,6 +18,9 @@ export function animatedLights(lighting,pose){
 // is ever written back to a modeling command, GLB, or the selection history.
 export function drawPose(root,materials,bounds,pose,draw){
   if(!root||!pose?.length)return draw();
+  return withSkin(root,pose,()=>drawObjects(root,materials,bounds,pose,draw));
+}
+function drawObjects(root,materials,bounds,pose,draw){
   const objects=new Map(),saved=[],pbr=[],changes=new Map(),delta=new Map();
   try{
     for(const {kind,target,values:v,parent} of pose){

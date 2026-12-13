@@ -1,4 +1,5 @@
 import {animationFrames} from './paint-delivery-options.mjs';
+import {mountStudio} from './animation-studio.mjs';
 import {hasChannel} from './animation-keys.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
@@ -33,6 +34,8 @@ function num(name,v,min,max,step,handler){
 }
 const xyz=(name,i,min=-100000,max=100000)=>['X','Y','Z'].map((axis,j)=>[name+' '+axis,i+j,min,max]);
 const groups={
+  bone:[...xyz('骨骼位移',0),...xyz('骨骼旋转 °',3)],
+  ik:xyz('末端位置',0),shape:[['形态影响',0,0,1]],
   object:[...xyz('位置',0),...xyz('旋转 °',3),...xyz('缩放',6,.0001)],
   camera:[...xyz('位置',0),...xyz('目标',3),['视场角 °',9,5,120],['正交高度',10,.0001,100000]],
   light:[...xyz('位置',0,-12,12),['强度',3,0,20]],
@@ -82,10 +85,12 @@ function constraints(body,s){
 function inspector(ctx,s){
   const body=el('div','motion-inspector editor-scroll');ctx.host.append(body);
   const counter=el('span','motion-time');ctx.tools.append(counter);
+  const studio=mountStudio(ctx,s,body,groups,{button,field,select,num,el});
   let signature='',inputs=[],insert,remove,mode;
   function sync(reason){
     const {kind,target}=s.current;
     counter.textContent='帧 '+s.frame;
+    studio.sync(reason);
     const token=JSON.stringify([kind,target,s.document?.id,s.document?.revision]);
     if(body.dataset.kind!==kind){body.scrollTop=0;body.dataset.kind=kind;}
     if(token!==signature||reason==='all'){
@@ -93,7 +98,7 @@ function inspector(ctx,s){
       field(body,'动画目标',select('动画目标',Object.entries(labels),kind,k=>s.select(k)));
       if(kind!=='camera')field(body,'名称',select('目标名称',s.entries(kind),target,t=>s.select(kind,t)));
       if(!target||!s.entries(kind).some(([k])=>k===target)){
-        body.append(el('p','motion-tip',kind==='light'?'请先在建模区添加自定义灯光':'当前目标不可用'));
+        body.append(el('p','motion-tip',({bone:'在「绑定」里为物体添加骨骼',ik:'在「绑定」中启用 IK 并设置链长',shape:'在「形态」中创建形态键'})[kind]||(kind==='light'?'请先在建模区添加自定义灯光':'当前目标不可用')));
         if(s.track())body.append(button('移除失效轨道',()=>s.write({...s.clip,tracks:s.clip.tracks.filter(t=>!same(t,s.current))})));
         body.querySelectorAll('select').forEach(n=>enhanceSelectMenu(n));
         insert=null;return;
@@ -107,6 +112,11 @@ function inspector(ctx,s){
         });
         field(body,'取景机位',pick);
         body.append(button('采集当前视角',()=>{s.capture();pick.value='';syncSelectMenu(pick);},'motion-wide'));
+      }
+      if(kind==='ik'){
+        const move=button('移动末端 G',()=>s.transform('translate'),'motion-wide');move.dataset.transform='translate';
+        move.disabled=!!s.track()?.locked;body.append(move);
+        if(!s.clip.bones.find(b=>b.id===target)?.chain)body.append(el('p','motion-tip','当前为 FK，先在绑定中增加 IK 链长。'));
       }
       if(kind==='object'&&target!=='*'){
         field(body,'跟随父物体',select('跟随父物体',[['','无'],...s.entries('object').filter(([k])=>k!=='*'&&k!==target)],s.parent,v=>s.setParent(v)));
@@ -155,6 +165,7 @@ function inspector(ctx,s){
     insert.textContent=(s.dirty?'● ':'')+(s.key()?'更新关键帧':'插入关键帧');
     remove.disabled=locked||!s.key();mode.value=s.mode;syncSelectMenu(mode);
   }
+  sync.dispose=studio.dispose;
   return sync;
 }
 

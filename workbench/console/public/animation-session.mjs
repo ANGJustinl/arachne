@@ -1,8 +1,9 @@
 import {channelKey,arrangeKeys,splitKeys,keyId,hasChannel} from './animation-keys.mjs';
 import {animationFrames,sampleAnimation} from './paint-delivery-options.mjs';
+import {soundtrack} from './animation-audio.mjs';
 import {packCamera} from './animation-view.mjs';
 
-export const labels={camera:'摄像机',object:'物体',light:'灯光',material:'材质',opacity:'图层不透明度'};
+export const labels={camera:'摄像机',object:'物体',light:'灯光',material:'材质',opacity:'图层不透明度',bone:'骨骼 · FK',ik:'末端目标 · IK',shape:'形态键'};
 export const interpolation={smooth:'缓入缓出',linear:'线性',step:'恒定',in:'缓入',out:'缓出',bezier:'贝塞尔'};
 export const blankClip=()=>({start:1,end:120,fps:24,tracks:[]});
 const unit=[0,0,0,0,0,0,1,1,1];
@@ -24,6 +25,7 @@ export function createSession(project,getView,error){
   let auto=false,tool='',trail=false,batch,paintKey='',resolved,rest,readyTargets;
   let selection=new Set(),clipboard=[],preCut;
   let inactiveCache,filter='';
+  const audio=soundtrack();
   const listeners=new Set(),doc=()=>project.document;
   const track=()=>clip.tracks.find(t=>same(t,current));
   const key=()=>track()?.keys.find(k=>k.frame===frame);
@@ -32,6 +34,8 @@ export function createSession(project,getView,error){
   function entries(kind){
     const d=doc(),p=d?.paint;
     switch(kind){
+      case 'bone':case 'ik':return (clip.bones||[]).map(b=>[b.id,b.name]);
+      case 'shape':return (clip.shapes||[]).map(b=>[b.id,b.name]);
       case 'camera':return [['view','活动视图']];
       case 'object':return [['*','整个模型'],...(project.scene?.sceneItems||[]).map(o=>[o.label,p?.objectNames?.[o.label]||o.label])];
       case 'light':return lights().map(o=>[o.id,o.name]);
@@ -47,13 +51,16 @@ export function createSession(project,getView,error){
     if(found)return found.values;
     if(track()){
       if(inactiveCache?.t!==track()||inactiveCache.frame!==frame)
-        inactiveCache={t:track(),frame,values:sampleAnimation({...clip,markers:[],tracks:[{...track(),muted:false}]},frame)[0].values};
+        inactiveCache={t:track(),frame,values:sampleAnimation({...clip,markers:[],strips:[],drivers:[],tracks:[{...track(),muted:false}]},frame).find(p=>same(p,current))?.values??initial()};
       return inactiveCache.values;
     }
     return initial();
   }
   function initial(){
     const {kind,target}=current;
+    if(kind==='bone')return [0,0,0,0,0,0];
+    if(kind==='shape')return [0];
+    if(kind==='ik')return clip.bones?.find(b=>b.id===target)?.tail||[0,0,0];
     if(kind==='camera')return packCamera(camera());
     if(kind==='light'){
       const l=lights().find(o=>o.id===target);return l?[...l.position,l.intensity]:[0,1,0,1];
@@ -63,7 +70,7 @@ export function createSession(project,getView,error){
     return unit;
   }
   function stop(){
-    playback++;cancelAnimationFrame(raf);
+    playback++;cancelAnimationFrame(raf);audio.stop();
     if(playing){playing=false;tell('play');preview();}
   }
   function sample(){
@@ -72,7 +79,7 @@ export function createSession(project,getView,error){
       const camera=doc()?.paint.renderBookmarks?.find(b=>b.id===m.bookmark)?.camera;
       return camera?{...m,camera:packCamera(camera)}:m;
     })};
-    if(!clip.tracks.length&&!clip.markers?.length)pose=[];
+    if(!clip.tracks.length&&!clip.markers?.length&&!clip.bones?.length)pose=[];
     else if(batch&&frame>=batch.start&&frame<batch.start+batch.data.length)pose=batch.data[frame-batch.start];
     else if(playing||exporting){
       const count=Math.min(32,clip.end-frame+1,Math.ceil(512/Math.max(1,clip.tracks.length)));
@@ -93,7 +100,12 @@ export function createSession(project,getView,error){
     if(view!==previousView){paintKey='';previousView?.animationTools?.(null);}
     previousView=view;
     const active=track(),enabled=!active?.muted&&(active?.solo||!clip.tracks.some(t=>t.solo));
-    const next=draft&&enabled?[...pose.filter(p=>!same(p,current)),{...current,values:draft,parent:parent||null,aim:active?.aim}]:pose;
+    let next=draft&&enabled?[...pose.filter(p=>!same(p,current)),{...current,values:draft,parent:parent||null,aim:active?.aim}]:pose;
+    if(draft&&enabled&&['bone','ik'].includes(current.kind)){
+      const keys=[{frame,values:draft,interpolation:'linear'}];
+      const t={...current,keys,solo:active?.solo};
+      next=sampleAnimation({...resolved,tracks:[...clip.tracks.filter(k=>!same(k,current)),t]},frame);
+    }
     const token=++generation;
     controller?.abort();
     const operations=[];
@@ -104,15 +116,20 @@ export function createSession(project,getView,error){
       return readyTargets.get(kind).has(id);
     };
     for(const t of next){
+      if(t.kind==='bone'||t.kind==='shape'){
+        const binding=(t.kind==='bone'?clip.bones:clip.shapes)?.find(b=>b.id===t.target);
+        if(binding&&!available('object',binding.object))absent.push(binding.object);
+      }
       if(!available(t.kind,t.target)){absent.push(t.target);continue;}
       for(const id of [t.parent,t.aim])if(id&&!available('object',id))absent.push(id);
       if(t.kind==='opacity')operations.push({id:t.target,opacity:t.values[0]});
     }
+    for(const item of [...clip.bones||[],...clip.shapes||[]])if(!available('object',item.object))absent.push(item.object);
     missing=absent.length?'未找到动画目标 · '+absent.join('、'):'';
     if(exporting&&missing)throw Error(missing);
-    view.animationFrame(next,playing);
+    view.animationFrame(next,playing,clip);
     view.animationTools?.(exporting||playing||!current.target?null:{
-      current,tool:track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
+      current,pose:next,tool:track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
       update:(v,indices,done)=>api.edit(v,indices,done)
     });
     if(!operations.length){paintKey='';view.setAnimationPaint(null);return;}
@@ -138,6 +155,7 @@ export function createSession(project,getView,error){
   function select(kind,target){
     if(exporting)return;
     stop();
+    if(kind!==current.kind)tool='';
     current={kind,target:target??entries(kind)[0]?.[0]??''};
     seek(frame,'all');
   }
@@ -161,7 +179,7 @@ export function createSession(project,getView,error){
     if(next.preview&&(next.preview[0]<next.start||next.preview[1]>next.end))next={...next,preview:undefined};
     try{
       const result=await project.commands([{op:'animation',clip:next}],project.origin());
-      if(!disposed&&result?.id===id){sync();seek(at,'all');}
+      if(!disposed&&result?.id===id){sync();seek(at,'all');return true;}
     }catch(e){error(e);seek(frame,'all');}finally{writing=false;}
   }
   function protect(t=track()){
@@ -199,12 +217,17 @@ export function createSession(project,getView,error){
     const [from,to]=clip.preview||[clip.start,clip.end];
     if(frame>=to||frame<from)seek(from);
     const run=++playback,base=frame,began=performance.now(),length=to-from+1;
+    const sound=(start,at)=>audio.start(clip.audio,start,clip.fps,at,to).catch(error);
+    let cycle=0;
+    sound(base,began);
     playing=true;tell('play');
     const tick=async now=>{
       if(!playing||disposed||run!==playback)return;
       let n=base+Math.floor(Math.max(0,now-began)*clip.fps/1000);
       if(n>to&&!loop){seek(to);stop();return;}
+      const round=Math.floor((n-from)/length);
       n=from+(n-from)%length;
+      if(cycle!==round){cycle=round;sound(from,began+(round*length+from-base)*1000/clip.fps);}
       if(n!==frame){
         frame=n;sample();tell('frame');
         try{await display();}catch(e){stop();error(e);return;}
@@ -291,6 +314,7 @@ export function createSession(project,getView,error){
     else if(k==='escape')shortcut=()=>{selection.clear();tool='';preview();tell('tool');};
     else if(local&&k==='m')shortcut=()=>marker();
     else if(local&&k==='d'&&e.shiftKey)shortcut=()=>{api.copy();api.paste(1);};
+    else if(!local&&current.kind==='ik'&&k==='g')shortcut=()=>transform('translate');
     else if(!local&&current.kind==='object'&&['g','r','s'].includes(k))shortcut=()=>transform(({g:'translate',r:'rotate',s:'scale'})[k]);
     else if(local&&selection.size&&['delete','backspace'].includes(k))shortcut=()=>batchEdit({remove:true});
     const fn=shortcut||(k===' '?play:k==='i'?save:k==='arrowleft'?()=>api.jump(-1,e.shiftKey):k==='arrowright'?()=>api.jump(1,e.shiftKey):
@@ -302,6 +326,7 @@ export function createSession(project,getView,error){
     get mode(){return mode;},get parent(){return parent;},get loop(){return loop;},get exporting(){return exporting;},
     get missing(){return missing;},get dirty(){return !!draft;},get document(){return doc();},
     title,entries,values,track,key,select,write,save,changeKey,play,stop,output,sync,
+    audio,getView,error,preview,
     patchTrack,marker,batchEdit,transform,
     get auto(){return auto;},get tool(){return tool;},get trail(){return trail;},
     toggleAuto(){auto=!auto;tell('tool');},
@@ -362,7 +387,7 @@ export function createSession(project,getView,error){
     },
     cancel(){cancelled=true;controller?.abort();},
     attach(fn){listeners.add(fn);return ()=>{listeners.delete(fn);if(!listeners.size){
-      disposed=true;stop();unsubscribe();api.cancel();window.removeEventListener('keydown',keys,true);
+      disposed=true;stop();audio.dispose();unsubscribe();api.cancel();window.removeEventListener('keydown',keys,true);
       previousView?.animationTools?.(null);previousView?.setAnimationPaint(null);previousView?.animationFrame(null);
     }};},
     get disposed(){return disposed;}

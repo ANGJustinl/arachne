@@ -5,7 +5,7 @@ import {workspaceIcons} from './workspace-icons.mjs';
 
 const row=27,top=29;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
-const trackIcons={camera:'renderCamera',object:'object',material:'material',light:'lightSun'};
+const trackIcons={bone:'move',ik:'fit',shape:'object',camera:'renderCamera',object:'object',material:'material',light:'lightSun'};
 const opacityIcon='<svg class="chrome-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m2 7 8-4 8 4-8 4zM2 10l8 4 8-4M2 13l8 4 8-4"/></svg>';
 
 // Keep the frame under the pointer fixed until the window hits a clip edge.
@@ -34,11 +34,14 @@ export function mountSheet(ctx,s,groups){
   filter.type='search';filter.placeholder='搜索通道';filter.setAttribute('aria-label','搜索动画通道');
   search.innerHTML=workspaceIcons.search;search.append(filter);
   const list=el('div','motion-tracks');side.append(search,list);
+  const wave=el('canvas','motion-wave');wave.setAttribute('aria-label','音频波形');
+  const sound=el('div','motion-sound');
+  side.append(sound);
   const canvas=el('canvas','motion-sheet'),g=canvas.getContext('2d');
   canvas.tabIndex=0;canvas.setAttribute('aria-label','关键帧时间轴');
   const empty=action('插入首个关键帧',s.save,workspaceIcons.plus);
   empty.className='motion-empty';empty.append('插入首个关键帧',el('kbd','','I'));
-  const plot=el('div','motion-plot');plot.append(canvas,empty);body.append(side,plot);
+  const plot=el('div','motion-plot');plot.append(canvas,empty,wave);body.append(side,plot);
   const footer=el('div','motion-foot'),clock=el('span','motion-clock'),help=el('span','motion-help');
   const zoom=el('div','motion-zoom'),reset=action('显示全部帧 · Home',fit,workspaceIcons.fit);
   const percent=action('恢复 100% 缩放',fit);
@@ -250,6 +253,24 @@ export function mountSheet(ctx,s,groups){
     g.beginPath();g.moveTo(px-5,22);g.lineTo(px,28);g.lineTo(px+5,22);g.fill();
     text(here,px-g.measureText(here).width/2,17,'#fff');
   }
+  let waveKey,previousAudio;
+  function drawWave(){
+    const a=s.clip.audio;
+    wave.hidden=sound.hidden=!a||graph;
+    if(wave.hidden)return;
+    const token=[w,range.start,range.end,s.clip.fps,left].join('/');
+    if(a===previousAudio&&token===waveKey)return;
+    previousAudio=a;waveKey=token;
+    sound.textContent='♫  '+a.name;sound.title=a.name;
+    wave.width=w;wave.height=38;
+    const c=wave.getContext('2d');
+    c.fillStyle=a.muted?'#777':'#6ecab0';
+    const scale=span*s.clip.fps*a.duration/Math.max(1,a.peaks.length);
+    for(let i=0;i<a.peaks.length;i++){
+      const amp=17*a.peaks[i];c.fillRect(x(a.start)+i*scale,19-amp,Math.max(1,scale),1+2*amp);
+    }
+  }
+  wave.onpointerdown=e=>{if(e.button===0)s.seek(inverse(e.offsetX));};
   function draw(reason){
     w=canvas.clientWidth;h=canvas.clientHeight;if(w<5||h<5)return;
     const ratio=devicePixelRatio||1;
@@ -265,7 +286,7 @@ export function mountSheet(ctx,s,groups){
     const pad=Math.max(18,Math.ceil(g.measureText(range.end).width/2)+8);
     left=graph?Math.min(76,w*.25):pad;
     span=Math.max(1,w-left-pad)/Math.max(1,range.end-range.start);
-    syncList(reason==='all');handles=[];points=[];
+    drawWave();syncList(reason==='all');handles=[];points=[];
     const here=drag?.n!=null?drag.next:s.frame;
     rect(0,0,w,h,'#212122');
     g.save();g.beginPath();g.rect(0,top,w,h-top);g.clip();
@@ -284,6 +305,11 @@ export function mountSheet(ctx,s,groups){
     else if(graph)curve(s.track()||{keys:[]});
     else rows((t,y)=>{
       const py=y+row/2,active=same(t,s.current);
+      if(t.axis==null)for(const strip of s.clip.strips||[])if(same(strip.action,t)){
+        const start=x(drag?.strip===strip?drag.start:strip.start),size=strip.length*span;
+        rect(start,py-11,size*strip.repeat,22,strip.muted?'#55555588':'#7655af88');
+        for(let j=Math.max(1,Math.ceil(-start/size));j<strip.repeat&&start+size*j<w;j++)rect(start+size*j,py-11,1,22,'#d9b0ff');
+      }
       if(t.keys.length>1){
         const begin=x(t.keys[0].frame),end=x(t.keys.at(-1).frame);
         rect(begin,py-2,end-begin,4,active?'#83a6d466':'#9b9da34a');
@@ -338,6 +364,12 @@ export function mountSheet(ctx,s,groups){
       const m=s.clip.markers?.find(m=>Math.abs(x(m.frame)-px)<=8);
       if(m){s.seek(m.frame);return;}
     }
+    if(!graph&&e.altKey&&py>=top){
+      const target=tracks[Math.floor((py-top+list.scrollTop)/row)];
+      const strip=target&&!target.locked&&target.axis==null&&s.clip.strips?.findLast(o=>
+        same(o.action,target)&&px>=x(o.start)&&px<x(o.start+o.length*o.repeat));
+      if(strip){drag={strip,start:strip.start,px};canvas.style.cursor='grabbing';return;}
+    }
     const handle=handles.find(p=>hit(p,px,py));
     if(handle){if(!s.track()?.locked)drag=handle;return;}
     const pt=py>=top&&points.find(p=>hit(p,px,py));
@@ -374,6 +406,10 @@ export function mountSheet(ctx,s,groups){
       if(hover!==n){hover=n;draw();}
       return;
     }
+    if(drag.strip){
+      drag.start=clamp(drag.strip.start+Math.round((e.offsetX-drag.px)/span),0,100000);
+      draw();return;
+    }
     if(drag.box){drag.box.splice(2,2,e.offsetX,e.offsetY);draw();return;}
     if(drag.side){
       drag.handle=[clamp((e.offsetX-drag.baseX)/drag.width,.001,.5),(drag.baseY-e.offsetY)*drag.scalar];
@@ -393,6 +429,9 @@ export function mountSheet(ctx,s,groups){
   };
   canvas.onpointerup=()=>{
     const old=drag;drag=null;canvas.style.cursor='crosshair';
+    if(old?.strip&&old.start!==old.strip.start&&s.clip.strips?.includes(old.strip)){
+      s.write({...s.clip,strips:s.clip.strips.map(o=>o===old.strip?{...o,start:old.start}:o)});
+    }
     if(old?.box){
       const [a,b,c,d]=old.box,set=new Set(old.base);
       for(const p of points)if(!p.t.locked&&(p.px-a)*(p.px-c)<=0&&(p.py-b)*(p.py-d)<=0)set.add(keyId(p.t,p.n,p.axis));

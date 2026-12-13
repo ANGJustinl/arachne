@@ -22,13 +22,45 @@ export function aimPoint(root,bounds,pose,name){
   return drawPose(root,new Map(),bounds,pose,()=>origin(obj,root,bounds));
 }
 
+// Wire octahedra in joint space. Reuse the buffer when scrubbing.
+function rigGuide(){
+  const positions=new T.BufferAttribute(new Float32Array(256*12*6),3);
+  const colors=new T.BufferAttribute(new Float32Array(positions.array.length),3);
+  const geo=new T.BufferGeometry().setAttribute('position',positions).setAttribute('color',colors);
+  const lines=new T.LineSegments(geo,new T.LineBasicMaterial({vertexColors:true,depthTest:false,depthWrite:false,transparent:true}));
+  lines.frustumCulled=false;lines.renderOrder=998;
+  function draw({clip,current,pose}){
+    const matrices=new Map(pose.filter(p=>p.matrix).map(p=>[p.target,new T.Matrix4().set(...p.matrix.flat(),0,0,0,1)]));
+    let index=0;
+    for(const b of clip.bones||[]){
+      const matrix=matrices.get(b.id);
+      if(!matrix)continue;
+      const point=v=>new T.Vector3(...v).applyMatrix4(matrix);
+      const head=point(b.head),tail=point(b.tail),center=head.clone().lerp(tail,.24);
+      const axis=tail.clone().sub(head),radius=axis.length()*.105;
+      const side=new T.Vector3().crossVectors(axis,Math.abs(axis.z)<.9*axis.length()?new T.Vector3(0,0,1):new T.Vector3(0,1,0)).setLength(radius);
+      const up=new T.Vector3().crossVectors(axis,side).setLength(radius);
+      const ring=[side,up,side.clone().negate(),up.clone().negate()].map(p=>p.add(center));
+      const color=new T.Color(b.id===current.target?0xffb04a:0x9dbde4);
+      ring.forEach((v,i)=>{
+        for(const p of [head,v,tail,v,v,ring[(i+1)%4]]){
+          positions.setXYZ(index,p.x,p.z,-p.y);colors.setXYZ(index++,color.r,color.g,color.b);
+        }
+      });
+    }
+    geo.setDrawRange(0,index);positions.needsUpdate=colors.needsUpdate=true;
+  }
+  return {lines,draw,dispose(){geo.dispose();lines.material.dispose();}};
+}
+
 export function motionTools({scene,canvas,getCamera,navigate,request}){
   const group=new T.Group(),pivot=new T.Object3D();
   group.userData.modelingDecorations=true;group.add(pivot);scene.add(group);
   const controls=new TransformControls(getCamera(),canvas);
   controls.setSize(.78);controls.attach(pivot);group.add(controls.getHelper());
   const line=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0xffb653,depthTest:false}));
-  line.renderOrder=999;group.add(line);
+  const rig=rigGuide();
+  line.renderOrder=999;group.add(line,rig.lines);
   let spec,center,prior,object,oldClip,oldRoot,oldTarget;
   const update=done=>{
     if(!spec||!prior)return;
@@ -57,10 +89,22 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
       spec=next;
       const {current,clip,values,tool,trail}=spec||{};
       const isObject=current?.kind==='object';
-      const show=!!root&&!!(isObject&&tool||trail&&(isObject||current?.kind==='camera'));
+      const isJoint=current?.kind==='bone'||current?.kind==='ik';
+      const show=!!root&&!!(isJoint||isObject&&tool||trail&&(isObject||current?.kind==='camera'));
       group.visible=show;
       controls.enabled=false;controls.getHelper().visible=false;
       if(!show){controls.axis=null;return;}
+      rig.lines.visible=isJoint;
+      if(isJoint){
+        line.visible=false;oldClip=null;rig.draw(spec);
+        if(current.kind==='ik'&&tool==='translate'){
+          controls.camera=getCamera();controls.setMode('translate');controls.setSpace('world');
+          center=new T.Vector3();pivot.position.set(values[0],values[2],-values[1]);
+          pivot.rotation.set(0,0,0);pivot.scale.setScalar(1);
+          controls.enabled=true;controls.getHelper().visible=true;
+        }else controls.axis=null;
+        return;
+      }
       const id=current.kind+'|'+current.target;
       const refresh=oldTarget!==id||oldRoot!==root||oldClip!==clip;
       if(refresh)object=isObject?target(root,current.target):null;
@@ -93,7 +137,7 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
       line.visible=points.length>1;
     },
     dispose(){
-      navigate(true);controls.dispose();group.removeFromParent();
+      navigate(true);rig.dispose();controls.dispose();group.removeFromParent();
       line.geometry.dispose();line.material.dispose();
     }
   };

@@ -1,0 +1,259 @@
+import * as T from 'three';
+import {animationFrames} from './paint-delivery-options.mjs';
+
+const RAD=Math.PI/180;
+const zUp=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),Math.PI/2);
+const yUp=zUp.clone().invert();
+const unwrap=(angle,prev)=>prev===undefined?angle:angle+360*Math.round((prev-angle)/360);
+const clean=name=>T.PropertyBinding.sanitizeNodeName(name.replace(/[",:\r\n]/g,'_'));
+const display=id=>id==='*'?'ArachneRoot':id;
+
+// Bake solved poses, including IK and strip influence. Exchange local motion
+// offsets, not the original mesh or the project's bind pose.
+export async function writeMotion(clip,type){
+  const count=clip.end-clip.start+1,rows=new Map(),names=new Set();
+  const bones=new Map(clip.bones?.map(b=>[b.id,b]));
+  const step=Math.min(32,Math.ceil(512/Math.max(1,clip.tracks.length)));
+  for(let start=clip.start;start<=clip.end;start+=step){
+    const batch=animationFrames({...clip,markers:[]},start,Math.min(step,clip.end-start+1));
+    for(const pose of batch){
+      const matrices=new Map(pose.filter(p=>p.matrix).map(p=>[p.target,new T.Matrix4().set(...p.matrix.flat(),0,0,0,1)]));
+      for(const p of pose){
+        if(!['object','bone'].includes(p.kind))continue;
+        const b=p.kind==='bone'?bones.get(p.target):null;
+        const id=p.kind+'/'+p.target;
+        if(!rows.has(id)){
+          const name=clean(b?.name||display(p.target));
+          if(!name||names.has(name))throw Error('导出名称为空或重复，请重命名 · '+name);
+          if(count*(rows.size+1)>500000)throw Error('烘焙帧数过多，请缩短帧范围');
+          names.add(name);rows.set(id,{name,translation:[],rotation:[],scale:[]});
+        }
+        const row=rows.get(id),v=p.values;
+        let q;
+        if(b){
+          const local=matrices.get(b.id).clone();
+          if(b.parent)local.premultiply(matrices.get(b.parent).clone().invert());
+          const head=new T.Vector3(...b.head);
+          row.translation.push(...head.clone().applyMatrix4(local).sub(head).applyQuaternion(yUp).toArray());
+          q=new T.Quaternion().setFromRotationMatrix(local).premultiply(yUp).multiply(zUp);
+        }else{
+          row.translation.push(v[0],v[2],-v[1]);
+          q=new T.Quaternion().setFromEuler(new T.Euler(v[3]*RAD,v[5]*RAD,-v[4]*RAD,'YZX'));
+          row.scale.push(v[6],v[8],v[7]);
+        }
+        const r=row.rotation;
+        if(r.length&&q.dot(new T.Quaternion().fromArray(r,r.length-4))<0)r.push(...q.toArray().map(v=>-v));
+        else r.push(...q.toArray());
+      }
+    }
+    if(!rows.size)throw Error('请先创建物体或骨骼动画');
+    if((start-clip.start)%(step*8)===0)await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  const times=Array.from({length:count},(_,i)=>i/clip.fps);
+  return type==='fbx'?fbx([...rows.values()],times):gltf([...rows.values()],times);
+}
+
+function gltf(rows,times){
+  const array=[],bufferViews=[],accessors=[],channels=[],samplers=[];
+  function add(data,type){
+    const bufferView=bufferViews.length;
+    bufferViews.push({buffer:0,byteLength:data.length*4,byteOffset:array.length*4});
+    for(const n of data)array.push(n);
+    const acc={bufferView,componentType:5126,count:times.length,type};
+    if(type==='SCALAR'){acc.min=[0];acc.max=[Math.fround(times.at(-1))];}
+    return accessors.push(acc)-1;
+  }
+  const input=add(times,'SCALAR');
+  rows.forEach((r,node)=>{
+    for(const path of ['translation','rotation','scale']){
+      if(!r[path].length)continue;
+      const output=add(r[path],path==='rotation'?'VEC4':'VEC3');
+      channels.push({target:{node,path},sampler:samplers.length});
+      samplers.push({input,output,interpolation:'LINEAR'});
+    }
+  });
+  const bytes=new Uint8Array(new Float32Array(array).buffer);
+  let base64='';
+  for(let i=0;i<bytes.length;i+=24576)base64+=btoa(String.fromCharCode(...bytes.subarray(i,i+24576)));
+  const json={asset:{version:'2.0',generator:'Arachne'},scene:0,scenes:[{nodes:rows.map((_,i)=>i)}],
+    nodes:rows.map(({name})=>({name})),animations:[{name:'Motion',channels,samplers}],accessors,bufferViews,
+    buffers:[{uri:'data:application/octet-stream;base64,'+base64,byteLength:bytes.length}]};
+  return new Blob([JSON.stringify(json)],{type:'model/gltf+json'});
+}
+// Binary FBX 7.4. Offsets are absolute, node headers are patched once all
+// children have been emitted. Store translations in FBX's default centimetres.
+function fbx(rows,times){
+  const encoder=new TextEncoder(),chunks=[];
+  let offset=0,serial=0;
+  function put(bytes){chunks.push(bytes);offset+=bytes.byteLength;}
+  const u32=n=>new Uint32Array([n]),long=n=>new BigInt64Array([BigInt(n)]),real=n=>new Float64Array([n]);
+  function field(v){
+    const str=typeof v==='string';
+    const type=str?'S':v instanceof Uint32Array?'I':v instanceof BigInt64Array?'L':
+      v instanceof Float64Array?'D':v instanceof Float32Array?'f':v instanceof Int32Array?'i':'l';
+    put(Uint8Array.of(type.charCodeAt(0)));
+    if(str){const b=encoder.encode(v);put(u32(b.length));put(b);return;}
+    if(type===type.toLowerCase())put(new Uint32Array([v.length,0,v.byteLength]));
+    put(type==='l'?v.data:v);
+  }
+  function node(name,args,children){
+    const tag=encoder.encode(name),header=new Uint32Array(3);
+    put(header);put(Uint8Array.of(tag.length));put(tag);
+    const start=offset;
+    for(const arg of args)field(arg);
+    header[1]=args.length;header[2]=offset-start;
+    if(children){children();put(new Uint8Array(13));}
+    header[0]=offset;
+  }
+  const prop=(name,type,sub,flags,...values)=>node('P',[name,type,sub,flags,...values]);
+  const links=[];
+  const link=(child,parent,key)=>links.push([key?'OP':'OO',long(child),long(parent),...(key?[key]:[])]);
+  function object(type,label,sub,children){
+    const id=++serial;
+    node(type,[long(id),label+'\0\x01'+type,sub],children);
+    return id;
+  }
+  put(encoder.encode('Kaydara FBX Binary  \0\x1a\0'));put(u32(7400));
+  node('FBXHeaderExtension',[],()=>{
+    node('FBXHeaderVersion',[u32(1003)]);node('FBXVersion',[u32(7400)]);node('Creator',['Arachne']);
+  });
+  node('GlobalSettings',[],()=>{
+    node('Version',[u32(1000)]);
+    node('Properties70',[],()=>{
+      for(const [name,n] of [['UpAxis',1],['UpAxisSign',1],['FrontAxis',2],['FrontAxisSign',-1],['CoordAxis',0],['CoordAxisSign',1]])
+        prop(name,'int','Integer','',u32(n));
+      prop('UnitScaleFactor','double','Number','',real(1));
+    });
+  });
+  const ticks=BigInt64Array.from(times,t=>BigInt(Math.round(t*46186158000)));
+  node('Objects',[],()=>{
+    const stack=object('AnimationStack','Motion','',()=>node('Properties70',[],()=>{
+      for(const prefix of ['Local','Reference']){
+        prop(prefix+'Start','KTime','Time','',long(0));
+        prop(prefix+'Stop','KTime','Time','',long(ticks.at(-1)));
+      }
+    }));
+    const layer=object('AnimationLayer','Base','',()=>node('Version',[u32(100)]));
+    link(layer,stack);
+    for(const r of rows){
+      const angles=[];
+      for(let i=0;i<r.rotation.length;i+=4){
+        const e=new T.Euler().setFromQuaternion(new T.Quaternion().fromArray(r.rotation,i),'ZYX');
+        for(const a of [e.x,e.y,e.z])angles.push(unwrap(a/RAD,angles.at(-3)));
+      }
+      const parts=[['T','Translation',r.translation.map(x=>100*x)],['R','Rotation',angles],['S','Scaling',r.scale]];
+      const model=object('Model',r.name,'Null',()=>{
+        node('Version',[u32(232)]);
+        node('Properties70',[],()=>{
+          for(const [,name,values] of parts)prop('Lcl '+name,'Lcl '+name,'','A',...(values.length?values.slice(0,3):[1,1,1]).map(real));
+        });
+      });
+      link(model,0);
+      for(const [tag,label,values] of parts){
+        if(!values.length)continue;
+        const channel=object('AnimationCurveNode',tag,'',()=>node('Properties70',[],()=>{
+          for(let i=0;i<3;i++)prop('d|'+'XYZ'[i],'Number','','A',real(values[i]));
+        }));
+        link(channel,layer);link(channel,model,'Lcl '+label);
+        for(let i=0;i<3;i++){
+          const curve=object('AnimationCurve','','',()=>{
+            node('Default',[real(values[i])]);node('KeyVer',[u32(4008)]);
+            node('KeyTime',[{data:ticks,length:ticks.length,byteLength:ticks.byteLength}]);
+            node('KeyValueFloat',[Float32Array.from(times,(_,j)=>values[j*3+i])]);
+            node('KeyAttrFlags',[Int32Array.of(4)]);
+            node('KeyAttrDataFloat',[Float32Array.of(0,0,0,0)]);
+            node('KeyAttrRefCount',[Int32Array.of(times.length)]);
+          });
+          link(curve,channel,'d|'+'XYZ'[i]);
+        }
+      }
+    }
+  });
+  node('Connections',[],()=>{for(const link of links)node('C',link);});
+  put(new Uint8Array(13));
+  put(Uint8Array.of(250,188,171,9,208,200,212,102,177,118,251,131,28,247,38,126));
+  put(new Uint8Array(16-offset%16));put(u32(0));put(u32(7400));put(new Uint8Array(120));
+  put(Uint8Array.of(248,90,140,106,222,245,217,126,236,233,12,227,117,143,41,11));
+  return new Blob(chunks,{type:'application/octet-stream'});
+}
+
+async function load(files){
+  const file=files.find(f=>/\.(fbx|gltf|glb)$/i.test(f.name));
+  if(!file)throw Error('请选择 FBX 或 glTF 动画文件');
+  const urls=new Map(),manager=new T.LoadingManager();
+  manager.setURLModifier(path=>{
+    if(/^(data|blob):/i.test(path))return path;
+    const name=decodeURIComponent(path.split(/[/\\]/).at(-1));
+    const bin=files.find(f=>f.name===name);
+    if(!bin)throw Error('请同时选择配套文件 · '+name);
+    if(!urls.has(name))urls.set(name,URL.createObjectURL(bin));
+    return urls.get(name);
+  });
+  try{
+    const bytes=await file.arrayBuffer();
+    if(/\.fbx$/i.test(file.name)){
+      const {FBXLoader}=await import('three/addons/loaders/FBXLoader.js');
+      const group=new FBXLoader(manager).parse(bytes,'');
+      return {animations:group.animations,scale:(group.userData.unitScaleFactor??1)/100};
+    }
+    const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+    const {animations}=await new GLTFLoader(manager).parseAsync(bytes,'');
+    return {animations,scale:1};
+  }finally{for(const url of urls.values())URL.revokeObjectURL(url);}
+}
+
+export async function readMotion(files,s){
+  const {animations,scale}=await load(files);
+  if(!animations.length)throw Error('文件里没有可读的动画');
+  const index=animations.length===1?0:Number(prompt('选择动作序号\n'+animations.map((a,i)=>(i+1)+' · '+a.name).join('\n'),'1'))-1;
+  const anim=animations[index];
+  if(!anim)throw Error('没有选择动作');
+  const lookup=new Map(),groups=new Map(),missed=new Set();
+  for(const kind of ['object','bone']){
+    for(const [target,label] of s.entries(kind)){
+      const id=kind+'/'+target;
+      for(const key of [clean(display(target)),clean(label)]){
+        const prev=lookup.get(key);
+        lookup.set(key,prev===undefined||prev?.id===id?{id,kind,target}:null);
+      }
+    }
+  }
+  const {clip,frame}=s;
+  for(const t of anim.tracks){
+    const m=/^(.*)\.(position|quaternion|scale)$/.exec(t.name);
+    if(!m)continue;
+    const dest=lookup.get(clean(m[1]));
+    if(!dest||clip.tracks.some(o=>o.locked&&o.kind===dest.kind&&o.target===dest.target)){
+      missed.add(m[1]);continue;
+    }
+    if(dest.kind==='bone'&&m[2]==='scale')continue;
+    if(!groups.has(dest.id))groups.set(dest.id,{...dest,curves:{}});
+    groups.get(dest.id).curves[m[2]]=t.createInterpolant();
+  }
+  if(!groups.size)throw Error('没有同名且未锁定的物体或骨骼，请检查目标名称');
+  const tracks=clip.tracks.filter(o=>!groups.has(o.kind+'/'+o.target));
+  const frames=Math.round(anim.duration*clip.fps),end=Math.max(clip.end,frame+frames);
+  if(!Number.isFinite(frames)||frames<0||end>100000||tracks.reduce((n,t)=>n+t.keys.length,0)+(frames+1)*groups.size>8192)
+    throw Error('导入后将超出工程关键帧限制，请缩短动作或降低帧率');
+  for(const {kind,target,curves:c} of groups.values()){
+    const keys=[];
+    for(let i=0;i<=frames;i++){
+      const sec=i===frames?anim.duration:i/clip.fps;
+      const [x,y,z]=c.position?.evaluate(sec)??[0,0,0];
+      const q=new T.Quaternion();
+      if(c.quaternion)q.fromArray(c.quaternion.evaluate(sec)).normalize();
+      const bone=kind==='bone';
+      if(bone)q.premultiply(zUp).multiply(yUp);
+      const e=new T.Euler().setFromQuaternion(q,bone?'ZYX':'YZX');
+      const angles=bone?[e.x,e.y,e.z]:[e.x,-e.z,e.y];
+      const values=[x*scale,-z*scale,y*scale,...angles.map((a,j)=>unwrap(a/RAD,keys.at(-1)?.values[j+3]))];
+      if(!bone){
+        const [u,v,w]=c.scale?.evaluate(sec)??[1,1,1];
+        values.push(u,w,v);
+      }
+      keys.push({frame:frame+i,values,interpolation:'linear'});
+    }
+    tracks.push({kind,target,keys});
+  }
+  return {summary:'从第 '+frame+' 帧导入 '+(frames+1)+' 帧，替换 '+groups.size+' 条同名变换轨道，跳过 '+missed.size+' 个目标。原有驱动和片段仍会生效。继续？',patch:{tracks,end}};
+}
