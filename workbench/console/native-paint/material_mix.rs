@@ -3,6 +3,7 @@
 use crate::color_pixels::{unit_byte, SRGB_QUANTIZATION};
 use crate::composite::{select_channel_blend, NORMAL};
 use crate::material_ramp::GraphSamples;
+use crate::material_levels::Levels;
 use crate::sampling::DocumentSamples;
 use crate::transfer::linear_luminance64;
 use std::ffi::c_void;
@@ -29,7 +30,9 @@ fn blend_mode(name: &str) -> Result<u8, &'static str> {
     })
 }
 
+#[derive(Clone)]
 pub(crate) struct FillBlend {
+    pub levels: Vec<(Levels, f64)>,
     pub column: usize,
     pub opacity: f64,
     pub rotation: Option<[f64; 2]>,
@@ -38,7 +41,7 @@ pub(crate) struct FillBlend {
 
 impl FillBlend {
     pub(crate) fn new(column: usize, opacity: f64, mode: &str, rotation: Option<[f64; 2]>) -> Result<Self, &'static str> {
-        Ok(Self { column, opacity, rotation, mode: blend_mode(mode)? })
+        Ok(Self { column, opacity, rotation, mode: blend_mode(mode)?, levels: Vec::new() })
     }
 
     pub(crate) fn apply<const C: usize>(
@@ -94,14 +97,18 @@ impl FillBlend {
             overlay_alpha: overlay.map_or(empty, |rows| alpha_samples(&rows.alpha)),
             column: self.column, components: C,
             opacity: self.opacity, mode: self.mode, normalize_ink: false, rotate: self.rotation.is_some(),
-            weak_overlay: scalar.is_some() && self.mode == 3, complement: scalar.map_or(0.0, |value| (1.0 - value) as f32),
+            weak_overlay: self.levels.is_empty() && scalar.is_some() && self.mode == 3, complement: scalar.map_or(0.0, |value| (1.0 - value) as f32),
         };
         let anchors = AnchorTiles { coverage: std::ptr::null_mut(), luminance: std::ptr::null_mut() };
         if ink.kind == 0 {
-            write_channel::<C, false>(target, &mut [], ids, weights, 0, &layer, &channel, &anchors);
+            write_channel::<C, false>(target, &mut [], ids, weights, 0, &layer, &channel, &anchors, &self.levels);
         } else {
-            write_channel::<C, true>(target, &mut [], ids, weights, 0, &layer, &channel, &anchors);
+            write_channel::<C, true>(target, &mut [], ids, weights, 0, &layer, &channel, &anchors, &self.levels);
         }
+    }
+
+    pub(crate) fn isolated(&self) -> Self {
+        Self { mode: NORMAL, ..self.clone() }
     }
 
     pub(crate) fn plain_scalar(&self) -> bool {
@@ -129,12 +136,13 @@ impl FillBlend {
             coverage: anchors.coverage.as_mut().map_or(std::ptr::null_mut(), Vec::as_mut_ptr),
             luminance: anchors.luminance.as_mut().map_or(std::ptr::null_mut(), Vec::as_mut_ptr),
         };
-        write_channel::<C, false>(target, written, ids, weights, 0, &layer, &channel, &tiles);
+        write_channel::<C, false>(target, written, ids, weights, 0, &layer, &channel, &tiles, &self.levels);
     }
 }
 
 #[derive(Default)]
 pub(crate) struct PaintAnchors {
+    pub(crate) extra: [Option<Vec<f32>>; 6],
     pub(crate) coverage: Option<Vec<f32>>,
     pub(crate) luminance: Option<Vec<f32>>,
 }
@@ -502,6 +510,7 @@ fn write_channel<const C: usize, const WIDE: bool>(
     layer: &MaterialLayer,
     channel: &MaterialChannel,
     anchors: &AnchorTiles,
+    levels: &[(Levels, f64)],
 ) {
     let (blend32, blend64) = select_channel_blend(if channel.mode == NORMAL_COMBINE {
         NORMAL
@@ -532,10 +541,16 @@ fn write_channel<const C: usize, const WIDE: bool>(
         };
         let backdrop = &mut target[id][channel.column..channel.column + C];
         let ink = if WIDE {
-            let ink = prepare_ink!(channel, f64, row, C, divisor, layer);
+            let mut ink = prepare_ink!(channel, f64, row, C, divisor, layer);
+            for &(level, amount) in levels {
+                ink = ink.map(|value| level.adjust(f64::from(value), amount) as f64);
+            }
             blend_prepared(ink, backdrop, channel, blend64, combine_normal64)
         } else {
-            let ink = prepare_ink!(channel, f32, row, C, divisor, layer);
+            let mut ink = prepare_ink!(channel, f32, row, C, divisor, layer);
+            for &(level, amount) in levels {
+                ink = ink.map(|value| level.adjust(f64::from(value), amount) as f32);
+            }
             if anchor_color {
                 if !anchors.coverage.is_null() {
                     unsafe {
@@ -642,16 +657,16 @@ pub unsafe extern "C" fn arachne_mix_material_layer_v1(
         for channel in channels {
             match (channel.components, channel.ink.kind) {
                 (1, 0) => write_channel::<1, false>(
-                    target, written, ids, weights, start, layer, channel, anchors,
+                    target, written, ids, weights, start, layer, channel, anchors, &[],
                 ),
                 (1, 1) => write_channel::<1, true>(
-                    target, written, ids, weights, start, layer, channel, anchors,
+                    target, written, ids, weights, start, layer, channel, anchors, &[],
                 ),
                 (3, 0) => write_channel::<3, false>(
-                    target, written, ids, weights, start, layer, channel, anchors,
+                    target, written, ids, weights, start, layer, channel, anchors, &[],
                 ),
                 (3, 1) => write_channel::<3, true>(
-                    target, written, ids, weights, start, layer, channel, anchors,
+                    target, written, ids, weights, start, layer, channel, anchors, &[],
                 ),
                 _ => return false,
             }

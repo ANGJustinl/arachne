@@ -1,6 +1,7 @@
 import {openMaterialTool} from './material-viewport-tools.mjs';
 import {createCliFollow} from './cli-follow.mjs';
-import {materialView,projectDocument,targetMaterialEdit,instanceTargets} from './material-focus.mjs';
+import {levelsHistogram,levelChannels,anchorChannels,levelLabel} from './material-levels.mjs';
+import {materialView,projectDocument,targetMaterialEdit,instanceTargets,instancePeers} from './material-focus.mjs';
 import {createInlineBlendSelect,createInlineOpacityScrub,layerMixControls} from './material-layer-controls.mjs';
 import {imageColorSpaces} from './image-color-spaces.mjs';
 import {fillPngSpaceSelect} from './render-limits.mjs';
@@ -98,7 +99,15 @@ function selectedEffectId(){
 let paintTarget='material';
 const channelShortLabels={color:'色',metallic:'金',roughness:'粗',normal:'法',height:'高',emission:'发',alpha:'透',ao:'遮'};
 const colorFilterKinds=['blur','sharpen','dilate','erode'];
-const colorEffectKinds=['fill','paint',...colorFilterKinds];
+const colorEffectKinds=['levels','fill','paint',...colorFilterKinds];
+function layerEffectKinds(l){
+  return l.channels?.color?colorEffectKinds:levelChannels(l).length?['levels']:[];
+}
+function createStackEffect(kind,layer,color){
+  const effect={...newMaskEffect(kind),id:crypto.randomUUID()};
+  if(kind==='levels'&&color)effect.channel=levelChannels(layer)[0][0];
+  return effect;
+}
 const maskGeneratorKinds=new Set(['edgeWear','surfaceNoise','height','facing','chipping','rust','oil','dust']);
 const colorEffectIcon=kind=>['fill','paint'].includes(kind)?maskEffectIcon(kind):'adjustment';
 const maskEffectIcon=kind=>kind==='paint'?'brush':kind==='fill'?'fillLayer':maskGeneratorKinds.has(kind)?'wand':kind==='levels'?'adjustment':kind==='invert'?'maskInvert':kind==='anchor'?'chain':'mask';
@@ -887,24 +896,78 @@ function startMaterialTool(kind,l,prop,index){
       commit:patch=>run(()=>command([operation(patch)]))});
   }catch(error){$('status').textContent=error.message;}
 }
-function appendMaskEffectParameters(body,effect,label,mode,sources,change,numeric,summary,color,paint){
+function jumpMaterialLayer(item,slot=doc.source.material){
+  if(busy||!item)return;
+  if(slot!==doc.source.material&&!areaSystem?.revealMaterialLayer(slot,item.id)){
+    $('status').textContent='请先完成当前编辑，再切换纹理集';return;
+  }
+  let parent=item.parentId;
+  while(parent){
+    if(collapsedFolders.delete(parent))saveCollapsedFolders();
+    parent=doc.paint.layers.find(l=>l.id===parent)?.parentId;
+  }
+  selectMaterialLayerById(item.id,{});
+  revealPlacedLayer(item.id);
+}
+function relationButton(label,action){
+  const control=localButton(label,action);
+  control.dataset.lockAction='view';control.className='material-relation';
+  control.title=label;return control;
+}
+function layerRelationships(form,l,commandTarget){
+  const peers=instancePeers(doc,l);
+  if(peers.length){
+    const section=propertySection(form,'instance-links','实例关系',{hint:peers.length+' 个其他纹理集'});
+    for(const {slot,item} of peers){
+      const row=element('div');row.className='material-link-row';
+      row.append(relationButton('定位 '+slot+' · '+item.name,()=>jumpMaterialLayer(item,slot)),
+        button('解除 '+slot,()=>commandTarget([{op:'textureSet',name:slot,edit:{op:'detachInstance',id:item.id}}])));
+      section.append(row);
+    }
+    section.append(button('解除当前实例关联',()=>commandTarget([{op:'detachInstance',id:l.id}])));
+  }
+  const items=doc.paint.layers;
+  const uses=item=>(item.maskEffects||[]).flatMap((e,i)=>e.kind==='anchor'?[{item,e,i}]:[]);
+  const outgoing=uses(l),incoming=l.anchorPoint?items.flatMap(uses).filter(({e})=>e.source===l.id):[];
+  if(!outgoing.length&&!l.anchorPoint)return;
+  const section=propertySection(form,'anchor-links','锚点引用',{hint:'被引用 '+incoming.length+' 次'});
+  const channel=e=>anchorChannels.find(([key])=>key===e.channel)?.[1]||e.channel;
+  for(const {e} of outgoing){
+    const item=items.find(x=>x.id===e.source);
+    if(item)section.append(relationButton('来源 · '+item.name+' / '+channel(e),()=>jumpMaterialLayer(item)));
+  }
+  for(const {item,e,i} of incoming)section.append(relationButton('引用方 · '+item.name+' / '+channel(e)+(e.enabled?'':'（已停用）'),()=>{
+    jumpMaterialLayer(item);void focusLayerEffect(item,effectIdAt(e,i));
+  }));
+  if(!incoming.length&&l.anchorPoint)section.append(element('small','暂无图层引用此锚点'));
+}
+function appendMaskEffectParameters(body,effect,label,mode,sources,change,numeric,summary,color,l,index){
+  const prop=color?'layerEffects':'maskEffects';
   if(!color)body.append(field(label+'合成','select',mode,blend=>change({blend}),{choices:maskEffectBlends}));
   body.append(numeric('opacity','效果不透明度',{min:0,max:1}));
   if(effect.kind==='fill'){
     body.append(color?field('填充颜色','color',effect.color,color=>change({color})):
       numeric('value','填充灰度',{min:0,max:1,dragSpeed:.01}));
   }else if(effect.kind==='paint'){
-    const draw=localButton('视口绘制…',paint);
+    const draw=localButton('视口绘制…',()=>startMaterialTool('paint',l,prop,index));
     draw.disabled=!effect.enabled;
     body.append(draw);
     if(effect.brushes.length)body.append(button('清空 '+effect.brushes.length+' 笔',()=>change({brushes:[]})));
   }else if(effect.kind==='anchor'){
     body.append(field('来源锚点','select',effect.source,source=>change({source}),{choices:sources.map(layer=>[layer.id,layer.name])}),
-      field('锚点取样','select',effect.channel,channel=>change({channel}),{choices:[['coverage','颜色覆盖范围'],['luminance','颜色亮度']]}));
+      field('锚点取样','select',effect.channel,channel=>change({channel}),{choices:anchorChannels}));
+    const source=sources.find(item=>item.id===effect.source);
+    if(source)body.append(relationButton('定位来源 · '+source.name,()=>jumpMaterialLayer(source)));
     if(summary)summary.textContent=sources.find(layer=>layer.id===effect.source)?.name||summary.textContent;
   }else if(effect.kind==='levels'){
+    if(color)body.append(field('色阶通道','select',effect.channel||'color',channel=>change({channel}),
+      {choices:levelChannels(l,effect.channel||'color')}));
+    body.append(levelsHistogram(doc,l,prop,index));
     body.append(numeric('black','输入黑点',{min:0,max:effect.white-.0001}),numeric('white','输入白点',{min:effect.black+.0001,max:1}),
-      numeric('gamma','中间调',{min:.1,max:5}));
+      numeric('gamma','中间调',{min:.1,max:5}),
+      numeric('outBlack','输出黑点',{min:0,max:1,dragSpeed:.005}),
+      numeric('outWhite','输出白点',{min:0,max:1,dragSpeed:.005}),
+      button('重置色阶',()=>change({black:0,white:1,gamma:1,outBlack:0,outWhite:1})));
   }else if(['height','facing'].includes(effect.kind)){
     body.append(field(label+'方向','select',effect.axis,axis=>change({axis}),{choices:effectAxes}),
       numeric('center','阈值',{min:0,max:1}),numeric('feather','过渡',{min:.01,max:1}));
@@ -914,7 +977,7 @@ function appendMaskEffectParameters(body,effect,label,mode,sources,change,numeri
   }
 }
 function renderEffectStack(form,l,editTarget,liveField,color=false){
-  const prop=color?'layerEffects':'maskEffects',title=color?'图层颜色效果':'蒙版效果';
+  const prop=color?'layerEffects':'maskEffects',title=color?'图层效果':'蒙版效果';
   const effects=l[prop]||[],stack=element('section'),states=form.propertySections??={};
   const sources=color?[]:paintAnchorSources(doc.paint.layers,l).reverse();
   const key=(color?'layerEffects:':'effect:')+doc.id+':'+l.id+':',idFor=effectIdAt;
@@ -934,9 +997,9 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
     })});
   }
   if(effects.length<maskEffectLimit){
-    const add=field(color?'添加颜色效果':'添加效果','select','',kind=>{
+    const add=field(color?'添加图层效果':'添加效果','select','',kind=>{
       if(!kind)return;
-      const effect={...newMaskEffect(kind),id:crypto.randomUUID()};
+      const effect=createStackEffect(kind,l,color);
       if(maskGeneratorKinds.has(kind)&&!l.mask&&(l.maskBase??1)===0&&!effects.length&&!l.maskStrokes?.length)effect.blend='replace';
       if(kind==='anchor'){
         if(!sources.length)throw Error('先在同一文件夹下方的绘制、贴花或填充层中打开「图层设置 → 发布涂装锚点」');
@@ -947,7 +1010,7 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
       if(l.id===selected&&effectProp(paintTarget)===prop)activeEffect={layerId:l.id,effectId:effect.id,prop};
       if(!color&&kind==='paint'&&!hasLayerMask(l))return editTarget({maskEffects:[effect],maskBase:0,maskEnabled:true});
       return applyEffects([...effects,effect]);
-    },{choices:[['','添加效果…'],...Object.entries(maskEffectLabels).filter(([kind])=>!color||colorEffectKinds.includes(kind))]});
+    },{choices:[['','添加效果…'],...Object.entries(maskEffectLabels).filter(([kind])=>!color||layerEffectKinds(l).includes(kind))]});
     add.classList.add('mask-effects-add');add.firstChild.remove();header.append(add);
   }
   for(const [index,effect] of [...effects.entries()].reverse()){
@@ -1009,8 +1072,8 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
     },effects.length>=maskEffectLimit);
     action('删除'+label,'trash',()=>applyEffects(effects.filter((_,i)=>i!==index)));
     row.append(controls);
-    const numeric=(key,name,options)=>liveField(name,'number',effect[key],value=>replaceEffect({[key]:value}),{...options,previewMask:!color});
-    appendMaskEffectParameters(body,effect,label,mode,sources,change,numeric,summary,color,()=>startMaterialTool('paint',l,prop,index));
+    const numeric=(key,name,options)=>liveField(name,'number',effect[key]??(key==='outWhite'?1:0),value=>replaceEffect({[key]:value}),{...options,previewMask:!color});
+    appendMaskEffectParameters(body,effect,label,mode,sources,change,numeric,summary,color,l,index);
     section.append(row,body);stack.append(section);
   }
   if(!color&&effects.length){
@@ -1163,7 +1226,7 @@ function renderProperties(form=$('properties'),scope=null){
     const label=maskEffectLabels[effect.kind]||effect.kind;
     const mode=effect.blend||'replace';
     const sources=maskTarget?paintAnchorSources(doc.paint.layers,l).reverse():[];
-    propertyHeading(form,{name:label,type:maskTarget?'蒙版效果':'颜色效果',icon:maskTarget?maskEffectIcon(effect.kind):colorEffectIcon(effect.kind),scope:undefined});
+    propertyHeading(form,{name:label,type:maskTarget?'蒙版效果':'图层效果',icon:maskTarget?maskEffectIcon(effect.kind):colorEffectIcon(effect.kind),scope:undefined});
     const nav=element('div');nav.className='property-effect-bar';
     const back=localButton('',()=>{
       activeEffect=null;
@@ -1203,8 +1266,8 @@ function renderProperties(form=$('properties'),scope=null){
     nav.append(back,enabledToggle,ops);
     form.append(nav);
     const section=propertySection(form,'focused-effect',label+'参数',{open:true});
-    const numeric=(key,name,options)=>liveField(name,'number',effect[key],value=>replaceEffect({[key]:value}),{...options,previewMask:maskTarget});
-    appendMaskEffectParameters(section,effect,label,mode,sources,change,numeric,null,!maskTarget,()=>startMaterialTool('paint',l,prop,focusedEffectIndex));
+    const numeric=(key,name,options)=>liveField(name,'number',effect[key]??(key==='outWhite'?1:0),value=>replaceEffect({[key]:value}),{...options,previewMask:maskTarget});
+    appendMaskEffectParameters(section,effect,label,mode,sources,change,numeric,null,!maskTarget,l,focusedEffectIndex);
     renderPropertyLock(form,l||null,scoped?1:selection.size);
     return;
   }
@@ -1237,6 +1300,7 @@ function renderProperties(form=$('properties'),scope=null){
     if(marking.blocked)button.title=marking.blocked;
     form.append(button);
   }
+  layerRelationships(form,l,commandTarget);
   if(!maskTarget&&doc.source.format==='glb'){
     const mask=l.geometryMask;
     const section=propertySection(form,'geometry-mask','几何蒙版',{open:!!mask,
@@ -1297,8 +1361,8 @@ function renderProperties(form=$('properties'),scope=null){
     general.append(field('名称','text',l.name,name=>editTarget({name})),visibility,
       liveField('整层不透明度','number',l.opacity,opacity=>({opacity}),{min:0,max:1}));
   }
-  if(!maskTarget&&(l.channels?.color||l.layerEffects?.length)){
-    const section=propertySection(form,'color-filters','颜色效果',{open:!!l.layerEffects?.length});
+  if(!maskTarget&&(layerEffectKinds(l).length||l.layerEffects?.length)){
+    const section=propertySection(form,'color-filters','图层效果',{open:!!l.layerEffects?.length});
     section.append(renderEffectStack(form,l,editTarget,liveField,true));
   }
   if(!maskTarget&&l.kind==='fill'){
@@ -2030,12 +2094,12 @@ function renderLayerEffectRow({layer:l,depth,visible,lockOwner:owner},effect,ind
   select.className='layer-effect-select';
   select.setAttribute('aria-pressed','false');
   const anchorSource=effect.kind==='anchor'?doc.paint.layers.find(item=>item.id===effect.source)?.name:null;
-  select.title=(color?'颜色效果':'蒙版效果')+' · '+label+(anchorSource?' · '+anchorSource:'')+' · 点击编辑参数 · 拖动排序 · Alt 拖动复制';
+  select.title=(color?'图层效果':'蒙版效果')+' · '+label+(anchorSource?' · '+anchorSource:'')+' · 点击编辑参数 · 拖动排序 · Alt 拖动复制';
   const icon=element('span');icon.className='layer-effect-icon';icon.innerHTML=workspaceIcons[color?colorEffectIcon(effect.kind):maskEffectIcon(effect.kind)]||'';
   const name=element('span',anchorSource?label+' · '+anchorSource:label);name.className='layer-effect-name';
   select.append(icon,name);
   const replaceEffect=patch=>({[prop]:effects.map((item,i)=>i===index?{...item,...patch}:item)});
-  const blendControl=color?element('span','颜色'):createInlineBlendSelect({
+  const blendControl=color?element('span',effect.kind==='levels'?levelLabel(effect.channel):'颜色'):createInlineBlendSelect({
     isBusy:()=>busy,
     value:mode,
     choices:maskEffectBlends,
@@ -2218,7 +2282,7 @@ function renderLayer({layer:l,depth,visible,lockOwner:owner,open},channel,filter
       });
       badge.className='layer-effects-toggle';
       badge.setAttribute('aria-expanded',String(!collapsed));
-      badge.title=(collapsed?'展开':'收起')+'效果 · '+[colorCount&&colorCount+' 个颜色效果',maskCount&&maskCount+' 个蒙版效果'].filter(Boolean).join(' / ');
+      badge.title=(collapsed?'展开':'收起')+'效果 · '+[colorCount&&colorCount+' 个图层效果',maskCount&&maskCount+' 个蒙版效果'].filter(Boolean).join(' / ');
       badge.setAttribute('aria-label',badge.title);
       badge.innerHTML=workspaceIcons.chevron;
       badge.append(element('span',String(maskCount+colorCount)));
@@ -2265,11 +2329,11 @@ const materialLayerMenu=createContextActions('材质图层操作',error=>void ru
 const materialEffectMenu=createContextActions('添加蒙版效果',error=>void run(()=>{throw error;}));
 materialEffectMenu.bindTrigger($('add-layer-effect'));
 function colorFilterMenu(item,editable,guard){
-  const filters=item.layerEffects||[];
-  return {label:'添加图层颜色效果',icon:'adjustment',enabled:editable&&!!item.channels?.color&&filters.length<maskEffectLimit,
-    children:colorEffectKinds.map(kind=>({label:maskEffectLabels[kind],icon:colorEffectIcon(kind),
+  const filters=item.layerEffects||[],kinds=layerEffectKinds(item);
+  return {label:'添加图层效果',icon:'adjustment',enabled:editable&&!!kinds.length&&filters.length<maskEffectLimit,
+    children:kinds.map(kind=>({label:maskEffectLabels[kind],icon:colorEffectIcon(kind),
       run:guard(async()=>{
-        const effect={...newMaskEffect(kind),id:crypto.randomUUID()},projectId=doc.id;
+        const effect=createStackEffect(kind,item,true),projectId=doc.id;
         const saved=await run(()=>command([{op:'update',id:item.id,patch:{layerEffects:[...filters,effect]}}]));
         if(saved&&doc?.id===projectId)await focusLayerEffect(doc.paint.layers.find(l=>l.id===item.id),effect.id,'layerEffects');
       })
@@ -2333,7 +2397,7 @@ function openLayerEffectMenu(event,layerId,effectId,prop){
   const edit=(label,icon,action,enabled=true,shortcut='')=>({label,icon,enabled,shortcut,run:guard(()=>run(action))});
   const label=maskEffectLabels[effect.kind]||effect.kind;
   const applyEffects=next=>command([{op:'update',id:item.id,patch:{[prop]:next}}]);
-  materialLayerMenu.open(event,(color?'颜色效果 · ':'蒙版效果 · ')+label,[
+  materialLayerMenu.open(event,(color?'图层效果 · ':'蒙版效果 · ')+label,[
     {label:'编辑参数',icon:color?'adjustment':maskEffectIcon(effect.kind),enabled:true,run:guard(()=>focusLayerEffect(item,effectId,prop))},
     edit(effect.enabled?'停用效果':'启用效果',effect.enabled?'hidden':'eye',
       ()=>applyEffects(effects.map((it,i)=>i===index?{...it,enabled:!it.enabled}:it)),editable),
@@ -2415,14 +2479,14 @@ function openMaterialLayerMenu(event,id,rename=startLayerRename,view=layerPlacem
   }));
   if(single){
     actions.push(null);
-    if(single.kind==='fill'){
+    if(single.kind==='fill'||single.kind==='group'){
       const slots=instanceTargets(doc,single);
       const create=name=>({op:'textureSet',name,edit:{op:'instance',sourceSet:doc.source.material,id:single.id}});
       const targets=slots.map(name=>edit(name,'material',()=>command([create(name)]),editable));
       if(slots.length>1)targets.push(null,edit('全部其他纹理集','chain',()=>command(slots.map(create)),editable));
       actions.push({label:'实例化到纹理集',icon:'chain',enabled:editable&&!!slots.length,children:targets});
-      if(single.instanceId)actions.push(edit('解除实例关联','chain',()=>command([{op:'detachInstance',id:single.id}]),editable));
     }
+    if(single.instanceId)actions.push(edit('解除实例关联','chain',()=>command([{op:'detachInstance',id:single.id}]),editable));
     if(single.kind!=='group')actions.push(
       colorFilterMenu(single,editable,guard),
       edit(single.anchorPoint?'取消发布锚点':'添加锚点（供上方引用）','chain',
@@ -4171,10 +4235,10 @@ function renderCanvasChrome(){
   const singleEditable=!!doc&&!busy&&!!activeItem&&!lockOwner(activeItem)&&!uvSelection.isTransforming();
   $('add-layer-mask').disabled=!singleEditable;
   $('add-layer-effect').disabled=!singleEditable||((activeItem?.maskEffects?.length||0)>=maskEffectLimit&&
-    (!activeItem.channels?.color||(activeItem.layerEffects?.length||0)>=maskEffectLimit));
+    (!layerEffectKinds(activeItem).length||(activeItem.layerEffects?.length||0)>=maskEffectLimit));
   const deleteBtn=$('delete-material-layer');
   deleteBtn.disabled=!doc||busy||!selectedItems.length||selectedItems.some(lockOwner)||uvSelection.isTransforming();
-  const deleteHint=activeItem&&selectedEffectId()?(paintTarget==='mask'?'删除选中的蒙版效果 · Delete':'删除选中的颜色效果 · Delete'):
+  const deleteHint=activeItem&&selectedEffectId()?(paintTarget==='mask'?'删除选中的蒙版效果 · Delete':'删除选中的图层效果 · Delete'):
     activeItem&&paintTarget==='mask'&&hasLayerMask(activeItem)?'删除选中的蒙版 · Delete':'删除所选图层 · Delete';
   deleteBtn.title=deleteHint;deleteBtn.setAttribute('aria-label',deleteHint);
   renderPaintColors();

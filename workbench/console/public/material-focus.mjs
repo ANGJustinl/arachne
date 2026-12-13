@@ -5,12 +5,24 @@ let catalogue;
 export function registerTextureSlots(doc,slots){
   catalogue={id:doc.id,source:doc.source.reviewSource,slots:Object.keys(slots)};
 }
+export function instancePeers(doc,layer){
+  if(!layer?.instanceId)return [];
+  return Object.entries(doc.paint.textureSets??{}).flatMap(([slot,stack])=>
+    stack.layers.filter(item=>item.instanceId===layer.instanceId).map(item=>({slot,item})));
+}
 export function instanceTargets(doc,layer){
   const sets=doc.paint.textureSets??{};
-  const names=catalogue?.id===doc.id&&catalogue.source===doc.source.reviewSource?
+  const names=catalogue&&catalogue.id===doc.id&&catalogue.source===doc.source.reviewSource?
     catalogue.slots:Object.keys(sets);
-  return names.filter(name=>name!==doc.source.material&&
-    (!layer.instanceId||!sets[name]?.layers.some(l=>l.instanceId===layer.instanceId)));
+  const linked=new Set(layer.instanceId?[layer.instanceId]:[]);
+  if(layer.kind==='group'){
+    const branch=new Set([layer.id]);
+    for(const item of doc.paint.layers)if(branch.has(item.parentId)){
+      branch.add(item.id);
+      if(item.instanceId)linked.add(item.instanceId);
+    }
+  }
+  return names.filter(name=>name!==doc.source.material&&!sets[name]?.layers.some(l=>linked.has(l.instanceId)));
 }
 export const projectDocument=doc=>originals.get(doc)??doc;
 export function materialView(input,name,slot){

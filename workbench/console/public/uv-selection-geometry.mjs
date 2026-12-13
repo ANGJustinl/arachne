@@ -1228,6 +1228,12 @@ export function createCurveSession({points,channel,selected}){
   };
 }
 
+export function materialHistogram(buffer,offset,width,linearize){
+  const length=buffer.byteLength,data=coordinates(Math.max(1,Math.ceil(length/8)));
+  new Uint8Array(data.buffer,coordinatePointer,length).set(new Uint8Array(buffer));
+  return kernelReply(kernel.material_histogram(coordinatePointer,length,offset,width,linearize),readProjectJSON);
+}
+
 export function imageHistogramPaths(buffer){
   const length=buffer.byteLength,data=coordinates(Math.max(1,Math.ceil(length/8)));
   new Uint8Array(data.buffer,coordinatePointer,length).set(new Uint8Array(buffer));

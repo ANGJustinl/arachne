@@ -263,6 +263,11 @@ function applyTextureSet(doc,operation,compact,seeds,registered,created){
       requireUnlocked(stack.layers,source);
       if(source.instanceId&&target.paint.layers.some(l=>l.instanceId===source.instanceId))
         throw Error('目标纹理集已有此实例');
+      if(source.kind==='group'){
+        instanceFolder(stack.layers,source,target.paint.layers,created);
+        return;
+      }
+      if(source.kind!=='fill')throw Error('请选择填充层或文件夹进行实例化');
       const patch=instancePatch(source);
       const added=[];
       applyOperations(target,[{op:'add',kind:'fill',patch:{...patch,name:source.name}}],undefined,{compact,created:added});
@@ -357,8 +362,48 @@ function editLayoutBindings(doc,edit){
     if(change.material===doc.source.material)edit(change.layers);
   }
 }
+// Rust builds the subtree and remaps parent IDs and internal anchor references.
+// Keep masks local, including on nested folders. Geometry IDs belong to the source slot.
+function instanceFolder(layers,folder,destination,created){
+  const {copies,name}=planMaterialLayers('materialCopy',layers,{targetId:folder.id});
+  const originals=copies.map(c=>layers[c.source]);
+  requireUnlocked(layers,...originals);
+  const existing=new Set(destination.map(l=>l.instanceId).filter(Boolean));
+  if(originals.some(l=>existing.has(l.instanceId)))throw Error('目标纹理集已有此文件夹中的实例');
+  const added=applyMaterialLayers({duplicate:{name,copies:copies.map(({source,parent,anchors})=>({
+    layer:layers[source],id:crypto.randomUUID(),parent,anchors
+  }))}});
+  added[0].name=folder.name;
+  added[0].parentId=null;
+  for(const [index,item] of added.entries()){
+    delete item.geometryMask;
+    item.instanceId=originals[index].instanceId??=crypto.randomUUID();
+  }
+  destination.push(...added);
+  created?.push(...added);
+}
+function detachInstance(root,layers,current){
+  const items=[current];
+  if(current.kind==='group'){
+    const peers=new Set();
+    for(const stack of [root.paint,...Object.values(root.paint.textureSets??{})]){
+      const other=stack.layers.find(l=>l!==current&&l.instanceId===current.instanceId);
+      if(!other)continue;
+      const {copies}=planMaterialLayers('materialCopy',stack.layers,{targetId:other.id});
+      for(const {source} of copies)peers.add(stack.layers[source].instanceId);
+    }
+    const {copies}=planMaterialLayers('materialCopy',layers,{targetId:current.id});
+    for(const {source} of copies.slice(1)){
+      const child=layers[source];
+      if(child.instanceId&&peers.has(child.instanceId))items.push(child);
+    }
+  }
+  requireUnlocked(layers,...items);
+  for(const item of items)delete item.instanceId;
+  unlinkSingletons(root.paint);
+}
 function instancePatch(layer,keys){
-  const {name,maskStrokes,maskEffects,text,...source}=layer;
+  const {name,maskStrokes,maskEffects,strokes,text,...source}=layer;
   return processTextureSets({action:'instance',source,keys});
 }
 function syncInstances(root,source,keys){
@@ -391,9 +436,7 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       fields(o,['op','id']);
       const current=p.layers.find(l=>l.id===id);
       if(!current?.instanceId)throw Error('图层未关联其他纹理集');
-      requireUnlocked(p.layers,current);
-      delete current.instanceId;
-      unlinkSingletons(root.paint);
+      detachInstance(root,p.layers,current);
       continue;
     }
     if(op==='sourceMaterial'){

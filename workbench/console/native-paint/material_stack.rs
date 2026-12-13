@@ -4,6 +4,12 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::slice::{from_raw_parts, from_raw_parts_mut};
 
+// Bits 0 and 1 retain the legacy coverage/luminance ABI.
+pub(crate) const EXTRA_ANCHORS: [&str; 6] = ["mask", "metallic", "roughness", "height", "alpha", "ao"];
+pub(crate) fn anchor_index(channel: &str) -> Option<usize> {
+    EXTRA_ANCHORS.iter().position(|&key| key == channel)
+}
+
 const CHANNELS: [&str; 8] = [
     "color",
     "metallic",
@@ -150,6 +156,7 @@ fn plan(stack: Stack, output: &mut [PlannedLayer]) -> Result<(), &'static str> {
                         output[source].anchors |= match effect.channel.as_deref() {
                             Some("coverage") => 1,
                             Some("luminance") => 2,
+                            Some(key) => 4 << anchor_index(key).ok_or("材质蒙版锚点通道无效")?,
                             _ => return Err("材质蒙版锚点通道无效"),
                         };
                     }

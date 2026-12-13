@@ -11,6 +11,7 @@ use crate::material_mask::{
 };
 use crate::material_mesh::MaterialMesh;
 use crate::material_mix::PaintAnchors;
+use crate::material_levels::Levels;
 use crate::material_ramp::GraphSamples;
 use crate::sampling::{arachne_sample_texture_v3, TextureCoordinates, TextureImage};
 use serde::Deserialize;
@@ -82,9 +83,8 @@ enum Op {
     Dust { axis: Direction, #[serde(flatten)] pattern: weather::Pattern },
     Invert,
     Levels {
-        black: f64,
-        white: f64,
-        gamma: f64,
+        #[serde(flatten)]
+        settings: Levels,
     },
     Height {
         axis: Direction,
@@ -119,14 +119,7 @@ struct Effect {
     #[serde(default)]
     blend: Blend,
     source: Option<String>,
-    channel: Option<AnchorChannel>,
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum AnchorChannel {
-    Coverage,
-    Luminance,
+    channel: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -162,6 +155,9 @@ impl MaskPlan {
         let mut active = 0;
         for (i, effect) in effects.as_array().into_iter().flatten().enumerate() {
             if i >= 12 { return Err("图层滤镜过多".into()); }
+            if effect["kind"] == "levels" && !matches!(effect["channel"].as_str(), None | Some("color" | "red" | "green" | "blue")) {
+                continue;
+            }
             if effect["enabled"] == true && effect["opacity"].as_f64().unwrap_or(0.) > 0. {
                 active |= 1 << i;
             }
@@ -179,6 +175,20 @@ impl MaskPlan {
             // Color effects only edit the layer's own coverage. Erasing in a
             // paint effect reveals the result of the preceding operations.
             match &effect.op {
+                Op::Levels {settings} => {
+                    let component = match effect.channel.as_deref() {
+                        Some("red") => Some(0), Some("green") => Some(1), Some("blue") => Some(2), _ => None,
+                    };
+                    for pixel in rgba.iter_mut().filter(|p| p[3] > 0.) {
+                        let alpha = pixel[3];
+                        for (i, c) in pixel[..3].iter_mut().enumerate() {
+                            if component.is_none_or(|k| k == i) {
+                                *c = alpha * settings.adjust(f64::from(*c / alpha), effect.opacity) as f32;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 Op::Fill {color,..} => {
                     let rgb=ink::linear(color);
                     for p in rgba.iter_mut() {
@@ -209,6 +219,10 @@ impl MaskPlan {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn levels_only(&self) -> bool {
+        self.effects.iter().all(|e| matches!(e.op, Op::Levels { .. }))
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -295,9 +309,10 @@ impl MaskPlan {
                     .source
                     .as_ref()
                     .and_then(|source| tile_anchors.get(source))
-                    .and_then(|tile| match effect.channel? {
-                        AnchorChannel::Coverage => tile.coverage.as_deref(),
-                        AnchorChannel::Luminance => tile.luminance.as_deref(),
+                    .and_then(|tile| match effect.channel.as_deref()? {
+                        "coverage" => tile.coverage.as_deref(),
+                        "luminance" => tile.luminance.as_deref(),
+                        key => tile.extra[crate::material_stack::anchor_index(key)?].as_deref(),
                     });
                 values.map_or(
                     Anchor {
@@ -583,11 +598,11 @@ fn effect_field<T: Coverage>(
             Field::Single(pattern.generate(op, ids, scene, allowed, cache)?)
         }
         Op::Invert => Field::Current,
-        Op::Levels {
-            black,
-            white,
-            gamma,
-        } => {
+        Op::Levels { settings: Levels { black, white, gamma, low, high } } => {
+            if low != 0. || high != 1. {
+                let settings = Levels { black, white, gamma, low, high };
+                return Some(Field::Same(current.iter().map(|&v| T::base(settings.adjust(v.into(), 1.) as f32)).collect()));
+            }
             let samples = T::samples(current, false);
             Field::Same(produce(ids.len(), |out| {
                 unsafe {

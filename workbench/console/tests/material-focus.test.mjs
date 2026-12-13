@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {materialView,projectDocument,targetMaterialEdit} from '../public/material-focus.mjs';
-import {processTextureSets} from '../public/uv-selection-geometry.mjs';
+import {instancePeers,instanceTargets,materialView,projectDocument,targetMaterialEdit} from '../public/material-focus.mjs';
+import {materialHistogram,processTextureSets} from '../public/uv-selection-geometry.mjs';
 
 const doc={id:'id',revision:3,source:{material:'Main'},paint:{
   layers:[{id:'m'}],base:{color:'#ff4400'},baseChannels:{height:.5},materialGraph:{nodes:[]},
@@ -57,4 +57,23 @@ test('instance sharing copies shading but leaves UV masks, hierarchy and visibil
   const view=materialView(doc,'Trim');
   assert.deepEqual(targetMaterialEdit(route+'commands',{operations:[edit]},view).operations,
     [{op:'textureSet',name:'Trim',edit}]);
+});
+
+test('folder peers and unavailable destinations include linked descendants',()=>{
+  const folder={kind:'group',id:'root',name:'Finish',instanceId:'a',opacity:.6,visible:true,maskBase:.2};
+  const peer={...folder,id:'peer'};
+  const view={source:{material:'Main'},paint:{layers:[folder,{id:'sub',parentId:'root'},{id:'leaf',parentId:'sub',instanceId:'b'}],
+    textureSets:{Signal:{layers:[peer]},Trim:{layers:[{instanceId:'b'}]},Bare:{layers:[]}}}};
+  assert.deepEqual(instanceTargets(view,folder),['Bare']);
+  assert.deepEqual(instancePeers(view,folder),[{slot:'Signal',item:peer}]);
+  assert.deepEqual(processTextureSets({action:'instance',source:folder}),{opacity:.6});
+});
+
+test('material histogram counts eligible UV samples and linearizes only display color',()=>{
+  const frame=new Uint8Array(30);
+  frame.set([255,128,0,0,99,4]);
+  const rgb=materialHistogram(frame.buffer,0,3,true);
+  assert.equal(rgb[255],1);assert.equal(rgb[55],1);assert.equal(rgb[0],1);
+  assert.equal(rgb.reduce((n,k)=>n+k,0),3);
+  assert.equal(materialHistogram(frame.buffer,4,1,false)[99],1);
 });

@@ -227,3 +227,10 @@
 .editor-viewport:has(.material-tool[data-axis]:not([data-axis=""])) canvas{cursor:move}
 .editor-viewport:has(.material-tool:not([data-axis])) canvas{cursor:crosshair}
 .material-tool :is(button,input,select):focus-visible{box-shadow:inset 0 0 0 40px #669eff29}
+
+.material-levels{margin:5px 0 7px;display:grid;gap:4px}
+.material-levels small{font-size:11px;color:var(--chrome-muted,#aaa)}
+.material-levels canvas{width:100%;height:76px;background:#191919;border-radius:4px}
+.material-link-row{display:flex;align-items:center;gap:4px;min-width:0}
+#workspace .property-section-body button.material-relation{display:block;flex:1;min-width:0;max-width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#bcd6fb}
+#workspace .property-section-body .material-link-row button+button{max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

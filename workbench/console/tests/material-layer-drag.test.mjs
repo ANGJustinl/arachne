@@ -279,6 +279,15 @@ test('saved material masks, groups and UV edits preserve undo, reopen and previe
    doc=travel(doc.id,doc.revision,'undo');
    doc=read(doc.id);
    assert.deepEqual(await inspect(),soft);
+   const levels={...newMaskEffect('levels'),channel:'roughness',outBlack:.33,outWhite:.33};
+   edit({op:'update',id:label,patch:{channels:{color:true,roughness:true,metallic:false},layerEffects:[levels,blur]}},
+        {op:'update',id:inspectMask,patch:{maskEffects:[{...ref,channel:'mask'}]}});
+   assert.deepEqual(await inspect(),sharp);
+   edit({op:'update',id:inspectMask,patch:{maskEffects:[{...ref,channel:'roughness'}]}});
+   const data=await inspect();
+   assert.ok(data.some((v,i)=>i%15===0&&Math.abs(v-84)<=1));
+   assert.ok(!data.some((v,i)=>i%15===0&&v>85));
+   assert.throws(()=>edit({op:'update',id:label,patch:{layerEffects:[{...levels,outBlack:1.1}]}}),/色阶/);
   }finally{stopLivePaint();}
  `;
  const result=spawnSync(process.execPath,['--input-type=module','-e',program],{

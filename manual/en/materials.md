@@ -35,6 +35,8 @@ Right-click a layer folder and choose 保存为智能材质. Double-click it in 
 
 **Limit coverage to parts**　In a GLB project, select a layer or folder and open Geometry Mask (几何蒙版). Click parts in the viewport or check them in the list. Choose whether to include or exclude the selection. On M-01, try selecting 陶瓷白上盖 in Porcelain. Removing this restriction leaves the grayscale mask and its strokes intact.
 
+**Channel levels**　Right-click a layer and choose 添加图层效果 → 色阶. Choose a channel such as roughness, set the input black and white points, adjust gamma and set the output range. Add separate effects for individual RGB components. Masks use grayscale levels. The histogram samples eligible UV texels in a 256 px isolated preview before the effect. Normal vectors are excluded.
+
 **Fill and paint**　Add a fill or paint effect to the color or mask stack. Fill sets a solid color or gray value. Click 视口绘制 to paint directly on the model. The eraser only removes strokes from this effect. Color effects operate within existing color coverage. Finish the UV layout first as effect strokes use the current UVs.
 
 Choose a channel above the stack and hover over a thumbnail for a larger preview. A dash indicates a disabled channel. All channels shows the first enabled channel on each layer. Switch between the layer and its mask in the inspector header.
@@ -46,9 +48,11 @@ Click the count beside a thumbnail to expand or collapse effects. This preferenc
 
 ## Share a finish across texture sets
 
-Right-click a fill layer and instance it into one or all other texture sets. For example, create a camouflage fill in Porcelain and link it to Signal and Graphite on M-01. Editing color, maps, roughness, blending, opacity, color effects or projection on any instance updates the others.
+Right-click a fill layer or folder and instance it into one or all other texture sets. For example, create a camouflage fill in Porcelain and link it to Signal and Graphite on M-01. Editing color, maps, roughness, blending, opacity, color effects or projection on any instance updates the others.
 
-Names, visibility and masks are local. A new instance starts without a mask so you can define coverage on its own UVs. Detach an instance to keep its current appearance and edit independently. Ordinary duplicates remain independent.
+Individual fill instances start without a mask. Folders include the current children, local copies of their grayscale masks and remapped internal anchor links. Select geometry again in the target texture set. Names, visibility, masks, brush strokes and subsequent hierarchy changes stay local.
+
+Open 实例关系 to jump to a peer or detach it while preserving its appearance. Detaching a folder also disconnects the corresponding descendants. Ordinary duplicates remain independent.
 
 ## Adjust fill projection
 
@@ -65,6 +69,8 @@ Move the pointer over a material sphere to inspect reflections. Star project mat
 1. Right-click the fill, decal or paint layer carrying the marking and add an anchor. Keep the source color channel enabled.
 2. Add a fill above it in the same folder. Set the exposed metal color and roughness. Add an anchor reference to its mask and sample the marking’s color coverage. Use luminance if the effect should vary with brightness.
 3. Extract the outline with a mask filter, then multiply it by the chipping generator. Hold `Alt` and click the mask to inspect it. Edits to the original marking update the wear.
+
+Anchor references can also sample mask gray, metallic, roughness, height, opacity or ambient occlusion. Enable the sampled material channel on the source. Open 锚点引用 to jump between sources and consumers. The reference inspector also provides a direct link to the source.
 
 Right-click a layer to add blur, sharpen, dilate or erode to its color. Drag filters to reorder them, adjust strength or disable them in the color effects panel. To affect all enabled channels including roughness, filter the mask instead. A radius of 1 at 1K spans 4 pixels at 4K.
 

@@ -38,6 +38,19 @@ impl Layer {
         graph_work: &mut [WorkingPixel],
         written: &mut [u8],
     ) -> Result<()> {
+        self.apply_filtered(result, tile, graph_work, written)?;
+        if self.anchor_channels & 4 != 0 && self.decal.is_none() {
+            let mask = self.coverage(tile, tile.ids, None)?;
+            tile.anchors.borrow_mut().entry(self.id.clone()).or_default().extra[0] =
+                Some((0..tile.ids.len()).map(|i| mask.at(i) as f32).collect());
+        }
+        Ok(())
+    }
+
+    fn apply_filtered(
+        &self, result: &mut [WorkingPixel], tile: &TileCoordinates<'_>,
+        graph_work: &mut [WorkingPixel], written: &mut [u8],
+    ) -> Result<()> {
         let Some(filters) = &self.color_filters else {
             return self.apply_raw(result, tile, graph_work, written);
         };
@@ -52,8 +65,8 @@ impl Layer {
         let Some(alpha) = tile
             .anchors
             .borrow_mut()
-            .remove(&self.id)
-            .and_then(|a| a.coverage)
+            .get_mut(&self.id)
+            .and_then(|a| a.coverage.take())
         else {
             // No color strokes intersect this tile, but other channels may exist.
             if !filters.input_only {
@@ -66,12 +79,14 @@ impl Layer {
         };
         let mut ids = Vec::new();
         let mut rgba = Vec::new();
+        // Pointwise corrections must not erase the other two channels in UV gutters.
+        let pointwise = filters.plan.levels_only();
         for (i, p) in isolated.iter().enumerate() {
             if !filters.input_only {
                 result[i][3..].copy_from_slice(&p[3..]);
                 written[i] |= marks[i];
             }
-            if allowed[i] != 0 && self.geometry.as_ref().is_none_or(|g| g.allows(scene,tile.start+i)) {
+            if (pointwise || allowed[i] != 0) && self.geometry.as_ref().is_none_or(|g| g.allows(scene,tile.start+i)) {
                 ids.push((tile.start + i) as isize);
                 rgba.push([p[0], p[1], p[2], alpha[i]]);
             }
@@ -80,6 +95,7 @@ impl Layer {
             .plan
             .filter_rgba(&ids, scene.atlas.allowed.len(), &mut rgba)?;
         let mut anchor = PaintAnchors {
+            extra: tile.anchors.borrow_mut().remove(&self.id).unwrap_or_default().extra,
             coverage: (filters.publish & 1 != 0).then(|| vec![0.; result.len()]),
             luminance: (filters.publish & 2 != 0).then(|| vec![0.; result.len()]),
         };

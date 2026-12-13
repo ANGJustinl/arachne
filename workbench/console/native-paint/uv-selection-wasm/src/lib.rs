@@ -456,6 +456,14 @@ mod wasm {
         *out = super::live_textures::channel_format(channel, outline);
     }
 
+    /// # Safety
+    /// The buffer is a complete 15-byte-per-pixel material preview.
+    #[no_mangle]
+    pub unsafe extern "C" fn material_histogram(pointer: *const u8, length: usize, offset: usize, width: usize, linearize: bool) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        reply(&super::material_stack::histogram(bytes, offset, width, linearize))
+    }
+
     #[no_mangle]
     pub extern "C" fn sample_live_material_values(
         stride: usize, dx: f64, dy: f64, records: &[[u8; 15]; 4],

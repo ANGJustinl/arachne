@@ -148,7 +148,7 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
         "maskDefaults":{
             "fill":{"value":1,"color":"#ffffff","blend":"replace"},
             "paint":{"brushes":[],"blend":"replace"},
-            "levels":{"black":0.15,"white":0.85,"gamma":1},
+            "levels":{"black":0.15,"white":0.85,"gamma":1,"outBlack":0,"outWhite":1,"blend":"replace"},
             "height":{"axis":"z","center":0.38,"feather":0.25,"blend":"multiply"},
             "facing":{"axis":"z","center":0.7,"feather":0.25,"blend":"multiply"}
         },
@@ -308,17 +308,20 @@ fn check_mask_effects(effects: &Value) -> Result<(), &'static str> {
                     common(key) || matches!(key, "source" | "channel")
                 })?;
                 if !effect["source"].is_string()
-                    || !matches!(effect["channel"].as_str(), Some("coverage" | "luminance"))
+                    || !matches!(effect["channel"].as_str(), Some("coverage" | "luminance" | "mask" | "metallic" | "roughness" | "height" | "alpha" | "ao"))
                 {
                     return Err("请选择锚点及其取样通道");
                 }
             }
             "levels" => {
                 fields(effect, |key| {
-                    common(key) || matches!(key, "black" | "white" | "gamma")
+                    common(key) || matches!(key, "black" | "white" | "gamma" | "outBlack" | "outWhite" | "channel")
                 })?;
                 let (black, white) = (&effect["black"], &effect["white"]);
-                if !unit(black)
+                if ["outBlack","outWhite"].iter().any(|k| effect.get(k).is_some_and(|v| !unit(v)))
+                    || effect.get("channel").is_some_and(|c| !matches!(c.as_str(),
+                        Some("color" | "red" | "green" | "blue" | "emission" | "roughness" | "metallic" | "height" | "alpha" | "ao")))
+                    || !unit(black)
                     || !unit(white)
                     || white.as_f64().unwrap() - black.as_f64().unwrap() < 0.0001
                     || !in_range(&effect["gamma"], 0.1, 5.0)
@@ -427,8 +430,8 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
         return Err("只有绘制层、贴花层和填充层可发布涂装锚点".into());
     }
     if let Some(id) = layer.get("instanceId") {
-        if kind != "fill" || !id.as_str().is_some_and(identifier) {
-            return Err("填充层实例编号无效".into());
+        if !id.as_str().is_some_and(identifier) {
+            return Err("图层实例编号无效".into());
         }
     }
     if let Some(mask)=layer.get("geometryMask").filter(|v|!v.is_null()) {
@@ -442,7 +445,7 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
     if let Some(effects) = layer.get("layerEffects") {
         check_mask_effects(effects)?;
         if kind == "group" || effects.as_array().unwrap().iter().any(|e| {
-            !matches!(e["kind"].as_str(), Some("blur" | "sharpen" | "dilate" | "erode" | "fill" | "paint"))
+            !matches!(e["kind"].as_str(), Some("blur" | "sharpen" | "dilate" | "erode" | "fill" | "paint" | "levels"))
                 || e["blend"] != "replace"
         }) {
             return Err("不支持的图层颜色效果或合成方式".into());
@@ -450,6 +453,9 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
     }
     if let Some(effects) = layer.get("maskEffects") {
         check_mask_effects(effects)?;
+        if effects.as_array().unwrap().iter().any(|e| e["kind"]=="levels" && e.get("channel").is_some()) {
+            return Err("蒙版色阶只能调节灰度".into());
+        }
         if invalid_anchor {
             return Err(format!(
                 "「{name}」的蒙版引用了下层锚点。请保留来源在同一文件夹的下方，或先移除引用。"
@@ -627,4 +633,25 @@ pub(super) fn process(bytes: &[u8]) -> Value {
         Ok(order) => json!(order),
         Err(error) => json!({"error":error}),
     }
+}
+
+// Ignore gutters and empty UV space. RGB and emission are transported as
+// sRGB bytes but their levels controls work in linear light.
+pub(super) fn histogram(bytes: &[u8], offset: usize, width: usize, linearize: bool) -> Option<Vec<u32>> {
+    if !matches!(width, 1 | 3) || offset > 15 - width || bytes.len() % 15 != 0 {
+        return None;
+    }
+    let lut: [usize; 256] = std::array::from_fn(|byte| {
+        if !linearize { return byte; }
+        let v = byte as f64 / 255.;
+        let value = if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        (value * 255.).round() as usize
+    });
+    let mut bins = vec![0; 256];
+    for pixel in bytes.chunks_exact(15).filter(|p| p[5] & 4 != 0) {
+        for &byte in &pixel[offset..offset+width] {
+            bins[lut[byte as usize]] += 1;
+        }
+    }
+    Some(bins)
 }

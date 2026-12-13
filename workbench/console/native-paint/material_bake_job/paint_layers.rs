@@ -240,19 +240,24 @@ impl PaintLayer {
             .collect();
         let weights = layer.weights(tile, &ids)?;
         let mut anchors = PaintAnchors {
+            extra: Default::default(),
             coverage: (layer.anchor_channels & 1 != 0).then(|| vec![0.0; tile.ids.len()]),
             luminance: (layer.anchor_channels & 2 != 0).then(|| vec![0.0; tile.ids.len()]),
         };
         for fill in &layer.channels {
-            if layer.input_only && fill.index != 0 {
-                continue;
-            }
             let channel = &CHANNELS[fill.index];
             let Some(samples) = &paint.channels[fill.index] else {
                 continue;
             };
             let alpha = &samples.alpha[first..last];
             let values = &samples.values[first * channel.samples..last * channel.samples];
+            if let Some((idx, sample)) = fill.anchor_sample(layer.anchor_channels) {
+                let mut pixels = vec![[0.; 14]; result.len()];
+                sample.blend.apply_stroke::<1>(&mut pixels, &mut vec![0; result.len()],
+                    &ids, &weights, alpha, values, &mut PaintAnchors::default(), false);
+                anchors.extra[idx] = Some(pixels.iter().map(|p| p[sample.blend.column]).collect());
+            }
+            if layer.input_only && fill.index != 0 { continue; }
             if channel.samples == 3 {
                 fill.blend.apply_stroke::<3>(
                     result,

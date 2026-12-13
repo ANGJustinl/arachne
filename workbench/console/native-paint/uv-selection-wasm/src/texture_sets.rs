@@ -204,11 +204,17 @@ pub(super) fn validate_stored(
 // Instances share shading parameters. Coverage, visibility, placement in
 // the stack, painted masks and anchor dependencies belong to each UV set.
 fn instance(source: Value, keys: Option<Vec<String>>) -> Result<Value> {
-    if source["kind"] != "fill" { return Err("只有填充层可跨纹理集实例化"); }
+    let folder = source["kind"] == "group";
+    if !folder && source["kind"] != "fill" && !(source["instanceId"].is_string()
+        && matches!(source["kind"].as_str(),Some("paint" | "decal"))) {
+        return Err("请选择填充层或文件夹进行实例化");
+    }
     let shared = ["values", "channels", "channelBlend", "channelOpacity", "opacity",
-        "blend", "maps", "documentMaps", "materialId", "tiling", "fillProjection", "layerEffects"];
+        "blend", "maps", "documentMaps", "materialId", "tiling", "fillProjection", "layerEffects",
+        "image", "x", "y", "scale", "rotation", "uvScale", "space", "projector"];
     let mut patch = Map::new();
     for key in shared {
+        if folder && key != "opacity" { continue; }
         if keys.as_ref().is_none_or(|fields| fields.iter().any(|k| k == key)) {
             if let Some(value) = source.get(key) { patch.insert(key.to_owned(), value.clone()); }
         }

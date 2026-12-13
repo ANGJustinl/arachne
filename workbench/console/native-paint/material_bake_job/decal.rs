@@ -225,6 +225,7 @@ impl Decal {
             let opacity = layer.channels.iter().find(|f| f.index == 0)
                 .map_or(0., |f| f.blend.opacity);
             let mut anchors = crate::material_mix::PaintAnchors {
+                extra: Default::default(),
                 coverage: (layer.anchor_channels & 1 != 0).then(|| vec![0.; tile.ids.len()]),
                 luminance: (layer.anchor_channels & 2 != 0).then(|| vec![0.; tile.ids.len()]),
             };
@@ -242,6 +243,16 @@ impl Decal {
                         )) as f32;
                     }
                 }
+            }
+            if layer.anchor_channels & 4 != 0 {
+                let mut values = vec![0.; tile.ids.len()];
+                for (i, &id) in ids.iter().enumerate() { values[id as usize] = mask.at(i) as f32; }
+                anchors.extra[0] = Some(values);
+            }
+            for (idx, fill) in layer.channels.iter().filter_map(|f| f.anchor_sample(layer.anchor_channels)) {
+                let mut pixels = vec![[0.; 14]; result.len()];
+                apply_channel(&fill, uv, &ink, &mut pixels, ids, &weights)?;
+                anchors.extra[idx] = Some(pixels.iter().map(|p| p[fill.blend.column]).collect());
             }
             tile.anchors.borrow_mut().insert(layer.id.clone(), anchors);
         }

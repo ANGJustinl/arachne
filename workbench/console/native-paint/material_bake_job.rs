@@ -214,6 +214,7 @@ enum MaskStrokes {
     Sampled(MaskPixels),
 }
 
+#[derive(Clone)]
 struct Fill {
     index: usize,
     constant: ValueInput,
@@ -700,8 +701,8 @@ impl Layer {
             return self.inspect(tile, tile.ids, None, result);
         }
         if self.anchor_channels != 0 {
+            let mut anchor = PaintAnchors::default();
             if let Some(color) = self.channels.iter().find(|f| f.index == 0) {
-                let mut anchor = PaintAnchors::default();
                 let coverage = self.anchor_channels & 1 != 0;
                 let luminance = self.anchor_channels & 2 != 0;
                 let transparent = coverage && color.document.is_some() && self.graph.is_none();
@@ -735,8 +736,14 @@ impl Layer {
                         ).collect());
                     }
                 }
-                tile.anchors.borrow_mut().insert(self.id.clone(), anchor);
             }
+            for (idx, fill) in self.channels.iter().filter_map(|f| f.anchor_sample(self.anchor_channels)) {
+                let mut pixels = vec![[0.; 14]; result.len()];
+                self.apply_fill(&mut pixels, tile, graph_work, &mut vec![0; result.len()],
+                    std::slice::from_ref(&fill))?;
+                anchor.extra[idx] = Some(pixels.iter().map(|p| p[fill.blend.column]).collect());
+            }
+            tile.anchors.borrow_mut().insert(self.id.clone(), anchor);
         }
         if self.input_only { return Ok(()); }
         self.apply_fill(result, tile, graph_work, written, &self.channels)
@@ -896,6 +903,12 @@ impl Layer {
 }
 
 impl Fill {
+    // Only evaluate the extra, premultiplied channel when requested by an anchor.
+    fn anchor_sample(&self, flags: u8) -> Option<(usize, Self)> {
+        let index = crate::material_stack::anchor_index(CHANNELS[self.index].name)?;
+        if flags & (4 << index) == 0 { return None; }
+        Some((index, Self { blend: self.blend.isolated(), ..self.clone() }))
+    }
     fn has_map(&self) -> bool {
         self.texture.is_some() || self.document.is_some()
     }
@@ -1352,7 +1365,9 @@ impl Stack {
             for (channel_index, (channel, &amount)) in
                 CHANNELS.iter().zip(&plan.channels).enumerate()
             {
-                if group || inspection || amount <= 0.0 || input_only && channel_index != 0 {
+                let needed = crate::material_stack::anchor_index(channel.name)
+                    .is_some_and(|idx| plan.anchors & (4 << idx) != 0);
+                if group || inspection || amount <= 0.0 || input_only && channel_index != 0 && !needed {
                     continue;
                 }
                 let document = entry["documentMaps"][channel.name].as_str()
@@ -1381,7 +1396,7 @@ impl Stack {
                 } else {
                     &entry["channelBlend"][channel.name]
                 };
-                let blend = FillBlend::new(
+                let mut blend = FillBlend::new(
                     channel.start,
                     amount,
                     mode.as_str().unwrap_or("normal"),
@@ -1394,6 +1409,13 @@ impl Stack {
                         None
                     },
                 )?;
+                if channel_index != 0 {
+                    for effect in entry["layerEffects"].as_array().into_iter().flatten() {
+                        if effect["kind"] == "levels" && effect["enabled"] == true && effect["channel"] == channel.name {
+                            blend.levels.push((serde_json::from_value(effect.clone())?, effect["opacity"].as_f64().unwrap_or(1.)));
+                        }
+                    }
+                }
                 channels.push(Fill {
                     index: channel_index,
                     constant: channel_value(channel, value)?,
@@ -1428,7 +1450,7 @@ impl Stack {
                 geometry,
                 layout: uv_transfer::Binding::default(),
                 id,
-                anchor_channels: if color_filters.is_some() { 1 } else { plan.anchors },
+                anchor_channels: if color_filters.is_some() { 1 | (plan.anchors & !3) } else { plan.anchors },
                 input_only: input_only && color_filters.is_none(),
                 color_filters,
                 inspection,
