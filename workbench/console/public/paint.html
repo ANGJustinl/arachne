@@ -416,8 +416,7 @@
     <div class="welcome-body">
       <div class="welcome-columns">
         <div>
-          <h2>新建</h2>
-          <button id="welcome-new" type="button" data-icon="fileNew">新建工程</button>
+          <h2>新建工程</h2>
           <div id="welcome-templates"></div>
         </div>
         <div id="welcome-recent">
@@ -704,14 +703,17 @@
 </dialog>
 <dialog id="new-paint-dialog" class="paint-form-dialog" aria-labelledby="new-paint-title">
   <form id="new-paint-form">
-    <header><h2 id="new-paint-title">新建涂装工程</h2><button id="new-paint-close" type="button">关闭</button></header>
+    <header><h2 id="new-paint-title">新建工程</h2><button id="new-paint-close" type="button">关闭</button></header>
     <div class="model-import-body">
     <section id="model-file-browser" aria-label="模型文件浏览器" hidden></section>
     <div class="paint-form-content">
       <strong class="model-options-title" hidden>导入选项</strong>
       <label>工程名称<input id="new-paint-name" type="text" maxlength="100" required autofocus></label>
       <label>工作色彩空间<select id="new-paint-working-space" aria-label="工程工作色彩空间"></select></label>
-      <label class="new-paint-template-row">模型模板<select id="new-paint-template" aria-label="模型模板"></select></label>
+      <label class="new-paint-template-row">工程模板<select id="new-paint-template" aria-label="工程模板"></select></label>
+      <small id="new-template-hint"></small>
+      <label hidden>画布宽度（px）<input id="new-canvas-width" type="number" min="1" max="4096" required></label>
+      <label hidden>画布高度（px）<input id="new-canvas-height" type="number" min="1" max="4096" required></label>
       <div id="new-paint-model-drop" class="project-file-drop" role="group" aria-label="模型来源">
         <div><strong id="new-paint-model-label">导入自有模型</strong><small id="new-paint-model-size">拖入 GLB、glTF、OBJ 或 SVG 轮廓</small></div>
         <button id="choose-new-paint-model" type="button">选择模型…</button>

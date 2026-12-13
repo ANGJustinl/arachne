@@ -515,6 +515,8 @@ async function chooseTextured(reopened,file){
   await reopened.getByText('文件',{exact:true}).filter({visible:true}).first().click();
   await reopened.locator('#new').click();
   const dialog=reopened.locator('#new-paint-dialog');
+  await dialog.getByRole('button',{name:'工程模板',exact:true}).click();
+  await dialog.getByRole('option',{name:'纹理绘制',exact:true}).click();
   await dialog.locator('#new-paint-model').setInputFiles(file);
   await dialog.getByLabel('保留源贴图').waitFor();
   assert.equal(await dialog.getByLabel('保留源贴图').isChecked(),true);
@@ -1522,7 +1524,7 @@ async function verifyModelWorkflows(){
   const page=await browser.newPage({viewport:{width:1400,height:900}});
   await page.goto(origin);
   const welcome=page.locator('.project-welcome');
-  await welcome.getByRole('button',{name:'新建工程',exact:true}).click();
+  await welcome.getByRole('button',{name:'纹理绘制',exact:true}).click();
   const newDialog=page.locator('#new-paint-dialog');
   const modelInput=newDialog.locator('#new-paint-model');
   const modelName=newDialog.locator('#new-paint-name');
@@ -1541,7 +1543,7 @@ async function verifyModelWorkflows(){
   await profileOptions.getByRole('button',{name:'保存轮廓设置…'}).click();
   const sourceFile=await (await profileDownload).path();
   const savedProfile=await fs.readFile(sourceFile,'utf8');
-  await newDialog.getByRole('button',{name:'使用模板'}).click();
+  await newDialog.getByRole('button',{name:'清除'}).click();
   await modelInput.setInputFiles(profileUpload(savedProfile));
   await profileOptions.waitFor({state:'visible'});
   assert.equal(await profileOptions.getByLabel('厚度',{exact:true}).inputValue(),'6');
@@ -1553,12 +1555,12 @@ async function verifyModelWorkflows(){
       !!canvas.getContext('webgl2')&&!canvas.getContext('webgl2').isContextLost()&&
       !document.querySelector('#new-paint-error').textContent;
   });
-  await newDialog.getByRole('button',{name:'使用模板'}).click();
+  await newDialog.getByRole('button',{name:'清除'}).click();
   await modelInput.setInputFiles({name:'not-a-model.glb',mimeType:'model/gltf-binary',buffer:Buffer.from('invalid')});
   await newDialog.getByText('请选择有效的 GLB 2.0 模型').waitFor();
   assert.equal(await newDialog.locator('#new-paint-submit').isDisabled(),true);
-  await newDialog.getByRole('button',{name:'使用模板'}).click();
-  assert.equal(await newDialog.locator('#new-paint-submit').isEnabled(),true);
+  await newDialog.getByRole('button',{name:'清除'}).click();
+  assert.equal(await newDialog.locator('#new-paint-submit').isDisabled(),true);
   await modelName.fill('手工输入的工程名');
   await modelInput.setInputFiles(fixture);
   await newDialog.getByText('uncached-model.glb',{exact:true}).waitFor();
@@ -1829,9 +1831,9 @@ assert im.getextrema()[3]==(0,255)`,pngPath]);
   await reopened.locator('summary').filter({hasText:/^文件$/}).click();
   await reopened.locator('#new').click();
   const templateDialog=reopened.locator('#new-paint-dialog');
-  await templateDialog.getByRole('button',{name:'模型模板',exact:true}).click();
-  await templateDialog.getByRole('option',{name:'立方体',exact:true}).click();
-  assert.equal(await templateDialog.locator('#new-paint-name').inputValue(),'立方体 · PBR 涂装');
+  await templateDialog.getByRole('button',{name:'工程模板',exact:true}).click();
+  await templateDialog.getByRole('option',{name:'常规',exact:true}).click();
+  assert.equal(await templateDialog.locator('#new-paint-name').inputValue(),'常规工程');
   await templateDialog.locator('#new-paint-submit').click();
   const cubeId=await until(()=>{
     const id=new URL(reopened.url()).searchParams.get('project');

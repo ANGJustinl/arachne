@@ -2,6 +2,17 @@
 
 Modeling (建模), Material (材质) and Drawing (绘制) share a project. Click inside an editor before using its shortcuts.
 
+## Choose a project template
+
+Pick a template on the welcome screen or under 文件 → 新建工程. You can change the name and working color space before creating the project.
+
+- **General (常规)** starts with a cube, a camera and a key light.
+- **Modeling (建模)** starts with an empty scene. Press `Shift + A` in the viewport and choose Mesh (网格) to add an object.
+- **Material creation (材质制作)** opens a preview sphere and the shader editor.
+- **Texture painting (纹理绘制)** lets you import a model, choose a material and keep or discard the source textures. Start painting on the new paint layer.
+- **Drawing (二维绘制)** creates a transparent canvas with a pixel layer. The default is 2048 × 2048 pixels. Each dimension can range from 1 to 4096 pixels.
+- **Product rendering (产品渲染)** frames your model or a preview sphere in a studio with a ground plane, three lights and a camera set for 2400 × 1800 output.
+
 ## Find an object
 
 In Modeling, type a part name in the outliner on the right. For M-01, search for 右前 to find front-right leg parts. Expand the collection, select an object name and press `F` over the viewport to frame it.

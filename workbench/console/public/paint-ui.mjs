@@ -15,6 +15,7 @@ import {textureExportPresets} from './texture-export-presets.mjs';
 import {maskEffectLabels,maskEffectBlends,maskEffectBlendLabel,maskEffectLimit,maskGeneratorFields,newMaskEffect} from './paint-mask-effects.mjs';
 import {setupTaskMonitor} from './paint-task-monitor.mjs';
 import {filterSearch,searchTerms} from './search-picker.mjs';
+import {projectTemplates} from './project-templates.mjs';
 import {setupProjectWelcome} from './paint-project-welcome.mjs';
 import {setupWorkspaceLayouts} from './paint-workspace-layouts.mjs';
 import {setupCommandPicker} from './paint-command-picker.mjs';
@@ -2941,8 +2942,21 @@ historyPanel=setupPaintHistory({anchor:$('project-history-button'),trigger:$('op
   },$('history-error')))});
 const newPaintDialog=$('new-paint-dialog'),importDialog=$('paint-import-dialog');
 const newProjectFromTemplate=setupProjectFiles({canOpen:canOpenProjectDialog,notice:message=>$('status').textContent=message,
-  create:(name,model,error,material,modelTemplate,preserveTextures,upAxis,workingColorSpace)=>run(async()=>{
-    const options=new URLSearchParams({name,workingColorSpace,...(material==null?{}:{material}),...(!preserveTextures?{textures:'blank'}:{})});
+  activateTemplate(key){
+    const {area}=projectTemplates[key],areas=areaSystem.areas;
+    if(!areas.switchWorkspace(area))return;
+    if(key==='drawing'){
+      const [[id,image]]=Object.entries(doc.paint.imageDocuments);
+      areaSystem.openImage(id,image.layers[0].id);
+      return;
+    }
+    areas.openEditor('viewport');
+    const view=areas.active?.kind==='viewport'?areas.active:areas.editors().find(editor=>editor.kind==='viewport');
+    view?.startTemplate(key);
+    if(key==='material')areas.openEditor('shader');
+  },
+  create:(name,model,error,material,projectTemplate,preserveTextures,upAxis,workingColorSpace,canvas)=>run(async()=>{
+    const options=new URLSearchParams({name,workingColorSpace,projectTemplate,...(material==null?{}:{material}),...(!preserveTextures?{textures:'blank'}:{})});
     let project;
     if(model&&model.format!=='glb'){
       const files=new FormData();
@@ -2954,8 +2968,8 @@ const newProjectFromTemplate=setupProjectFiles({canOpen:canOpenProjectDialog,not
       project=await responseJson(await fetch('/api/projects/model-import?'+options,{
         method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:model.file
       }));
-    }else project=await api('/api/projects',{workflowType:'pbr_paint',name,modelTemplate,workingColorSpace});
-    await load(project.id,{initialLayer:model?project.paint.layers[0]?.id:undefined});
+    }else project=await api('/api/projects',{workflowType:'pbr_paint',name,projectTemplate,canvas,workingColorSpace});
+    await load(project.id,{initialLayer:projectTemplate==='texture'?project.paint.layers.at(-1)?.id:undefined});
   },error),
   restore:(archive,error)=>run(async()=>{
     const response=await fetch('/api/projects/paint-import',{method:'POST',

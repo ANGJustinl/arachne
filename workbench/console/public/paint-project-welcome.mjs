@@ -1,5 +1,5 @@
 import {APP_VERSION} from './app-version.mjs';
-import {modelTemplates} from './model-templates.mjs';
+import {projectTemplates} from './project-templates.mjs';
 import {projectDate,recentProjects} from './paint-project-picker.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
 
@@ -11,10 +11,10 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
   let request=0;
 
   byId('welcome-version').textContent=APP_VERSION;
-  for(const [key,label] of Object.entries(modelTemplates)){
+  for(const [key,{label,icon,hint}] of Object.entries(projectTemplates)){
     const button=document.createElement('button');
     button.type='button';button.textContent=label;
-    button.dataset.icon=key==='cube'?'object':key;
+    button.dataset.icon=icon;button.title=hint;
     button.onclick=()=>{dismiss();newProject(key);};
     byId('welcome-templates').append(button);
   }
@@ -24,11 +24,11 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
   function dismiss(){
     if(dialog.open)dialog.close();
   }
-  for(const [id,target] of Object.entries({new:'new',open:'open-projects',import:'open-paint-import',settings:'open-settings'})){
+  for(const [id,target] of Object.entries({open:'open-projects',import:'open-paint-import',settings:'open-settings'})){
     byId('welcome-'+id).onclick=()=>{dismiss();byId(target).click();};
   }
   byId('welcome-model').onclick=()=>{
-    dismiss();newProject();
+    dismiss();newProject('texture');
     if(byId('new-paint-dialog').open)byId('choose-new-paint-model').click();
   };
 

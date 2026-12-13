@@ -9,7 +9,7 @@ import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
 import {modelUploadLimit,planFileUpload} from './public/uv-selection-geometry.mjs';
 import {stageMultipartUpload,stageRawUpload} from './file-upload.mjs';
 import {saveProjectModel,preparePaintGeometry,prepareModelGeometry,modelGeometryStatus,modelGeometryLog,stopModelGeometry} from './project-model.mjs';
-import {runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,placeSourceMark,PAINT,createPaint,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
+import {runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,placeSourceMark,PAINT,createPaint,initializeTemplate,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
 import {livePaint,liveUvGuide,stopLivePaint,tryCoveragePreview} from './paint-live.mjs';
 import {assetPreview} from './asset-preview.mjs';
 import {resolvePaintRenderSettings} from './render-options.mjs';
@@ -241,12 +241,15 @@ const server=http.createServer(async(req,res)=>{
       const options=planFileUpload({operation:'options',format:modelFormat,contentType:req.headers['content-type'],
         name:params.get('name'),material:params.get('material'),textures:params.get('textures'),upAxis:params.get('up')});
       const workingColorSpace=params.get('workingColorSpace')??undefined;
+      const template=params.get('projectTemplate');
+      if(template!==null&&!['texture','product'].includes(template))throw Error('请选择纹理绘制或产品渲染');
+      const initialize=template?doc=>initializeTemplate(doc,template):undefined;
       const project=modelFormat==='glb'
         ?await receiveGlb(req,(input,scratch)=>{
           const {name,material,preserveTextures}=options;
-          return importModelProject(input,scratch,modelFormat,{name,material,preserveTextures,workingColorSpace});
+          return importModelProject(input,scratch,modelFormat,{name,material,preserveTextures,workingColorSpace,initialize});
         },options)
-        :await receiveModelFiles(req,modelFormat,{...options,workingColorSpace});
+        :await receiveModelFiles(req,modelFormat,{...options,workingColorSpace,initialize});
       send(res,201,project);return;
     }
     if(req.method==='POST'&&url.pathname==='/api/projects/paint-import'){

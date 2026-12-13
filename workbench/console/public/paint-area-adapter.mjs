@@ -381,7 +381,7 @@ export function setupPaintAreas(hooks){
     },
     maskTarget({openViewport=true,mode='mask'}={}){if(openViewport&&!materialViewport())areas.openEditor('viewport');materialViewport()?.setPaintMode(mode);project.setEditorDomain('material');},
     reproject(layerId){const target=targetViewport();if(!target)throw Error('请先打开三维视口');target.reproject(layerId);},
-    openImage(documentId){if(documentId&&!areas.switchWorkspace('drawing'))return;areas.openEditor('image');if(documentId)project.selectImage({documentId,layerId:null,target:'pixels'});project.setEditorDomain('image');},
+    openImage(documentId,layerId=null){if(documentId&&!areas.switchWorkspace('drawing'))return;areas.openEditor('image');if(documentId)project.selectImage({documentId,layerId,target:'pixels'});project.setEditorDomain('image');},
     async followCli(target,current,automatic){
       if(!current()||!areas.switchWorkspace(target.area))return false;
       if(target.area==='modeling'){

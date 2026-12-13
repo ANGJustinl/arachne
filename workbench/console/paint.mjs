@@ -37,7 +37,9 @@ import {primitiveRegistration} from './primitive-model.mjs';
 import {modelTemplates} from './public/model-templates.mjs';
 import {renderSceneObjects} from './render-scene-objects.mjs';
 import {renderPathTrace} from './path-trace-render.mjs';
-import {applyProjectRender,isProjectRenderCommand,normalizeProjectRender,restoreArchivedPaint} from './public/paint-delivery-options.mjs';
+import {projectTemplates} from './public/project-templates.mjs';
+import {renderLightingDefaults,presetRenderLights,studioGroundDefaults} from './public/render-lighting.mjs';
+import {captureRenderPreset,applyProjectRender,isProjectRenderCommand,normalizeProjectRender,restoreArchivedPaint} from './public/paint-delivery-options.mjs';
 import {checkSourceMaterials,editSourceMaterial,checkProjector,processPreviewRequest,processStrokeQueue,validSelectionGeometry,
   validateSelectionTransform,validateSelectionSample,validatePaintStroke,planFileUpload,planDocumentExport,
   validateMaterialStackProperties,materialStackSchema,applyMaterialLayers,validateStrokeStorage,processTextureSets,processMaterialDelivery,
@@ -93,9 +95,44 @@ function paintTemplate(doc,paint){
   doc.paint=paint;
   return doc;
 }
-export async function createPaint({sourceProjectId,name,modelTemplate,workingColorSpace}){
+// Seed the initial snapshot before publishing it. Reuse the same native
+// commands as the editors so creation does not consume an undo step.
+export async function initializeTemplate(doc,key,canvas){
+  if(!Object.hasOwn(projectTemplates,key))throw Error('不支持的工程模板');
+  const operations=[];
+  if(key==='general'||key==='product'){
+    // The Rust GLB registrar measures the complete scene, including imported transforms.
+    const file=path.join(path.dirname(doc.source.reviewSource),'registration.json');
+    const {cameras:{center,views:{top:{span}}}}=JSON.parse(await fsp.readFile(file,'utf8'));
+    const studio=key==='product',lights=presetRenderLights('studio').slice(0,studio?3:1);
+    const eye=[.86,studio ? .47 : .72,1.12].map((v,i)=>center[i]+v*span);
+    const camera={projection:'perspective',eye,target:center,up:[0,1,0],fov:38,orthoHeight:span};
+    const lighting={...renderLightingDefaults,preset:'custom',lights,
+      ...(studio?{ground:{...studioGroundDefaults,enabled:true}}:{})};
+    operations.push({op:'renderCamera',camera},{op:'renderLighting',lighting});
+    if(studio)operations.push({op:'renderPreset',preset:captureRenderPreset({size:'custom',width:2400,height:1800,framing:'saved'})});
+  }
+  if(key==='texture')operations.push({op:'add',kind:'paint',patch:{name:'绘制层'}});
+  if(key==='drawing'){
+    const {width=2048,height=2048}=canvas??{},documentId=crypto.randomUUID();
+    operations.push({op:'image',action:'create',documentId,patch:{name:'画布',width,height}},
+      {op:'image',action:'addLayer',documentId,layerId:crypto.randomUUID(),kind:'pixel'});
+  }
+  return operations.length?applyOperations(doc,operations):doc;
+}
+export async function createPaint({sourceProjectId,name,modelTemplate,workingColorSpace,projectTemplate,canvas}){
   const title=typeof name==='string'?name.trim().slice(0,100):'';
   const working=checkedProjectColorSpace(workingColorSpace);
+  if(projectTemplate!==undefined){
+    if(typeof projectTemplate!=='string'||!Object.hasOwn(projectTemplates,projectTemplate))throw Error('不支持的工程模板');
+    if(sourceProjectId||modelTemplate!==undefined)throw Error('请选择一种模型来源');
+    if(projectTemplate==='texture')throw Error('请先选择要绘制的模型');
+    const {shape,label}=projectTemplates[projectTemplate];
+    const next=structuredClone(await primitiveRegistration(shape??'empty'));
+    if(working)next.paint.workingColorSpace=working;
+    await initializeTemplate(next,projectTemplate,canvas);
+    return forkProject(next.id,next,title||label+'工程');
+  }
   if(modelTemplate!==undefined){
     if(sourceProjectId)throw Error('请选择一种模型来源');
     if(typeof modelTemplate!=='string'||!Object.hasOwn(modelTemplates,modelTemplate))throw Error('不支持的模型模板');

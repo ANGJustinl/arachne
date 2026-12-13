@@ -843,7 +843,8 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
       const root=previewModel||model,parts=[];
       root.updateWorldMatrix(true,true);
       root.traverse(object=>{if(object.geometry)parts.push(object);});
-      updateModelWorldBounds(parts,box);
+      if(!parts.length)box.set(new THREE.Vector3(-1,-1,-1),new THREE.Vector3(1,1,1));
+      else updateModelWorldBounds(parts,box);
     }
     const cameraFrame=fitModelBoundsGeometry(box,direction,upVector,host.clientWidth,host.clientHeight,camera.fov||38);
     if(!cameraFrame)return;

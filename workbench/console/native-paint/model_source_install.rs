@@ -2,7 +2,7 @@
 
 use crate::file_hash::digest_hex;
 use crate::glb_description::project_document;
-use crate::glb_registration::register_demo_glb;
+use crate::glb_registration::{register, register_demo_glb, Config};
 use crate::primitive_glb::write_editor_primitive_glb;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -121,7 +121,20 @@ pub fn register_primitive(
     mut output: impl Write,
 ) -> Result<()> {
     let mut glb = Vec::new();
-    write_editor_primitive_glb(kind, name, &mut glb)?;
+    // Keep an unused primary material for the first mesh. No placeholder
+    // geometry or synthetic delete step should appear in the user's project.
+    let empty = kind == "empty";
+    if empty {
+        let scene = serde_json::json!({
+            "asset": {"version":"2.0","extras":{"arachneEmptyScene":true}},
+            "scene":0, "scenes":[{"nodes":[]}], "nodes":[], "meshes":[],
+            "materials":[{"name":"表面材质"}],
+            "accessors":[], "bufferViews":[], "buffers":[{"byteLength":4}]
+        });
+        crate::glb_writer::write_glb_stream(&mut glb, &serde_json::to_vec(&scene)?, &[0; 4])?;
+    } else {
+        write_editor_primitive_glb(kind, name, &mut glb)?;
+    }
     let digest = digest_hex(Sha256::digest(&glb));
     let target = Target::new(data, format!("builtin-{kind}-{digest}"));
     let document = if let Some(document) = cached_primitive(&target, &digest)? {
@@ -134,7 +147,16 @@ pub fn register_primitive(
         let staging = scratch.0.join("registration");
         fs::write(&input, glb)?;
         fs::create_dir(&staging)?;
-        register_demo_glb(&input, &staging)?;
+        if empty {
+            let mut config = Config::default();
+            config.input = input;
+            config.out = staging.clone();
+            config.authored_topology = true;
+            config.target_material = Some("表面材质".into());
+            register(config)?;
+        } else {
+            register_demo_glb(&input, &staging)?;
+        }
         let document = target.document(&staging)?;
         match target.install(&staging) {
             Ok(()) => document,

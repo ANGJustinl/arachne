@@ -1744,6 +1744,15 @@ export function registerAreaEditors(registry,bridge){
         if(mode!=='view')return false;
         surfaceToRestore=null;viewport.select(name,label,id);return true;
       },
+      startTemplate(key){
+        setMode(key==='texture'?'paint':key==='material'?'view':'object');
+        if(key!=='product')return;
+        const task=loading,id=project.document.id;
+        void Promise.resolve(task).then(()=>{
+          if(!disposed&&shown&&task===loading&&id===project.document?.id)
+            toggleCameraFrame(project.document.paint.renderCamera,true);
+        }).catch(ctx.error);
+      },
       async followObjects(nodes,current){
         // Reloading a registered GLB replaces all of its scene objects.
         // A new command or manual input can supersede this one during the load.

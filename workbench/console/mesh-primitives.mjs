@@ -37,8 +37,15 @@ export function appendScenePrimitive(doc,templates,op){
   if(op.node!==doc.nodes.length)throw Error('新增物体与建模记录的节点编号不一致');
   const template=templates.get(primitiveKey(op)),name=unusedName(doc.nodes,modelTemplates[op.shape]);
   const materials=doc.materials??=[];
-  const materialName=unusedName(materials,name+'材质');
-  const material=materials.push({...template.material,name:materialName,extras:{sourceMaterial:materialName}})-1;
+  let material;
+  if(!doc.nodes.length&&doc.asset.extras?.arachneEmptyScene&&materials.length===1){
+    // The first mesh takes the new project's unused primary material.
+    material=0;
+    delete doc.asset.extras.arachneEmptyScene;
+  }else{
+    const materialName=unusedName(materials,name+'材质');
+    material=materials.push({...template.material,name:materialName,extras:{sourceMaterial:materialName}})-1;
+  }
   const mesh=doc.meshes.push({name,primitives:[{...structuredClone(template.primitive),material}]})-1;
   const [x,y,z]=op.position;
   doc.nodes.push({name,mesh,translation:[x,z,-y]});

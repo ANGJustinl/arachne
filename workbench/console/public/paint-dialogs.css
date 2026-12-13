@@ -229,6 +229,8 @@
 
 .project-copy-source{margin:0;color:var(--chrome-muted,#aaa);font-size:12px;overflow-wrap:anywhere}
 
+#new-template-hint{margin:0 0 4px;line-height:1.5}
+#new-canvas-width,#new-canvas-height{width:100%;min-width:0;min-height:var(--chrome-control);border:0;border-radius:var(--chrome-radius);background:var(--chrome-field)}
 :is(.new-paint-material-row,.new-paint-template-row)[hidden]{display:none}
 
 #render-batch-dialog{

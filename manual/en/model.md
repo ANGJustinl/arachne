@@ -4,7 +4,7 @@ Arrange objects in Object mode and switch to Edit mode for geometry inside one m
 
 ## Start with a cube
 
-1. Choose 文件 → 新建工程 and start with a primitive. To add a separate object, switch to Object mode, press `Shift + A` and choose 网格 → 立方体.
+1. Choose 文件 → 新建工程 → 常规 to start with a cube. To add a separate object, switch to Object mode, press `Shift + A` and choose 网格 → 立方体.
 2. `Shift` and right-click to set the 3D cursor. New objects appear there. Use `Shift + S` to return it to the world origin.
 3. Select the object. Use `G` to move, `R` to rotate or `S` to scale. Click to confirm or press `Esc` to cancel the transform.
 
@@ -26,7 +26,7 @@ Right-click a mesh in Object mode. Compare flat, smooth and auto smooth shading 
 
 ## Import SVG outlines
 
-Group closed solid fills under SVG groups with IDs. Convert text, strokes and instances to outlines. Choose 文件 → 新建工程 → SVG. Set thickness and bevel for each part, orbit the preview to inspect holes, then pick a material for painting.
+Group closed solid fills under SVG groups with IDs. Convert text, strokes and instances to outlines. Choose 文件 → 新建工程 → 纹理绘制 → 选择模型. Set thickness and bevel for each part, orbit the preview to inspect holes, then pick a material for painting.
 
 {{development}}
 

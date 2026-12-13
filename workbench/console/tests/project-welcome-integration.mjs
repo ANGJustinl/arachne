@@ -6,7 +6,9 @@ import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright-core';
 import {createTestRun} from './test-run-directory.mjs';
+import {projectTemplates} from '../public/project-templates.mjs';
 import {modelTemplates} from '../public/model-templates.mjs';
+import {primitiveGlb} from '../primitive-model.mjs';
 
 await using run=await createTestRun('阿拉克涅-开始界面-');
 const socket=net.createServer().listen(0,'127.0.0.1');await once(socket,'listening');
@@ -41,20 +43,22 @@ try{
   assert.equal(await page.locator('#welcome-resume').isVisible(),false);
   assert.doesNotMatch(await card.innerText(),/…|\.{3}/);
   assert.equal(await card.locator('button svg').count(),await card.locator('button').count());
-  for(const [key,label] of Object.entries(modelTemplates)){
+  assert.equal(await card.locator('#welcome-templates button').count(),6);
+  for(const [key,{label}] of Object.entries(projectTemplates)){
     await template(label);
     assert.equal(await page.locator('#new-paint-template').inputValue(),key);
     await click('new-paint-close');
   }
-  await click('welcome-new');
-  assert.equal(await page.locator('#new-paint-template').inputValue(),'demo');
-  await click('new-paint-close');
-  await template('立方体');
+  await template('常规');
   const title='测试工程 · <立方体> · 右侧外壳材质与灯光调整';
   await page.fill('#new-paint-name',title);
   await click('new-paint-submit');
   await page.waitForURL(url=>url.searchParams.has('project'));
   const direct=page.url();
+  const read=async()=>await (await fetch(origin+'/api/projects/'+new URL(page.url()).searchParams.get('project'))).json();
+  const general=await read();
+  assert.ok(general.paint.renderCamera);
+  assert.equal(general.paint.renderLighting.lights.length,1);
   await page.reload();
   await page.locator('.editor-viewport[data-state=ready]').first().waitFor();
   assert.equal(await card.isVisible(),false);
@@ -82,10 +86,33 @@ try{
   const chooser=page.waitForEvent('filechooser');
   await click('welcome-model');await (await chooser).setFiles([]);
   await click('new-paint-close');
-  await click('open-welcome');await template('平面');
-  assert.equal(await page.locator('#new-paint-template').inputValue(),'plane');
+  await click('open-welcome');await template('建模');
+  assert.equal(await page.locator('#new-paint-template').inputValue(),'modeling');
   await click('new-paint-submit');
   await page.waitForURL(url=>url.searchParams.has('project')&&url.href!==direct);
+  const ready=page.locator('.editor-viewport[data-state=ready]').first();
+  await ready.waitFor();
+  await page.reload();
+  await ready.waitFor();
+  const rows=page.locator('[data-scene-object-id]');
+  assert.equal(await rows.count(),0);
+  assert.equal(await ready.getAttribute('data-meshes'),'0');
+  const canvas=ready.locator('canvas').first(),item=name=>page.getByRole('menuitem',{name,exact:true});
+  await canvas.press('Shift+a');await item('网格').click();
+  for(const label of Object.values(modelTemplates))assert.ok(await item(label).isEnabled());
+  async function change(label,action){
+    const response=page.waitForResponse(r=>r.url().endsWith('/paint/'+label));
+    await action();
+    const r=await response;assert.ok(r.ok(),await r.text());
+  }
+  await change('mesh-edit',()=>item('立方体').click());
+  await rows.first().waitFor();
+  assert.equal(await rows.count(),1);
+  await change('undo',()=>canvas.press('Control+z'));
+  await rows.first().waitFor({state:'hidden'});
+  await ready.waitFor();
+  assert.equal(await ready.getAttribute('data-meshes'),'0');
+  console.log('常规、空场景、添加网格及撤销通过');
   await click('open-welcome');await recent.click();
   await page.waitForURL(direct);
   await modal.waitFor({state:'hidden'});
@@ -97,6 +124,51 @@ try{
   assert.ok(await recent.locator('span').evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight));
   await recent.click();
   await page.waitForURL(direct);
+  await page.setViewportSize({width:1320,height:850});
+  for(const key of ['material','texture','drawing','product']){
+    const {label,area}=projectTemplates[key];
+    await click('open-welcome');await template(label);
+    if(key==='texture'){
+      assert.ok(await page.locator('#new-paint-submit').isDisabled());
+      await page.locator('#new-paint-model').setInputFiles({name:'样件.glb',mimeType:'model/gltf-binary',buffer:await primitiveGlb('cube')});
+    }
+    if(key==='drawing'){
+      await page.fill('#new-canvas-width','1200');
+      await page.fill('#new-canvas-height','800');
+    }
+    const old=page.url();
+    await click('new-paint-submit');
+    await page.waitForURL(url=>url.href!==old);
+    await page.locator('[data-area-mode='+area+'][aria-pressed=true]').waitFor();
+    const {paint}=await read();
+    if(key!=='drawing')await ready.waitFor();
+    if(key==='material')await page.locator('.editor-area[data-editor=shader]').waitFor();
+    if(key==='texture'){
+      assert.equal(paint.layers.at(-1).kind,'paint');
+      await page.getByRole('button',{name:'交互模式',exact:true}).filter({hasText:'材质绘制'}).waitFor();
+    }
+    if(key==='drawing'){
+      const [image]=Object.values(paint.imageDocuments);
+      assert.deepEqual([image.width,image.height,image.layers[0].kind],[1200,800,'pixel']);
+      await page.getByLabel('图像文档画布',{exact:true}).waitFor();
+    }
+    if(key==='product'){
+      assert.ok(paint.renderCamera&&paint.renderLighting.ground.enabled);
+      assert.equal(paint.renderLighting.lights.length,3);
+      assert.equal(paint.renderPreset.framing,'saved');
+      await page.locator('.camera-frame-hud').waitFor();
+      assert.match(await page.locator('.camera-hud-size').innerText(),/2400.*1800/);
+      assert.deepEqual([paint.renderPreset.width,paint.renderPreset.height],[2400,1800]);
+    }
+    console.log(label+'通过');
+  }
+  const imported=await fetch(origin+'/api/projects/model-import?name=product&projectTemplate=product',{
+    method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:await primitiveGlb('cylinder')
+  });
+  const studio=await imported.json();
+  assert.ok(imported.ok,studio.error);
+  assert.equal(studio.paint.renderLighting.lights.length,3);
+  assert.ok(studio.paint.renderCamera);
   assert.deepEqual(errors,[]);
   console.log('开始界面通过首次启动、模板、新建、指定工程、会话恢复、文件入口、窄屏和失效链接检查');
 }finally{

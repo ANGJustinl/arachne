@@ -353,7 +353,7 @@ fn choose_material(config: &Config, metadata: &SceneMetadata, summary: &Summary,
     let fallback = model.plan.fallback;
     // Keep a detached paint stack on its original material. Never transfer
     // strokes to the next object just because the last user was removed.
-    if config.authored_topology && config.previous_model.is_some() {
+    if config.authored_topology {
         if let Some(i) = metadata.names.iter().position(|n| Some(n) == config.target_material.as_ref()) {
             if model.detached_material(&metadata.names[i]) {
                 return Ok(i as isize);

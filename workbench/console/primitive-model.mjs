@@ -16,7 +16,7 @@ export async function primitiveGlb(kind,metric=true){
 const registrations=new Map();
 async function registerPrimitive(kind){
   const {DATA}=await import('./store.mjs');
-  const {stdout}=await execute(paintToolsExecutable(),['register-primitive',DATA,kind,modelTemplates[kind],'--owned'],
+  const {stdout}=await execute(paintToolsExecutable(),['register-primitive',DATA,kind,kind==='empty'?'空场景':modelTemplates[kind],'--owned'],
     {windowsHide:true,timeout:180000}).catch(error=>{throw Error(error.stderr?.trim()||'无法登记模型模板');});
   return JSON.parse(stdout);
 }

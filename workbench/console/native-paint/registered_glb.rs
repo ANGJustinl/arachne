@@ -408,7 +408,7 @@ impl<'a> RegisteredGlb<'a> {
     pub(crate) fn detached_material(&self, name: &str) -> bool {
         !self.plan.primitives.iter().any(|p| self.material_label(p.material) == name)
             && self.document.materials.iter().any(|m| label(Some(m)) == name)
-            && crate::glb_scene::has_mesh_deletion(self.metadata)
+            && crate::glb_scene::allows_detached_material(self.metadata)
     }
 
     pub(crate) fn uv_digest(&self) -> Result<String, &'static str> {

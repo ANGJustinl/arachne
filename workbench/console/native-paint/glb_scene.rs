@@ -178,20 +178,27 @@ pub(crate) fn transform(node: &Node) -> SceneResult<Matrix> {
 
 // Only consult the editor history when a mesh or a material has no users.
 // Avoid decoding unrelated extras (especially large vertex/face group arrays).
-pub(crate) fn has_mesh_deletion(data: &[u8]) -> bool {
+pub(crate) fn allows_detached_material(data: &[u8]) -> bool {
     #[derive(Deserialize)]
     struct Header { asset: Asset }
     #[derive(Deserialize)]
     struct Asset { extras: Extras }
     #[derive(Deserialize)]
-    struct Extras { #[serde(rename = "arachneHardSurface")] history: History }
+    struct Extras {
+        #[serde(rename = "arachneHardSurface")]
+        history: Option<History>,
+        #[serde(rename = "arachneEmptyScene", default)]
+        empty_scene: bool,
+    }
     #[derive(Deserialize)]
     struct History { version: u32, steps: Vec<Step> }
     #[derive(Deserialize)]
     struct Step { r#type: String }
 
     let Ok(header) = serde_json::from_slice::<Header>(data) else { return false };
-    let history = header.asset.extras.history;
+    let extras = header.asset.extras;
+    if extras.empty_scene { return true; }
+    let Some(history) = extras.history else { return false };
     history.version == 2 && history.steps.iter().any(|step|
         matches!(step.r#type.as_str(), "deleteObjects" | "deleteElements"))
 }
@@ -278,9 +285,9 @@ impl ScenePlan {
             }
             pending.extend(node.children.iter().rev().map(|&child| (child, key as isize)));
         }
-        // An authored deletion may leave only transform nodes. Ordinary
+        // A new scene or authored deletion can have no mesh users. Ordinary
         // imports must still provide a drawable mesh.
-        if plan.primitives.is_empty() && !has_mesh_deletion(data) {
+        if plan.primitives.is_empty() && !allows_detached_material(data) {
             return Err("GLB 中没有可登记的三角网格");
         }
         Ok(plan)
