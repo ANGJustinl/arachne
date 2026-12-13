@@ -405,10 +405,23 @@ export function applyPlacedMaterial(doc,materialId,placement){
   applyOperations(doc,[libraryFill(doc.paint,materialId,{placement})]);
   return doc.paint.layers.find(layer=>!existing.has(layer.id)).id;
 }
-function fitTextScale(place,{width,height}){
+// Only new UV text and explicit re-fits adopt the current surface metric.
+// Content edits keep the saved transform, including on older projects.
+async function textAxes(doc,places){
+  if(!places.length||doc.source?.format!=='glb')return [];
+  const points=places.map(place=>{
+    if(!place||!unit(place.x)||!unit(place.y))throw Error('文字放置位置无效');
+    return [place.x,place.y];
+  });
+  const output=await runPaintToolJson(['text-uv-axes'],'无法读取文字所在的模型表面',{
+    input:{source:doc.source,modeling:doc.modeling,points}
+  });
+  return JSON.parse(output);
+}
+function fitTextScale(place,{width,height},[sx,sy]=[1,1]){
   if(!place?.fit)return undefined;
   const edge=Math.max(width,height);
-  const scale=Math.min(place.fit[0]*edge/width,place.fit[1]*edge/height);
+  const scale=Math.min(4,place.fit[0]*edge/(width*sx),place.fit[1]*edge/(height*sy));
   if(scale<.01)throw Error('文字框太小，无法保持比例，请扩大适配区域');
   return scale;
 }
@@ -418,6 +431,7 @@ function fitTextScale(place,{width,height}){
 async function drawWithLabels(doc,{revision,operations},preview){
   if(doc.revision!==revision)throw revisionError(doc);
   if(!Array.isArray(operations)||!operations.length||operations.length>64)throw Error('每批需要 1–64 层');
+  const axes=await textAxes(doc,operations.filter(o=>o?.op==='fittedText').map(o=>o.placement));
   const edits=[],labels=new Map(),images=new Map(),fonts=textFontRegistry(doc);
   async function prepare(index){
     for(;index<operations.length;index++){
@@ -434,9 +448,10 @@ async function drawWithLabels(doc,{revision,operations},preview){
       return withRenderedText(doc,style,(png,file)=>{
         const {entry}=png;
         images.set(entry.id,{...png,file});
+        const uvScale=axes[labels.size];
         labels.set(index,{style,entry});
         edits.push({op:'add',kind:'decal',patch:{image:entry.id,name:item.name??textLayerName(style),
-          space:'uv',x,y,scale:fitTextScale(item.placement,entry)}});
+          space:'uv',x,y,uvScale,scale:fitTextScale(item.placement,entry,uvScale)}});
         return prepare(index+1);
       });
     }
@@ -456,10 +471,11 @@ async function drawWithLabels(doc,{revision,operations},preview){
       for(const png of images.values())ensurePaintAsset(doc,png);
       return next;
     },'批量绘制图形与文字');
-    return {revision:saved.revision,createdLayers:created.map(({id,name,x,y,scale},i)=>{
+    return {revision:saved.revision,createdLayers:created.map(({id,name,x,y,scale,uvScale=[1,1]},i)=>{
       if(!labels.has(i))return {id,name};
       const {width,height}=labels.get(i).entry,unit=scale/Math.max(width,height)/2;
-      return {id,name,bounds:[x-width*unit,y-height*unit,x+width*unit,y+height*unit]};
+      const dx=width*unit*uvScale[0],dy=height*unit*uvScale[1];
+      return {id,name,bounds:[x-dx,y-dy,x+dx,y+dy]};
     })};
   }
   return prepare(0);
@@ -1118,6 +1134,7 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
   if((target&&place&&(!place.fit||inImage||target.space!=='uv'||target.rotation||place.parentId!==undefined))||
      (!target&&!place)||(place&&(!unit(place.x)||!unit(place.y)||place.anchor!==undefined&&place.anchor!=='start')))throw Error('文字放置位置无效');
   if(place?.fit!==undefined&&(!Array.isArray(place.fit)||place.fit.length!==2||!place.fit.every(n=>unit(n)&&n>0)))throw Error('文字适配宽高须在 (0,1]');
+  const [uvScale]=!inImage&&place?await textAxes(doc,[place]):[];
   const unchanged=target&&!place&&isDeepStrictEqual(target.text,style);
   const anchor=patchStyle===true&&target&&!place&&!inImage&&target.space==='uv'&&!target.rotation&&
     target.text.content!==style.content&&target.text.font===style.font&&target.text.weight===style.weight&&
@@ -1129,7 +1146,7 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
     if(!png)return {document:current,asset:previous,layerId};
     const name=textLayerName(style),{entry}=png;
     const {width,height}=entry,edge=Math.max(width,height);
-    const fitted=fitTextScale(place,entry);
+    const fitted=fitTextScale(place,entry,uvScale);
     if(unchanged&&target[assetField]===entry.id){
       ensurePaintAsset(current,png);
       return {document:current,asset:entry,layerId};
@@ -1144,6 +1161,8 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
         replaceTextLayer(p,existingLayer,style,entry,assetField,origin);
         if(fitted!==undefined){
           Object.assign(existingLayer,{x:place.x,y:place.y,scale:fitted});
+          // Resize without flipping deliberately mirrored lettering.
+          if(uvScale)existingLayer.uvScale=uvScale.map((axis,i)=>existingLayer.uvScale?.[i]<0?-axis:axis);
         }else if(anchor){
           if(!anchors)throw Error('请更新文字工具后重试');
           const [before,after]=anchors;
@@ -1151,8 +1170,9 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
           const scale=unitBefore*edge*Math.min(1,old.width/width);
           if(scale<.01||scale>4)throw Error('请用 --fit 指定更合适的文字框');
           existingLayer.scale=scale;
-          existingLayer.x+=before[0]*unitBefore-after[0]*scale/edge;
-          existingLayer.y+=before[1]*unitBefore-after[1]*scale/edge;
+          const [sx,sy]=existingLayer.uvScale??[1,1];
+          existingLayer.x+=sx*(before[0]*unitBefore-after[0]*scale/edge);
+          existingLayer.y+=sy*(before[1]*unitBefore-after[1]*scale/edge);
         }
       }else if(inImage){
         selected=crypto.randomUUID();
@@ -1167,7 +1187,7 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
       }else{
         const known=new Set(p.paint.layers.map(item=>item.id));
         applyOperations(p,[{op:'add',kind:'decal',parentId:place.parentId,patch:{
-          image:entry.id,name,space:'uv',x:place.x,y:place.y,scale:fitted??Math.max(.01,edge/4096)
+          image:entry.id,name,space:'uv',x:place.x,y:place.y,uvScale,scale:fitted??Math.max(.01,edge/4096)
         }}]);
         const layer=p.paint.layers.find(item=>!known.has(item.id));
         layer.text=style;
@@ -1187,7 +1207,7 @@ export async function verifyPaint(doc,{signal}={}){
   if(doc.modeling)validateModelState(doc.modeling);
   return paintBinding(doc);
 }
-async function restoreArchiveFiles(args,fallback,{input,signal,maxBuffer=256*1024}={}){
+async function runPaintToolJson(args,fallback,{input,signal,maxBuffer=256*1024}={}){
   signal?.throwIfAborted();
   const task=renderTextFile(paintToolsExecutable(),args,{windowsHide:true,timeout:120_000,maxBuffer,signal});
   const writing=input===undefined?Promise.resolve():pipeline(Readable.from([JSON.stringify(input)]),task.child.stdin);
@@ -1203,7 +1223,7 @@ async function restoreArchiveFiles(args,fallback,{input,signal,maxBuffer=256*102
 }
 export async function restorePaint(archive,scratch){
   const folder=path.join(scratch,'editable');
-  const {manifest,source,hasRegistration}=JSON.parse(await restoreArchiveFiles(
+  const {manifest,source,hasRegistration}=JSON.parse(await runPaintToolJson(
     ['prepare-archive-restore',archive,folder,path.dirname(projectDir(nativeDemoProjectId))],'无法读取涂装 ZIP',{
       input:{layout:workspacePathLayout(),preferred:[nativeDemoProjectId,demoProjectId]},
       maxBuffer:buffers.MAX_STRING_LENGTH
@@ -1237,7 +1257,7 @@ export async function restorePaint(archive,scratch){
   };
   if(source)return restore(source);
   if(hasRegistration){
-    const {folder:installed,value}=JSON.parse(await restoreArchiveFiles(
+    const {folder:installed,value}=JSON.parse(await runPaintToolJson(
       ['install-archive-registration',DATA,path.join(folder,'registration')],'GLB 登记失败',{
         input:geometry,maxBuffer:buffers.MAX_STRING_LENGTH
       }));

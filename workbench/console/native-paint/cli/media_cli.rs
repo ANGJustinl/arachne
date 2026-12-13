@@ -50,10 +50,10 @@ pub enum Text {
     after_help = r##"例：arachne text set --project ID --text A12 --fit 0.2,0.3,0.5,0.4 --font plexMono --color '#ffffff'
 --text-json 支持 {"content":"A12","font":"plexMono","fontSize":128,"weight":700,"align":"center","color":"#ffffff","tracking":0,"leading":0}
 --placement-json 例 {"x":0.4,"y":0.3}（中心点，左上原点）。涂装文字位于主材质槽。
-字距 tracking 为 -64..256，行距 leading 为 0..1024，box 可用 {"width":256,"height":128} 指定段落框（各 16..4096 px）。不支持独立拉伸 X/Y。"##
+字距 tracking 为 -64..256，行距 leading 为 0..1024，box 可用 {"width":256,"height":128} 指定段落框（各 16..4096 px）。登记 GLB 的 UV 文字会按落点补偿拉伸。已有文字用 --fit 重新适配。"##
 )]
 pub struct TextSet {
-    /// 按实际字图等比居中放入 UV 框（左,上,右,下），支持新建或重排已有未旋转的 UV 文字
+    /// 按模型表面的比例居中放入 UV 框（左,上,右,下），支持新建或重排已有未旋转的 UV 文字
     #[arg(long,conflicts_with_all=["x","y","placement_json","document_id"])]
     fit: Option<String>,
     /// --fit 相对于该区域，省略时使用全区。填框或区域名（配 --regions）

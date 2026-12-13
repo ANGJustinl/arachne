@@ -242,6 +242,11 @@ fn main() -> ExitCode {
         [command, style, fallback, output, primary] if command == "text-asset" =>
             arachne_paint::write_text_asset(Path::new(style),Path::new(fallback),Path::new(primary),Path::new(output))
                 .and_then(|origin| serde_json::to_writer(io::stdout().lock(), &origin).map_err(Into::into)),
+        [command] if command == "text-uv-axes" => (|| {
+            let request = serde_json::from_reader(io::stdin().lock())?;
+            let axes = arachne_paint::ProofViews::text_axes(&request)?;
+            serde_json::to_writer(io::stdout().lock(), &axes).map_err(Into::into)
+        })(),
         [command] if command == "uv-pick" =>
             arachne_paint::serve_uv_picks(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
         [command, cache, material, hash @ ..] if command == "uv-guide" && hash.len() <= 1 => {

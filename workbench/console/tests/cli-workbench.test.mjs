@@ -336,3 +336,38 @@ test('M-01 trial sheets stay private until the reviewed batch is confirmed',asyn
   call('project','undo','--project',project);
   assert.deepEqual((await state()).layers.layers,before.layers.layers);
 });
+
+test('M-01 N-08 has matching physical proportions on differently stretched UV panels',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arachne-uv-type-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const env={ARACHNE_DATA_DIR:path.join(dir,'data'),ARACHNE_USER_DATA_DIR:path.join(dir,'home'),ARACHNE_ALLOW_EXTERNAL_DATA:'1'};
+  const call=(...args)=>{
+    const result=runCli([...args,'--json'],env);
+    assert.equal(result.status,0,result.stderr||result.stdout);
+    return JSON.parse(result.stdout);
+  };
+  const source=path.resolve(import.meta.dirname,'../../../examples/m01/M-01.arcd');
+  const {project}=call('project','open',source);
+  const file=path.join(dir,'labels.json');
+  const boxes=[[.646,.276,.714,.35],[.8522,.028675,.9478,.081325]];
+  await fs.writeFile(file,JSON.stringify(boxes.map(fit=>({text:'N-08',fit,font:'plexMono',weight:700}))));
+  const {drawn}=call('draw','--project',project,'--slot','Porcelain','--from',file);
+  assert.equal(drawn.length,2);
+  const read=()=>{
+    const {layers}=call('material','layers','--project',project,'--slot','Porcelain','--kind','text','--fields','id,bounds');
+    return drawn.map(({id})=>layers.find(l=>l.id===id).bounds);
+  };
+  const initial=read();
+  // Physical width per UV unit divided by physical height per UV unit on each panel.
+  const ratios=initial.map(([x,y,r,b],i)=>{
+    const [l,t,u,v]=boxes[i];
+    assert.ok(x>=l-1e-8&&y>=t-1e-8&&r<=u+1e-8&&b<=v+1e-8);
+    return (r-x)/(b-y)*[2.624,1.327][i];
+  });
+  assert.ok(Math.abs(ratios[0]/ratios[1]-1)<.002,JSON.stringify(ratios));
+  for(const [i,{id,bounds}] of drawn.entries()){
+    assert.ok(initial[i].every((n,j)=>Math.abs(n-bounds[j])<1e-8));
+    call('text','set','--project',project,'--layer-id',id,'--fit',boxes[i].join(','));
+  }
+  assert.deepEqual(read(),initial);
+});

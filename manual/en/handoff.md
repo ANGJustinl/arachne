@@ -20,6 +20,8 @@ Select an image to enlarge it. In the pilot, H01 compares drafts with revisions 
 
 **Lettering**　In the 1024 × 768 orthographic renders, the N-08 labels on all six CLI drafts looked flatter on the left. They measured 13–16 pixels high on the left and 21–25 on the right. The five Blender drafts differed by at most one pixel between sides. This post hoc check carries no score. Expand the comparison below to see the IDs at the same scale.
 
+**Development build follow-up**　After UV stretch correction on copies of the six CLI drafts, left and right label heights differed by at most one pixel. The original tracking varied between sides, so overall widths still differed. With matching tracking and relative boxes, both width and height differed by at most one pixel in all six pairs of N-08 labels. We used the same cameras and resolution. The original renders and token counts are unchanged.
+
 The full acceptance procedures differ across workflows. We changed both IDs together. No fresh session took over a revision. These results cannot establish equal-quality costs or isolate the effect of either protocol.
 
 Click a round to inspect the matching views. Earlier results below are separate.

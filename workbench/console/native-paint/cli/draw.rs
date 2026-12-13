@@ -16,7 +16,7 @@ type Bounds = [f64; 4];
 [{"region":"door","name":"底色","rect":[0,0,1,1],"color":"#172530","roughness":0.8},
  {"region":"door","name":"带","stripe":[[0.1,0.8],[0.9,0.8]],"width":0.05,"color":"#60d9c5"},
  {"region":"door","text":"A12","fit":[0.1,0.1,0.9,0.6],"tracking":4,"font":"plexMono","weight":700,"color":"#ffffff"}]
-局部坐标 0..1，框为左上右下。region 也可用框。命名区域默认向内对齐 2048。文字仅主槽，fit 默认整区。
+局部坐标 0..1，框为左上右下。region 也可用框。命名区域默认向内对齐 2048。文字仅主槽，fit 默认整区，按 GLB 表面比例适配。
 图形也支持 polygon 多边形、path 折线，点为 [x,y]，width 相对短边。color、roughness、metallic 按需填。
 试绘用 --preview draft.png，再次试绘可加 --replace-preview。确认时改用 --confirm 确认码。
 加 --check 或 --baseline BASE，并配 --count door=1 --color '#60d9c5' --text door=A12 --size both 可提交后验收。失败返回 6，保留可撤销草稿。"##
@@ -269,7 +269,7 @@ fn operation(
 // No server-side draft or persistent scratch project. Bind a confirmation to
 // the resolved operations (including UV frames) and the locked project revision.
 fn confirmation(id: &str, revision: u64, operations: &[Value]) -> Result<String> {
-    let hash = Sha256::digest(serde_json::to_vec(&("draw-v1", id, revision, operations))?);
+    let hash = Sha256::digest(serde_json::to_vec(&("draw-v2", id, revision, operations))?);
     Ok(arachne_paint::file_hash::digest_hex(&hash[..16]))
 }
 

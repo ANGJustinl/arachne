@@ -11,6 +11,8 @@ pub fn bounds(layer: &Value, assets: &Value) -> Option<[f64; 4]> {
             }
             let (x, y) = (layer["x"].as_f64()?, layer["y"].as_f64()?);
             let unit = layer["scale"].as_f64()? / w.max(h) / 2.;
+            let w = w * layer["uvScale"][0].as_f64().unwrap_or(1.).abs();
+            let h = h * layer["uvScale"][1].as_f64().unwrap_or(1.).abs();
             let (s, c) = layer["rotation"]
                 .as_f64()
                 .unwrap_or(0.)
@@ -47,5 +49,18 @@ pub fn bounds(layer: &Value, assets: &Value) -> Option<[f64; 4]> {
             Some(rect)
         }
         _ => None,
+    }
+}
+
+#[test]
+fn rotated_decal_uses_scaled_axes_before_rotation() {
+    let layer = serde_json::json!({
+        "kind":"decal", "space":"uv", "image":"label", "x":0.5, "y":0.5,
+        "rotation":90, "scale":0.5, "uvScale":[0.25,1.0]
+    });
+    let assets = serde_json::json!({"label":{"width":200,"height":100}});
+    let rect = bounds(&layer, &assets).unwrap();
+    for (x, expected) in rect.into_iter().zip([0.375, 0.4375, 0.625, 0.5625]) {
+        assert!((x - expected).abs() < 1e-12);
     }
 }

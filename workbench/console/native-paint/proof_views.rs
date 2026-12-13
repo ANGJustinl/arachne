@@ -115,6 +115,17 @@ impl ProofViews {
             },
         )
     }
+    pub fn text_axes(doc: &Value) -> Result<Vec<[f64; 2]>> {
+        let points: Vec<[f64; 2]> = serde_json::from_value(doc["points"].clone())?;
+        let view = Self::open(doc)?;
+        let name = doc["source"]["material"].as_str().ok_or("缺少文字材质槽")?;
+        let slot = *view.slots.get(name).ok_or("找不到文字材质槽")?;
+        Ok(points
+            .into_iter()
+            .map(|p| crate::text_uv::at(&view.mesh, slot, p))
+            .collect())
+    }
+
     pub fn texture(&mut self, slot: &str, frame: &[u8]) -> Result<()> {
         if frame.len() != 512 * 512 * 15 {
             return Err("预览像素不完整".into());

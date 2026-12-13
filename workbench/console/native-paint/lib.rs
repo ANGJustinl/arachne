@@ -360,6 +360,7 @@ mod glb_scene;
 mod glb_topology;
 mod registered_glb;
 mod proof_views;
+mod text_uv;
 pub use proof_views::ProofViews;
 mod release_icon;
 pub use release_icon::{write_desktop_ico,write_release_ico};

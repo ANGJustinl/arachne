@@ -63,6 +63,8 @@ Use `--fit` to center editable text in a box on the primary slot while preservin
 
 {{fitText}}
 
+On registered GLB models, new UV text and explicit refits with `text set --layer-id LAYER_ID --fit left,top,right,bottom` compensate for UV stretch at the center of the label. Opening older projects or editing content alone preserves the stored proportions. For matching labels, use the same font, weight, tracking and physical box size. Check strongly skewed UVs and overlapping islands with conflicting scales by eye.
+
 Crop a 4K texture and check the left, right and three-quarter views below. Use new output filenames. Model proofs use fixed lighting and 512-pixel color maps. Unpainted slots appear gray. Check final lighting and reflections in the workbench.
 
 {{crop}}
