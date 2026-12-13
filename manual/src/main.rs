@@ -80,6 +80,7 @@ fn main() {
         fs::copy(file, assets.join(file)).unwrap();
     }
     handoff::write_sheets(&assets);
+    handoff::copy_gallery(&assets);
     for path in [
         "workbench/console/public/arachne-menubar.svg",
         "workbench/console/public/welcome-m01.jpg",
@@ -204,6 +205,14 @@ fn build(out: &Path, next: bool, en: bool) {
         raw = raw
             .replace(".html", ".md")
             .replace("](assets/", &format!("]({root}assets/"));
+        if slug == "handoff" {
+            let link = t("打开交互图集", "Open the interactive gallery");
+            raw = raw.replacen(
+                "\n## ",
+                &format!("\n[{link}](handoff.html#gallery)\n\n## "),
+                1,
+            );
+        }
         assert!(!raw.contains("{{"));
         write(&dir.join(format!("{slug}.md")), &raw);
         llms += &format!("- [{}]({slug}.md)\n", name(i));
@@ -215,14 +224,22 @@ fn build(out: &Path, next: bool, en: bool) {
             index.push(json!({"url":format!("{slug}.html{anchor}"),"title":title,"section":heading,"text":plain(content)}));
         };
         record("", "", lead);
+        // The two new sections have stable links of their own. Preserve #s1–#s5 for the protocol.
+        let mut numbered = 0;
         for (k, part) in sections.enumerate() {
             let (heading, content) = part.split_once('\n').unwrap();
-            let id = k + 1;
-            toc += &format!(r##"<a href="#s{id}">{heading}</a>"##);
-            record(&format!("#s{id}"), heading, content);
+            let (id, html) = match (slug, k) {
+                ("handoff", 0) => ("gallery".to_owned(), handoff::gallery(en) + &md(content)),
+                ("handoff", 1) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
+                _ => {
+                    numbered += 1;
+                    (format!("s{numbered}"), md(content))
+                }
+            };
+            toc += &format!(r##"<a href="#{id}">{heading}</a>"##);
+            record(&format!("#{id}"), heading, content);
             body += &format!(
-                r##"<section id="s{id}"><h2><a href="#s{id}">{heading}</a></h2>{}</section>"##,
-                md(content)
+                r##"<section id="{id}"><h2><a href="#{id}">{heading}</a></h2>{html}</section>"##
             );
         }
         if let Some(items) = figures {
@@ -269,9 +286,6 @@ fn build(out: &Path, next: bool, en: bool) {
                 md(lead)
             )
         };
-        if slug == "handoff" {
-            body.insert_str(0, &handoff::draft_chart(en));
-        }
         let search_label = t("搜索手册", "Search manual");
         let mut page = include_str!("page.html").to_string();
         for (key, value) in [

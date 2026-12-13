@@ -2,6 +2,12 @@
 
 **Can a new designer revise the project without the conversation that produced it?** A simulated M-01 commission compares Arachne CLI and Blender MCP on finished quality, editability and token use.
 
+## Compare the liveries
+
+Select an image to enlarge it. Choose H01 to compare drafts with revisions. Use the left and right arrow keys to change pairs and 1–4 to change views. All images share Blender Cycles cameras, lighting and exposure. CLI renders use 2048 px textures exported from the native projects.
+
+## Draft tokens and time
+
 **The pilot ended early on 13 December 2026.** Each workflow delivered eight drafts. Two revisions were submitted. A connection failure required a rerun of the fourth pair. Only the rerun counts. One revision was interrupted at cutoff and excluded.
 
 Across eight drafts per workflow, Arachne CLI used 10,241,933 tokens and Blender MCP used 9,525,667, including cached input. Objective checks were incomplete and blind review did not take place, so cost per accepted commission cannot be compared. The original protocol follows.

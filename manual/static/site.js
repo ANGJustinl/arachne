@@ -161,3 +161,84 @@ for(const pre of all('pre')){
   };
   pre.prepend(copy);
 }
+
+function initGallery(gallery) {
+  const pairs = all('.livery [data-pair]');
+  const views = all('.livery [data-view]');
+  const modes = all('.livery [data-mode]');
+  const plates = all('.livery figure');
+  const base = new URL('.', plates[0].querySelector('img').src);
+  const revision = pairs.length - 1;
+  let current = 0, view = 0, mode = 'both';
+
+  function draw() {
+    const pair = pairs[current].dataset;
+    gallery.dataset.tone = pair.tone;
+    gallery.querySelector('.livery-head strong').textContent = pair.title;
+    gallery.querySelector('.livery-head span').textContent = (current+1)+' / '+pairs.length;
+    gallery.querySelector('.modes').hidden = current !== 0 && current !== revision;
+    pairs.forEach((btn,i)=>btn.setAttribute('aria-pressed',i===current));
+    views.forEach((btn,i)=>btn.setAttribute('aria-pressed',i===view));
+    modes.forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.mode===mode));
+    plates.forEach((plate,column)=>{
+      const side = mode==='both' ? ['A','B'][column] : mode;
+      const index = mode==='both' ? current : (column ? revision : 0);
+      const sample = pairs[index].dataset;
+      const [tokens,seconds] = JSON.parse(sample.usage)[side==='A' ? 0 : 1];
+      const pairId = sample.pair.split('-')[0];
+      const file = pairId+'-'+side+(index===revision?'-R':'')+'-'+views[view].dataset.view+'.jpg';
+      const url = new URL(file,base).href;
+      const app = side==='A' ? 'Arachne CLI' : 'Blender MCP';
+      const stage = index===revision ? t('改稿','Revision') : t('首稿','Draft');
+      const img = plate.querySelector('img');
+      plate.querySelector('strong').textContent = app+(mode==='both' ? '' : ' · '+stage);
+      plate.querySelector('small').textContent = tokens.toLocaleString('en-US')+t(' Token · ',' tokens · ')+seconds+t(' 秒',' s');
+      plate.querySelector('a').href = url;
+      img.alt = sample.title+' · '+app+' · '+views[view].textContent;
+      if(img.src!==url) img.src=url;
+    });
+  }
+  function go(i) {
+    current = (i+pairs.length)%pairs.length;
+    mode='both';
+    draw();
+  }
+  pairs.forEach((btn,i)=>btn.onclick=()=>go(i));
+  views.forEach((btn,i)=>btn.onclick=()=>{view=i;draw();});
+  modes.forEach(btn=>btn.onclick=()=>{
+    mode=btn.dataset.mode;
+    if(mode!=='both'){
+      current=revision;
+      view=views.findIndex(btn=>btn.dataset.view==='detail');
+    }
+    draw();
+  });
+  for(const step of gallery.querySelectorAll('[data-step]')){
+    step.onclick=()=>go(current+Number(step.dataset.step));
+  }
+  for(const plate of plates){
+    const img=plate.querySelector('img');
+    plate.querySelector('button').onclick=()=>{
+      const large=lightbox.querySelector('img');
+      large.alt=img.alt;
+      large.src=img.src;
+      lightbox.showModal();
+    };
+  }
+  document.addEventListener('keydown',e=>{
+    if(e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey ||
+       finder.open || lightbox.open || versions.open || document.body.classList.contains('open')) return;
+    if(!gallery.contains(e.target) && e.target!==document.body) return;
+    const rect=gallery.getBoundingClientRect();
+    if(rect.bottom<120 || rect.top>=innerHeight) return;
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+      e.preventDefault();
+      go(current+(e.key==='ArrowRight'?1:-1));
+    } else if(/^[1-4]$/.test(e.key)){
+      view=Number(e.key)-1;
+      draw();
+    }
+  });
+  draw();
+}
+if($('.livery')) initGallery($('.livery'));

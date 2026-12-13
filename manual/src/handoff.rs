@@ -2,6 +2,7 @@
 // anonymized renders. No future revision instructions go into the draft prompt.
 use serde_json::Value;
 use std::collections::BTreeSet;
+use std::fs;
 use std::path::Path;
 
 fn header(plan: &Value, key: &str) -> Vec<String> {
@@ -142,4 +143,94 @@ fn draft_receipts() {
     for en in [true, false] {
         assert_eq!(draft_chart(en).matches("class=\"bar-line\"").count(), 32);
     }
+}
+
+const VIEWS: [&str; 4] = ["hero", "right", "left", "detail"];
+const REVISION: (&str, [(u32, u32); 2]) = ("H01-R", [(573423, 118), (481379, 116)]);
+
+pub fn copy_gallery(assets: &Path) {
+    let dest = assets.join("handoff");
+    fs::create_dir_all(&dest).unwrap();
+    // Never publish the working directory, which also contains private logs.
+    let copy = |name: String| {
+        fs::copy(Path::new("screens/handoff").join(&name), dest.join(&name))
+            .unwrap_or_else(|e| panic!("Gallery asset {name}: {e}"));
+    };
+    for (id, _) in DRAFTS.iter().chain([&REVISION]) {
+        copy(format!("{id}-thumb.jpg"));
+        let (pair, suffix) = id.strip_suffix("-R").map_or((*id, ""), |p| (p, "-R"));
+        for side in ["A", "B"] {
+            for view in VIEWS {
+                copy(format!("{pair}-{side}{suffix}-{view}.jpg"));
+            }
+        }
+    }
+}
+
+pub fn gallery(en: bool) -> String {
+    use std::fmt::Write;
+    let t = |zh, eng| if en { eng } else { zh };
+    let plan: Value = serde_json::from_str(include_str!("../handoff-v1.json")).unwrap();
+    let mut thumbs = String::new();
+    let mut first = String::new();
+    for (idx, (id, [a, b])) in DRAFTS.iter().chain([&REVISION]).enumerate() {
+        let (label, title, tone) = if *id == REVISION.0 {
+            (
+                t("改稿", "Rev."),
+                t("H01 交接改稿 · K-26", "H01 Revision · K-26"),
+                "ice",
+            )
+        } else if plan["pairs"][idx]["brief"] == "night" {
+            (*id, t("夜间巡检 · N-08", "Night patrol · N-08"), "night")
+        } else {
+            (*id, t("极地科考 · P-17", "Polar survey · P-17"), "ice")
+        };
+        let title = if *id == REVISION.0 {
+            title.to_string()
+        } else {
+            format!("{id}　{title}")
+        };
+        if idx == 0 {
+            first = title.clone();
+        }
+        write!(thumbs,r#"<button data-pair="{id}" data-title="{title}" data-tone="{tone}" data-usage="[[{},{}],[{},{}]]" aria-pressed="{}" aria-label="{title}" title="{title}"><img width="216" height="162" src="assets/handoff/{id}-thumb.jpg" alt="">{label}</button>"#,a.0,a.1,b.0,b.1,idx==0).unwrap();
+    }
+    let mut views = String::new();
+    for (view, label) in VIEWS.into_iter().zip(if en {
+        ["Front ¾", "Right", "Left", "Detail"]
+    } else {
+        ["斜前", "右侧", "左侧", "局部"]
+    }) {
+        write!(
+            views,
+            r#"<button data-view="{view}" aria-pressed="{}">{label}</button>"#,
+            view == "hero"
+        )
+        .unwrap();
+    }
+    let mut plates = String::new();
+    for (side, app) in [("A", "Arachne CLI"), ("B", "Blender MCP")] {
+        let src = format!("assets/handoff/H01-{side}-hero.jpg");
+        write!(plates,r#"<figure><figcaption><strong>{app}</strong><a download href="{src}">{} ↗</a></figcaption><button class="expand"><img width="1024" height="768" src="{src}" alt="H01 · {app}"></button><small></small></figure>"#,t("下载","Download")).unwrap();
+    }
+    format!(
+        r#"<div class="livery" data-tone="ice">
+    <div class="livery-head"><strong aria-live="polite">{first}</strong>
+    <div><button data-step="-1" aria-label="{}">‹</button><span>1 / 9</span><button data-step="1" aria-label="{}">›</button></div></div>
+    <div class="livery-tools">
+    <div class="switches" role="group" aria-label="{}">{views}</div>
+    <div class="switches modes" role="group" aria-label="{}">
+      <button data-mode="both" aria-pressed="true">{}</button>
+      <button data-mode="A" aria-pressed="false">{}</button>
+      <button data-mode="B" aria-pressed="false">{}</button>
+    </div></div>
+    <div class="plates">{plates}</div><div class="pairs">{thumbs}</div></div>"#,
+        t("上一组", "Previous pair"),
+        t("下一组", "Next pair"),
+        t("视角", "View"),
+        t("对照方式", "Comparison"),
+        t("两端对照", "Side by side"),
+        t("CLI 改稿前后", "CLI edits"),
+        t("MCP 改稿前后", "MCP edits")
+    )
 }

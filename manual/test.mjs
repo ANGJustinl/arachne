@@ -71,12 +71,54 @@ try{
  assert.equal(await el('blockquote').count(),2);
  assert.match(await el('article').innerText(),/32 个独立会话/);
  await snap('handoff');
+ const pairs=el('.livery [data-pair]');
+ const frames=el('.livery figure img');
+ assert.equal(await pairs.count(),9);
+ assert.equal(await el('#s1 blockquote').count(),2);
+ assert.equal(await el('#usage .plot-row').count(),16);
+ await el('.pairs img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
+ const checkFrames=async expected=>{
+   await frames.evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
+   assert.deepEqual(await frames.evaluateAll(imgs=>imgs.map(i=>i.src.split('/').pop())),expected);
+   assert.deepEqual(await el('.livery a[download]').evaluateAll(links=>links.map(a=>a.href.split('/').pop())),expected);
+   assert.ok(await frames.evaluateAll(imgs=>imgs.every(i=>i.naturalWidth===1024&&i.naturalHeight===768)));
+ };
+ for(let i=0;i<9;i++){
+   await pairs.nth(i).click();
+   for(const view of ['hero','right','left','detail']){
+     await el('[data-view='+view+']').click();
+     await checkFrames(['A','B'].map(side=>(i===8?'H01':'H0'+(i+1))+'-'+side+(i===8?'-R':'')+'-'+view+'.jpg'));
+   }
+ }
+ for(const side of ['A','B']){
+   await el('[data-mode='+side+']').click();
+   await checkFrames(['','-R'].map(s=>'H01-'+side+s+'-detail.jpg'));
+ }
+ await frames.last().click();
+ assert.match(await el('#lightbox img').getAttribute('src'),/H01-B-R-detail.jpg/);
+ await page.keyboard.press('Escape');
+ await page.keyboard.press('ArrowRight');
+ await page.keyboard.press('3');
+ await checkFrames(['H01-A-left.jpg','H01-B-left.jpg']);
+ await el('.language').click();
+ await page.waitForURL(/en\/handoff.html/);
+ await el('[data-step="-1"]').click();
+ await checkFrames(['H01-A-R-hero.jpg','H01-B-R-hero.jpg']);
+ await el('[data-mode=A]').click();
+ await checkFrames(['H01-A-detail.jpg','H01-A-R-detail.jpg']);
+ await snap('handoff-revision');
+
  for(const width of [320,390,768,960,1280,1440]){
    await page.setViewportSize({width,height:850});
    for(const p of ['','en/','next/en/','en/cli.html','benchmark.html','next/en/benchmark.html','handoff.html','next/en/handoff.html','next/model.html','shortcuts.html','render.html','m01.html']){
      await page.goto(base+p);
      const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);
      assert.equal(overflow,false,width+' '+p);
+     if(p.endsWith('handoff.html')){
+       await el('[data-view=right]').click();
+       await checkFrames(['H01-A-right.jpg','H01-B-right.jpg']);
+       if(width===390 && p==='handoff.html') await snap('handoff-mobile');
+     }
      if(p.endsWith('benchmark.html')){
        for(const control of ['results-2','resources-2','results-1','resources-1']){
          await el('label[for='+control+']').click();
