@@ -43,6 +43,8 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 mod color_filters;
 mod direct_coverage;
+mod texture_export;
+pub use texture_export::export_texture;
 mod offline_preview;
 pub use offline_preview::{preview_cached_material, OfflinePreviews};
 
@@ -1069,7 +1071,11 @@ impl Stack {
             step,
         );
         let atlas = if let Some(atlas) = coverage {
-            if detail != AtlasDetail::Coverage || atlas.side * step != crate::glb_surface_cache::ATLAS {
+            if atlas.side == 8192 {
+                if step != 1 || detail != AtlasDetail::Coverage && atlas.positions().is_none() {
+                    return Err("8K 采样表面不完整".into());
+                }
+            } else if detail != AtlasDetail::Coverage || atlas.side * step != crate::glb_surface_cache::ATLAS {
                 return Err("预览表面与材质采样不匹配".into());
             }
             atlas
@@ -1569,6 +1575,16 @@ impl Stack {
     fn bake<const STRIDE: usize>(
         &self, side: usize, surface: Option<&ProjectionScene>, capture_graph: bool,
     ) -> Result<BakePixels<STRIDE>> {
+        self.bake_rows(side, surface, capture_graph, 0..side)
+    }
+
+    // Retain absolute texel IDs and gather filter halos outside the output band.
+    fn bake_rows<const STRIDE: usize>(
+        &self, side: usize, surface: Option<&ProjectionScene>, capture_graph: bool,
+        rows: std::ops::Range<usize>,
+    ) -> Result<BakePixels<STRIDE>> {
+        let offset = rows.start * side;
+        let length = rows.len() * side;
         if !self.spatial {
             let mut linear = [[0.0; 14]];
             self.tile(
@@ -1589,9 +1605,9 @@ impl Stack {
             let mut pixel = [[0; STRIDE]];
             pack_material_pixels(&linear, &mut pixel, true);
             return Ok(BakePixels {
-                maps: vec![pixel[0]; side * side],
+                maps: vec![pixel[0]; length],
                 graph_source: None,
-                written: vec![0; if surface.is_some() { side * side } else { 0 }],
+                written: vec![0; if surface.is_some() { length } else { 0 }],
             });
         }
         // Overlap adjacent tiles by the longest active chain of neighborhood
@@ -1614,17 +1630,17 @@ impl Stack {
         };
         let capacity = total.min(tile_size + 2 * margin);
         let worker_limit = (1_048_576 / capacity).clamp(1, 8);
-        let mut pixels = vec![[0; STRIDE]; total];
+        let mut pixels = vec![[0; STRIDE]; length];
         let needs_graph = self.graph.is_some()
             || self
                 .layers
                 .iter()
                 .flatten()
                 .any(|layer| layer.graph.is_some());
-        let mut graph_source = (capture_graph && self.graph.is_some()).then(|| vec![[0; 14]; total]);
-        let mut written = vec![0; if surface.is_some() { total } else { 0 }];
+        let mut graph_source = (capture_graph && self.graph.is_some()).then(|| vec![[0; 14]; length]);
+        let mut written = vec![0; if surface.is_some() { length } else { 0 }];
         let edge = (side - 1) as f64;
-        let tile_count = total.div_ceil(tile_size);
+        let tile_count = length.div_ceil(tile_size);
         let workers = if tile_count > 1 {
             std::thread::available_parallelism().map_or(1, |n| n.get().min(tile_count).min(worker_limit))
         } else {
@@ -1643,7 +1659,7 @@ impl Stack {
             let mut marks = vec![0u8; if margin > 0 && written_band.is_some() { capacity } else { 0 }];
             for (local_tile, out) in out_band.chunks_mut(tile_size).enumerate() {
                 let local_start = local_tile * tile_size;
-                let first = band_start + local_start;
+                let first = offset + band_start + local_start;
                 let start = first.saturating_sub(margin);
                 let count = total.min(first + out.len() + margin) - start;
                 let core = first - start..first - start + out.len();

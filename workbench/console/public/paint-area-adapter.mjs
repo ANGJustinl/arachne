@@ -101,13 +101,14 @@ export function setupPaintAreas(hooks){
     const doc=project.document;
     if(!doc||frame?.request.size!==4096)return frame;
     const size=textureLayout(doc,doc.source.material).size;
-    if(size===4096)return frame;
+    if(size>=4096)return frame;
     return {...frame,pixels:reduceMaterial(frame.pixels,4096,size),request:{...frame.request,size}};
   }
   function previewContext(target=null){
     const doc=project.document;if(!doc||doc.pendingTextureSet)return null;
     const prefs=hooks.preferences(),inspectMask=target?.kind==='mask'?target.id:undefined,isolatedLayer=target?.kind==='layer'?target.id:undefined;
     return {id:doc.id,revision:doc.revision,textureSet:doc.textureSetName,inspectMask,isolatedLayer,modeling:!!doc.modeling?.steps?.length,
+      textureLimit:textureLayout(doc,doc.source.material).size,
       sizedMaterial:textureLayout(doc,doc.source.material).size===512,fastSize:512,detail:prefs.autoDetail&&textureLayout(doc,doc.source.material).size>512&&(!!target||materialDetail),detailDelay:prefs.detailDelay,key:JSON.stringify([doc.id,doc.revision,doc.source.material,inspectMask,isolatedLayer]),
       reuseKey:renderEdit?.id===doc.id&&renderEdit.to===doc.revision?JSON.stringify([doc.id,renderEdit.from,doc.source.material,inspectMask,isolatedLayer]):undefined};
   }
@@ -128,11 +129,20 @@ export function setupPaintAreas(hooks){
   materialStrokes=createMaterialStrokeSave({workspace,project,readLatest:hooks.readStrokeProject,
     onSettled:hooks.strokeSaveSettled,onChange:()=>{hooks.saveStateChanged();project.notifyView('materialStrokeSave');},onError:error=>hooks.error(error.message),
     updatePreview:operation=>project.draft(operation)});
+  let releaseTimer;
   function syncPreviews(detailChanged=false){
     const next=hooks.materialInspection();
     const changed=next?.kind!==inspection?.kind||next?.id!==inspection?.id||next?.projectId!==inspection?.projectId;
     if(changed){
       inspection=next;inspectionFrame=null;inspectionStatus=null;inspectionPreview.clear();
+    }
+    if(materialVisible&&!inspection){clearTimeout(releaseTimer);releaseTimer=null;}
+    else if(!releaseTimer&&sharedPreview.getFrame()){
+      releaseTimer=setTimeout(()=>{
+        releaseTimer=null;
+        if(materialVisible&&!inspection||materialStrokes.size)return;
+        sharedPreview.clear();project.releasePreview();
+      },3000);
     }
     sharedPreview.setVisible(materialVisible&&!inspection);
     inspectionPreview.setVisible(materialVisible&&!!inspection);
@@ -474,6 +484,6 @@ export function setupPaintAreas(hooks){
     pickRenderFocus:camera=>targetViewport()?.pickRenderFocus(camera)??false,
     get workspace(){return areas.name;},
     legacyKeyboard:event=>!!event.target.closest('#uv-view,#uv-transform-options,#surface-tools,.tool-rail')&&!!areas.active?.legacy,
-    dispose(){areas.dispose();materialStrokes.dispose();registry.dispose();sharedPreview.dispose();inspectionPreview.dispose();}
+    dispose(){clearTimeout(releaseTimer);areas.dispose();materialStrokes.dispose();registry.dispose();sharedPreview.dispose();inspectionPreview.dispose();}
   };
 }

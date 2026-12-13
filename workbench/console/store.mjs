@@ -67,27 +67,40 @@ function projectFileState(id){
 }
 
 const HOT_PROJECT_LIMIT=4;
+// Use serialized draft sizes as a lower-bound estimate. Oversized documents
+// stay in the native store, where revisions and history are already atomic.
+const HOT_PROJECT_BYTES=48*1024*1024;
+const DEFERRED_BYTES=24*1024*1024;
 const DEFERRED_FLUSH_DEBOUNCE_MS=350;
 const DEFERRED_FLUSH_MAX_WAIT_MS=1500;
 const hotProjects=new Map();
 
-function rememberHotProject(id,doc,diskStamp){
+function trimProjects(){
+  let bytes=0;
+  for(const entry of hotProjects.values())bytes+=entry.bytes;
+  for(const [id,entry] of hotProjects){
+    if(hotProjects.size<=HOT_PROJECT_LIMIT&&bytes<=HOT_PROJECT_BYTES)break;
+    if(entry.pending.length)continue;
+    bytes-=entry.bytes;
+    if(previewProject?.id===id)previewProject=null;
+    hotProjects.delete(id);
+  }
+}
+function rememberHotProject(id,doc,diskStamp,size){
   const existing=hotProjects.get(id);
   if(existing){
     existing.doc=structuredClone(doc);
     if(diskStamp!==undefined)existing.diskStamp=diskStamp;
     existing.previewSnapshot=null;
+    if(size!==undefined)existing.bytes=Number(size);
     hotProjects.delete(id);
     hotProjects.set(id,existing);
+    if(diskStamp!==undefined)trimProjects();
     return existing;
   }
-  const entry={doc:structuredClone(doc),diskStamp:diskStamp??null,previewSnapshot:null,pending:[],timer:null,firstQueuedAt:0,flushError:null};
+  const entry={bytes:Number(size??projectFileState(id)?.size??0),doc:structuredClone(doc),diskStamp:diskStamp??null,previewSnapshot:null,pending:[],timer:null,firstQueuedAt:0,flushError:null};
   hotProjects.set(id,entry);
-  if(hotProjects.size>HOT_PROJECT_LIMIT){
-    for(const [otherId,other] of hotProjects){
-      if(otherId!==id&&!other.pending.length){hotProjects.delete(otherId);break;}
-    }
-  }
+  if(diskStamp!==undefined)trimProjects();
   return entry;
 }
 
@@ -129,8 +142,12 @@ export function flushProject(id){
       const saved=commitProjectRevision(folder,item.expected,item.next,item.updated,{summary:item.summary},item.draft,item.limit,item.weldStart);
       finishRevision(saved);
     }
-    entry.diskStamp=projectFileState(id)?.version??null;
+    const state=projectFileState(id);
+    entry.diskStamp=state?.version??null;
+    entry.bytes=Number(state?.size??0);
     entry.flushError=null;
+    if(entry.bytes>Number(previewDocumentLimit))hotProjects.delete(id);
+    trimProjects();
     return true;
   }catch(error){
     hotProjects.delete(id);
@@ -162,7 +179,7 @@ export function read(id){
   const doc=readProjectRecord(projects,id,workspacePathLayout());
   const state=projectFileState(id);
   if(doc?.workflowType==='pbr_paint'&&state&&state.size<=previewDocumentLimit)
-    rememberHotProject(id,doc,state.version);
+    rememberHotProject(id,doc,state.version,state.size);
   return doc;
 }
 
@@ -252,7 +269,9 @@ export function commitCurrent(before,expected,mutator,summary,weldStart,{deferre
     next.revision=expected+1;next.updated=updated;
     const entry=rememberHotProject(before.id,next);
     entry.pending.push({expected,next:structuredClone(next),updated,summary,weldStart,draft,limit:historyLimit()});
-    scheduleDeferredFlush(before.id,entry);
+    // Spill pending revisions before another large copy can accumulate.
+    if((entry.pending.length+1)*entry.bytes>=DEFERRED_BYTES||entry.pending.length>=16)flushProject(before.id);
+    else scheduleDeferredFlush(before.id,entry);
     return next;
   }
   flushProject(before.id);
@@ -262,7 +281,7 @@ export function commitCurrent(before,expected,mutator,summary,weldStart,{deferre
   finishRevision(saved);
   if(draft){
     const state=projectFileState(before.id);
-    if(state&&state.size<=previewDocumentLimit)rememberHotProject(before.id,next,state.version);
+    if(state&&state.size<=previewDocumentLimit)rememberHotProject(before.id,next,state.version,state.size);
     else hotProjects.delete(before.id);
   }else hotProjects.delete(before.id);
   return next;
@@ -306,7 +325,7 @@ export function travel(id,expected,direction,steps=1,receipt=false){
   }
   const state=projectFileState(id);
   if(result.restored?.workflowType==='pbr_paint'&&state&&state.size<=previewDocumentLimit)
-    rememberHotProject(id,result.restored,state.version);
+    rememberHotProject(id,result.restored,state.version,state.size);
   else hotProjects.delete(id);
   return result.restored;
 }

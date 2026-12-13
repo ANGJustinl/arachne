@@ -5,24 +5,35 @@ import {createMovePreview,isMoveSelection,isTransformPreview} from './image-move
 import {hasWideGamut,imageDisplaySpace,needsDisplayRGB,preferredDisplaySpace,writeDisplayRGB} from './image-display-rgb.mjs';
 import {previewDimensions,documentFrame} from './image-document-size.mjs';
 import {liveStride} from './paint-channels.mjs';
-import {previewRGBAChannel} from './uv-selection-geometry.mjs';
+import {reduceMaterial,previewRGBAChannel} from './uv-selection-geometry.mjs';
 import {renderChannel,renderUVGuide} from './paint-live-raster.mjs';
 import {canDisplayLiveFrame,classifyLiveFrameReply,createLivePreviewTransport,liveBoundedWindow,liveMoveWindow,liveStrokeWindow,liveTileRows,planImageFrameHandoff,planLiveFrameRequest,preferredLivePreviewSize,sampleLiveMaterialValues,validLiveFrameBytes} from './uv-selection-geometry.mjs';
 const workingSize=256,detailSize=4096;
 
 // Count decoded bytes, not Content-Length (the transfer is gzip compressed).
 // Write chunks directly into the final buffer instead of retaining two frames.
-export async function readDetailPixels(stream,length,progress){
+export async function readDetailPixels(stream,length,progress,target=detailSize,source=detailSize){
+  const reduced=target<source;
+  const scale=source/target;
+  const band=reduced?new Uint8Array(length/source*32):null;
+  const pixels=new Uint8Array(length/(scale*scale));
   const reader=stream.getReader();
-  const pixels=new Uint8Array(length);
   let offset=0,last=-1;
   try{
     for(;;){
       const {done,value}=await reader.read();
       if(done)break;
       if(value.length>length-offset)throw Error('实时贴图尺寸无效');
-      pixels.set(value,offset);
-      offset+=value.length;
+      if(!band){
+        pixels.set(value,offset);offset+=value.length;
+      }else for(let i=0;i<value.length;){
+        const start=offset%band.length,count=Math.min(value.length-i,band.length-start);
+        band.set(value.subarray(i,i+count),start);i+=count;offset+=count;
+        if(start+count===band.length){
+          const strip=reduceMaterial(band,source,target,32);
+          pixels.set(strip,offset/(scale*scale)-strip.length);
+        }
+      }
       const step=Math.floor(offset*10/length);
       if(step!==last){last=step;progress(step*10);}
     }
@@ -70,6 +81,9 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
   const ctx=canvas.getContext('2d',{alpha:rgba,...(rgba?{colorSpace:preferredDisplaySpace(),willReadFrequently:true}:{})});
   const canvasSpace=ctx.getContextAttributes?.().colorSpace??'srgb';
   const guideContext=guide.getContext('2d');
+  // The scheduler tracks the native request size. Editors only see the
+  // retained pixels, including when a saved frame is reused after undo.
+  const visibleFrame=f=>f?.retainedSize?{...f,request:{...f.request,size:f.retainedSize}}:f;
   const page=canvas.ownerDocument;
   const lanes=createLivePreviewTransport();
   let intent=null,baseFrame=null,frame=null,drawn=null;
@@ -169,7 +183,7 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
     phase??=size===detailSize&&request?.key===state.key?'ready':refining?'refining':'fast';
     const transfer=phase==='refining'&&refining?detail:request;
     const progress=transfer?.progress==null?{}:{progress:transfer.progress,cached:transfer.cached};
-    onStatus(failed?message:request?'实时材质 · r'+revision:'正在准备实时预览…',failed,{size,revision,phase,message,...progress,...(rgba&&hasWideGamut(request?.colorSpace)&&!request.inspectMask?{displaySpace:imageSpace}:{}),...(failedSize?{failedSize}:{})});
+    onStatus(failed?message:request?'实时材质 · r'+revision:'正在准备实时预览…',failed,{size:frame?.retainedSize??size,revision,phase,message,...progress,...(rgba&&hasWideGamut(request?.colorSpace)&&!request.inspectMask?{displaySpace:imageSpace}:{}),...(failedSize?{failedSize}:{})});
   }
 
   function retryTransient(request,error){
@@ -322,14 +336,15 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
         return;
       }
       const length=!rgba&&size===detailSize?Number(response.headers.get('X-Paint-Frame-Bytes')):0;
-      let next;
+      let next,retainedSize;
       if(length&&response.body?.getReader&&validLiveFrameBytes(length,size,size,false)){
         request.cached=response.headers.get('X-Paint-Cache')==='hit';
+        if(!renderCanvas&&[512,1024,2048].includes(request.textureLimit))retainedSize=request.textureLimit;
         next=await transport(()=>readDetailPixels(response.body,length,percent=>{
           if(!isCurrent())return;
           request.progress=percent;
           status('refining');
-        }));
+        },retainedSize));
       }else next=new Uint8Array(await transport(()=>response.arrayBuffer()));
       // Keep responding from the previous selection while its saved pixels and
       // the next drag's planes load in parallel. Superseded receipts never draw.
@@ -373,10 +388,10 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
         return;
       }
       const [width,height]=rgba?previewDimensions(request.imageGeometry,size):[size,size];
-      if(!validLiveFrameBytes(next.length,width,height,rgba))throw Error('实时贴图尺寸无效');
+      if(!validLiveFrameBytes(next.length,retainedSize??width,retainedSize??height,rgba))throw Error('实时贴图尺寸无效');
       if(!isCurrent())return;
       if(size===detailSize)detailFailure=null;
-      const candidate={request,pixels:next},previousFrame=frame,previousDrawn=drawn;onFrame(candidate);
+      const candidate={request,pixels:next,...(retainedSize?{retainedSize}:{})},previousFrame=frame,previousDrawn=drawn;onFrame(visibleFrame(candidate));
       if(!isCurrent())return;
       frame=candidate;
       try{draw();}catch(error){frame=previousFrame;drawn=previousDrawn;throw error;}
@@ -508,13 +523,13 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
       },50);
       return;
     }
-    if(!operation&&baseFrame&&baseFrame.request.size>=size&&
+    if(!operation&&baseFrame&&baseFrame.request.textureLimit===state.textureLimit&&baseFrame.request.size>=size&&
        (baseFrame.request.key===state.key||baseFrame.request.key===state.reuseKey)){
       lanes.dropPending();
       intent={...intent,size:baseFrame.request.size};
       const restored={...baseFrame,request:intent},previousFrame=frame,previousDrawn=drawn;
       try{
-        onFrame(restored);if(context()?.key!==state.key||intent!==restored.request)return;
+        onFrame(visibleFrame(restored));if(context()?.key!==state.key||intent!==restored.request)return;
         frame=restored;draw();baseFrame=restored;
       }catch(error){
         frame=previousFrame;drawn=previousDrawn;if(context()?.key!==state.key||intent!==restored.request)return;
@@ -623,7 +638,7 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
     if(page.hidden)suspend();
     else view.refresh();
   }
-  const view={getFrame:()=>frame,
+  const view={getFrame:()=>visibleFrame(frame),
     setVisible(next){
       if(visible===next)return;
       visible=next;

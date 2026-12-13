@@ -58,8 +58,28 @@ fn grazing() -> f64 {
     0.2
 }
 
+pub(crate) enum PointPlane {
+    Memory(Vec<[f32; 3]>),
+    Disk(memmap2::Mmap),
+}
+
+impl std::ops::Deref for PointPlane {
+    type Target = [[f32; 3]];
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Memory(data) => data,
+            Self::Disk(map) => {
+                // Offset zero is page-aligned. Every f32 bit pattern is valid.
+                let (head, rows, tail) = unsafe { map.align_to::<[f32; 3]>() };
+                assert!(head.is_empty() && tail.is_empty());
+                rows
+            }
+        }
+    }
+}
+
 pub(crate) enum Positions {
-    Narrow(Vec<[f32; 3]>),
+    Narrow(PointPlane),
     Wide(Vec<[f64; 3]>),
 }
 
@@ -155,7 +175,7 @@ fn read_positions(map: &mut CacheReader, step: usize) -> Result<Positions> {
     let ([_, name, _, _], side, step) = crate::surface_levels::select(map, step);
     let xyz = [Some(side), Some(side), Some(3)];
     match map.array_format(name)? {
-        (b'f', 4, _) => Ok(Positions::Narrow(map.array(name, &xyz, step)?)),
+        (b'f', 4, _) => Ok(Positions::Narrow(PointPlane::Memory(map.array(name, &xyz, step)?))),
         (b'f', 8, _) => Ok(Positions::Wide(map.array(name, &xyz, step)?)),
         _ => Err("原 UV 缓存的表面坐标格式无效".into()),
     }
@@ -166,6 +186,24 @@ impl MaterialAtlas {
         let AtlasFlags { owner, protected, collision, allowed } =
             atlas_flags(FaceIndices::Narrow(atlas.owner), atlas.protected, atlas.collision);
         Self { side, geometry: None, owner, protected, collision, allowed, top: None }
+    }
+
+    pub(crate) fn high_surface((raw, pages): (crate::registration_atlas::Coverage, memmap2::Mmap), cache: &Path, bundle: &Path, top: bool) -> Result<Self> {
+        let AtlasFlags { owner, protected, collision, allowed } =
+            atlas_flags(FaceIndices::Narrow(raw.owner), raw.protected, raw.collision);
+        if pages.len() != allowed.len() * size_of::<[f32; 3]>() {
+            return Err("8K 表面坐标不完整".into());
+        }
+        let positions = Positions::Narrow(PointPlane::Disk(pages));
+        let ids = allowed_ids(&allowed);
+        let mut atlas = Self { side: 8192, geometry: Some(AtlasGeometry { positions, ids }),
+            owner, protected, collision, allowed, top: None };
+        if top {
+            let report = MappingReport::read(cache)?;
+            let view = report.view_names.iter().position(|name| name == "top").ok_or("缺少顶视投影")?;
+            atlas.top = Some(atlas.fixed_top(cache, bundle, view)?);
+        }
+        Ok(atlas)
     }
 
     pub(crate) fn bake_surface(

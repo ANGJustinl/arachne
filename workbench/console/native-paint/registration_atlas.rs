@@ -161,6 +161,13 @@ impl From<Atlas> for Coverage {
 pub(crate) fn rasterize_coverage(
     points: &[Triangle], uv: &[UvTriangle], flags: &[u8], selection: &[i32], side: usize,
 ) -> Result<Option<Coverage>, &'static str> {
+    rasterize_bands(points, uv, flags, selection, side, None)
+}
+
+pub(crate) fn rasterize_bands(
+    points: &[Triangle], uv: &[UvTriangle], flags: &[u8], selection: &[i32], side: usize,
+    mut positions: Option<&mut dyn std::io::Write>,
+) -> Result<Option<Coverage>, &'static str> {
     let count = side * side;
     let mut out = Coverage {
         owner: vec![-1; count], protected: vec![0; count], collision: vec![0; count],
@@ -170,6 +177,7 @@ pub(crate) fn rasterize_coverage(
     let mut covered = false;
     for start in (0..count).step_by(band) {
         let end = count.min(start + band);
+        if positions.is_some() { xyz[..end-start].fill([0.; 3]); }
         // record_sample writes a position on first ownership. No other band
         // shares the owner plane, so stale positions cannot be read.
         let mut raster = Raster {
@@ -181,6 +189,12 @@ pub(crate) fn rasterize_coverage(
             0 => (),
             1 => covered = true,
             _ => return Err("原 UV 缓存引用了无效的三角面"),
+        }
+        if let Some(file) = positions.as_deref_mut() {
+            let rows = &xyz[..end-start];
+            // Contiguous initialized arrays of three f32s, consumed locally in native endian.
+            let bytes = unsafe { std::slice::from_raw_parts(rows.as_ptr().cast(), std::mem::size_of_val(rows)) };
+            file.write_all(bytes).map_err(|_| "8K 表面换页写入失败，请检查临时磁盘空间")?;
         }
     }
     Ok(covered.then_some(out))
@@ -209,6 +223,11 @@ mod tests {
             assert_eq!(bands.owner, reference.owner);
             assert_eq!(bands.collision, reference.collision);
             assert_eq!(bands.protected, reference.protected);
+            let mut pages=Vec::new();
+            let paged=rasterize_bands(&points,&uv,&flags,&selected,side,Some(&mut pages)).unwrap().unwrap();
+            assert_eq!(paged.owner,reference.owner);
+            let decoded: Vec<_>=pages.chunks_exact(4).map(|v| f32::from_ne_bytes(v.try_into().unwrap())).collect();
+            assert_eq!(decoded,reference.xyz.as_flattened());
         }
         for (step, sample) in [
             (8, rasterize_grid::<8>(&points, &uv, &flags, &selected, 32, None)),

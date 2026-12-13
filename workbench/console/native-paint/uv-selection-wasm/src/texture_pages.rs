@@ -1,4 +1,4 @@
-//! A material has a shared PBR stack and optional per-UDIM base color maps.
+//! A material has a shared PBR stack and optional per-UDIM channel maps.
 //! The stack supplies tile 1001 when no replacement image is bound.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,6 +18,30 @@ struct Tile {
     asset: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     color: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    maps: BTreeMap<String, Binding>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    asset: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    color: Option<String>,
+}
+fn valid_map(asset: &Option<String>, color: &Option<String>) -> bool {
+    match (asset, color) {
+        (Some(id), None) => {
+            id.len() == 64
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        }
+        (None, Some(c)) => {
+            c.len() == 7 && c.starts_with('#') && c[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        _ => false,
+    }
 }
 
 pub(super) fn normalize(value: Value) -> Result<Value, String> {
@@ -29,7 +53,7 @@ pub(super) fn normalize(value: Value) -> Result<Value, String> {
     for (name, layout) in &mut slots {
         if name.trim().is_empty()
             || name.len() > 1024
-            || !matches!(layout.size, 512 | 1024 | 2048 | 4096)
+            || !matches!(layout.size, 512 | 1024 | 2048 | 4096 | 8192)
         {
             return Err("纹理集名称或分辨率无效".into());
         }
@@ -41,14 +65,19 @@ pub(super) fn normalize(value: Value) -> Result<Value, String> {
             if !(1001..=1999).contains(&tile.number) || !seen.insert(tile.number) {
                 return Err("UDIM 编号须在 1001–1999 之间且不能重复".into());
             }
-            match (&tile.asset, &tile.color) {
-                (Some(id), None) if id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
+            if (tile.asset.is_some() || tile.color.is_some() || tile.maps.is_empty())
+                && !valid_map(&tile.asset, &tile.color)
+            {
+                return Err("UDIM 瓦片需要有效的颜色或贴图".into());
+            }
+            for (name, binding) in &tile.maps {
+                if !matches!(
+                    name.as_str(),
+                    "metallic" | "roughness" | "normal" | "height" | "emission" | "alpha" | "ao"
+                ) || !valid_map(&binding.asset, &binding.color)
+                {
+                    return Err("UDIM 通道或贴图无效".into());
                 }
-                (None, Some(c))
-                    if c.len() == 7
-                        && c.starts_with('#')
-                        && c[1..].bytes().all(|b| b.is_ascii_hexdigit()) => {}
-                _ => return Err("UDIM 瓦片需要有效的颜色或贴图".into()),
             }
         }
         layout.tiles.sort_unstable_by_key(|t| t.number);

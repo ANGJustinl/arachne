@@ -9,8 +9,9 @@ import {createDetailCache} from '../paint-detail-cache.mjs';
 import {paintToolsPath} from '../paint-tools.mjs';
 import {applyProjectRender,restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
 import {reduceMaterial} from '../public/uv-selection-geometry.mjs';
-import {textureLayout,udimAt,tileFiles,proxySize} from '../public/texture-layout.mjs';
-import {textureUsage,updateTextureUsage} from '../public/texture-resources.mjs';
+import {readDetailPixels} from '../public/paint-live-view.mjs';
+import {tileMap,patchTiles,textureLayout,udimAt,tileFiles,proxySize} from '../public/texture-layout.mjs';
+import {proxyBudget,textureUsage,updateTextureUsage} from '../public/texture-resources.mjs';
 
 test('texture sets keep independent output sizes and sorted, validated tiles across archive restore',()=>{
   const paint={base:{color:'#111111',metallic:0,roughness:.5},layers:[],assets:{}};
@@ -60,6 +61,15 @@ test('texture counters deduplicate shared pixel views and track mipmaps',()=>{
   assert.deepEqual(textureUsage(),{gpu:0,ram:0});
 });
 
+test('interactive proxy budget counts other viewports and recovers on release',()=>{
+  const budget=proxyBudget(),map={image:{width:8192,height:8192},generateMipmaps:false};
+  assert.equal(budget(2048),2048);
+  updateTextureUsage(map,{textures:[map],sources:[]});
+  assert.equal(budget(2048),512);
+  updateTextureUsage(map,null);
+  assert.equal(budget(2048),2048);
+});
+
 test('disk eviction, checksums and clear touch only derived previews',async()=>{
   await using run=await createTestRun('texture-pages-');
   const disk=textureDisk(run.path,38),a='a'.repeat(64),b='b'.repeat(64);
@@ -93,3 +103,36 @@ test('a fresh preview cache can page in saved frames and rejects stale inputs',
     assert.equal(checks,1);
     assert.equal(renders,1);
   });
+
+test('8K sets keep independent UDIM channels while editing and clearing individual maps',()=>{
+  const paint={base:{color:'#111111',metallic:0,roughness:.5},layers:[],assets:{}};
+  const edit=set=>applyProjectRender(paint,{op:'textureLayout',layout:{A:set}});
+  const asset='a'.repeat(64),number=1002;
+  let set={size:8192,tiles:[{number,asset}]};
+  for(const name of ['metallic','roughness','height','emission','ao','normal','alpha']){
+    set=patchTiles(set,name,[{number,color:'#909090'}]);
+  }
+  edit(set);
+  assert.deepEqual(restoreArchivedPaint(paint).textureLayout.A,set);
+  assert.throws(()=>edit(patchTiles(set,'other',[{number,color:'#ffffff'}])));
+  assert.throws(()=>edit(patchTiles(set,'alpha',[{number,asset:'bad'}])));
+  set=patchTiles(set,'roughness',[{number}]);
+  assert.equal(tileMap(set.tiles[0],'roughness'),undefined);
+  assert.deepEqual(tileMap(set.tiles[0],'color'),{asset});
+  edit(patchTiles(set,'color',[{number}]));
+  assert.deepEqual(tileMap(paint.textureLayout.A.tiles[0],'alpha'),{color:'#909090'});
+  assert.equal(tileMap(paint.textureLayout.A.tiles[0],'color'),undefined);
+  assert.deepEqual(patchTiles({size:8192,tiles:[{number,asset}]},'color',[{number}]).tiles,[]);
+});
+
+test('streamed PBR downsampling handles split rows and returns only the requested size',async()=>{
+  const input=new Uint8Array(1024*1024*6);
+  for(let i=0;i<input.length;i+=6){input[i]=(i/6)%239;input[i+5]=i%3;}
+  const stream=new ReadableStream({start(c){
+    for(let i=0;i<input.length;i+=100009)c.enqueue(input.subarray(i,i+100009));
+    c.close();
+  }});
+  const actual=await readDetailPixels(stream,input.length,()=>{},512,1024);
+  assert.equal(actual.buffer.byteLength,512*512*6);
+  assert.deepEqual(actual,reduceMaterial(input,1024,512));
+});

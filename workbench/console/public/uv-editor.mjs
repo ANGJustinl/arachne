@@ -187,7 +187,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       frame=0;
       const current=view();
       drawUVOverlay(overlay,current,mesh,mode,selected,vertices,options,drag?.box,cursor,tool,inspection.draw,resolution(),
-        g=>drawTiles(g,project.document,material(),current,options.image&&showTiles()?options.opacity/100:0));
+        g=>drawTiles(g,project.document,material(),current,options.image?options.opacity/100:0,showTiles()));
     });
   }
   function refresh(){

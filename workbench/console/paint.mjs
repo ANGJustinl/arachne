@@ -462,7 +462,9 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
     if(isProjectRenderCommand(op)){
       applyProjectRender(p,o,registered?.visibility);
       if(op==='textureLayout')for(const layout of Object.values(p.textureLayout||{})){
-        for(const t of layout.tiles)if(t.asset&&!asset(next,t.asset))throw Error('UDIM 贴图不存在 · '+t.number);
+        for(const t of layout.tiles)for(const map of [t,...Object.values(t.maps??{})]){
+          if(map.asset&&!asset(next,map.asset))throw Error('UDIM 贴图不存在 · '+t.number);
+        }
       }
       continue;
     }

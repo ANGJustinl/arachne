@@ -235,13 +235,17 @@ pub(crate) struct PreviewSurface {
 
 impl PreviewSurface {
     pub(crate) fn open(path: &Path, expected: &str, uv: &str) -> Result<Self> {
+        Self::open_edited(path, expected, uv, None)
+    }
+
+    pub(crate) fn open_edited(path: &Path, expected: &str, uv: &str, edit: Option<Modeling>) -> Result<Self> {
         let registration: Registration = read_json(&path.with_file_name("registration.json"))?;
         let settings: Settings = serde_json::from_str(registration.settings.get())?;
         with_registered_geometry(path, Some((expected, CHANGED)), |model| {
             if model.uv_digest()? != uv {
                 return Err("GLB UV 指纹与登记记录不一致".into());
             }
-            let (surface, names) = load_surface(model, None, &settings.surface)?;
+            let (surface, names) = load_surface(model, edit, &settings.surface)?;
             Ok(Self {
                 labels: names.into_iter().map(|(name, id)| (name.to_owned(), id)).collect(),
                 faces: Receivers::from_surface(&surface),
@@ -249,11 +253,23 @@ impl PreviewSurface {
         })
     }
 
+    pub(crate) fn high_surface(&self, material: &str) -> Result<(registration_atlas::Coverage, memmap2::Mmap)> {
+        let id = *self.labels.get(material).ok_or("材质不在模型中")?;
+        let f = &self.faces;
+        // The XYZ plane alone occupies 768 MiB. Let the OS page it on demand.
+        let mut scratch = crate::drawing_scratch::temporary_file(&std::env::temp_dir())?;
+        let coverage = registration_atlas::rasterize_bands(&f.points, &f.uv, &f.protected,
+            &f.selection(id), 8192, Some(&mut scratch))?.ok_or("目标材质没有可烘焙的 UV 像素")?;
+        scratch.flush()?;
+        // This private file cannot be reopened and will not be written again.
+        Ok((coverage, unsafe { memmap2::Mmap::map(&scratch)? }))
+    }
+
     pub(crate) fn coverage(&self, material: &str, side: usize) -> Result<Option<registration_atlas::Coverage>> {
         let Some(&id) = self.labels.get(material) else { return Ok(None) };
         let f = &self.faces;
         let selected = f.selection(id);
-        if side == ATLAS {
+        if side == ATLAS || side == 8192 {
             return Ok(registration_atlas::rasterize_coverage(
                 &f.points, &f.uv, &f.protected, &selected, side,
             )?);

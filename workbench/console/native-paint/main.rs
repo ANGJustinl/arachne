@@ -109,6 +109,8 @@ fn main() -> ExitCode {
                 .and_then(|asset| serde_json::to_writer(io::stdout().lock(), &asset).map_err(Into::into)),
         [command] if command == "image-preview-worker" =>
             arachne_paint::run_document_previews(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
+        [command] if command == "texture-export" =>
+            arachne_paint::export_texture(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
         [command] if command == "material-preview" =>
             arachne_paint::write_material_preview(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
         [command, encoding] if command == "material-preview" && encoding == "--gzip" => (|| {

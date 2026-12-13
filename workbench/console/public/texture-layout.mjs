@@ -1,8 +1,29 @@
-export const sizes=[512,1024,2048,4096];
+export const sizes=[512,1024,2048,4096,8192];
 export const sizeLabel=n=>n===512?'512':n/1024+'K';
 export function textureLayout(doc,name){
   const layouts=doc?.paint?.textureLayout;
   return layouts&&Object.hasOwn(layouts,name)?layouts[name]:{size:4096,tiles:[]};
+}
+// Retain the original flat base-color fields for previously saved projects.
+export function tileMap(tile,channel){
+  if(channel!=='color')return tile?.maps?.[channel];
+  return tile?.asset?{asset:tile.asset}:tile?.color?{color:tile.color}:undefined;
+}
+export function patchTiles(layout,channel,patches){
+  const rows=new Map(layout.tiles.map(t=>[t.number,t]));
+  for(const {number,...binding} of patches){
+    const old=rows.get(number);
+    const maps={...old?.maps};
+    let base=tileMap(old,'color');
+    const next=binding.asset||binding.color?binding:null;
+    if(channel==='color')base=next;
+    else if(next)maps[channel]=next;
+    else delete maps[channel];
+    const hasMaps=Object.keys(maps).length>0;
+    if(!base&&!hasMaps)rows.delete(number);
+    else rows.set(number,{number,...base,...(hasMaps?{maps}:{})});
+  }
+  return {...layout,tiles:[...rows.values()].sort((a,b)=>a.number-b.number)};
 }
 export function tileFiles(files){
   const seen=new Set();

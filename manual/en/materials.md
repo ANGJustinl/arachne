@@ -4,13 +4,14 @@ Choose a texture set, then a layer and channel. On M-01, `Porcelain` controls th
 
 ## Texture set resolution and UDIM
 
-In Material → Texture Sets, pick a set and choose 512, 1K, 2K or 4K. Existing projects default to 4K. UV pixel units and Export Texture (导出贴图) use this size. Layers and strokes stay editable.
+Open Window → Texture Sets and choose 512, 1K, 2K, 4K or 8K per material. Existing sets default to 4K. UV pixel units use the chosen size. Real-time previews go up to 4K. For registered GLB models, Export Texture (导出贴图) can bake an 8192 × 8192 PNG directly from the model. Legacy projection bindings or preserved surfaces may require rebinding. A larger output cannot restore detail missing from source images.
 
-Expand UDIM and import base colors such as `Shell.1001.png`, `Shell.1002.png` and `Shell.1011.png`. Start at 1001, add one to move right or ten to move up. You can override up to 100 tiles per set with numbers from 1001 through 1999. Choose a tile to assign a solid color. Restore (还原) on 1001 reveals the layer stack again.
+1. Choose base color, metallic, roughness, normal, height, emission, opacity or ambient occlusion.
+2. Expand UDIM and type a tile number or import numbered images such as `Shell.1001.png` and `Shell.1002.png`. Starting at 1001, add one to move right or ten to move up. Each set accepts up to 100 overrides numbered 1001 through 1999.
+3. Select a tile and click Paint Tile (绘制瓦片). Adjust the brush diameter and use Undo or Redo. Apply saves a separate image for that tile and channel. The original layers stay editable. Restore or Remove clears the current channel override.
+4. Inspect the result in the UV editor or real-time material viewport. Export Texture writes the selected channel to a single PNG or a ZIP of numbered PNGs, up to 512 MiB per archive. Unmodified channels use the shared layer stack. Path tracing and GLB export do not yet include tile overrides.
 
-Check the base color in the UV editor and real-time material viewport. Export Texture saves one PNG or a ZIP of numbered PNGs. Other channels share the layer stack. Tile overrides apply to base color preview and this texture export only. Per-tile painting, path tracing and model delivery do not yet use them.
-
-Zoom out for a smaller viewport texture. Zoom in and pause to load base color detail near the pointer. The status bar reports tracked texture memory, estimated GPU texture memory and disk cache usage. Compressed previews use up to 48 MiB of RAM and 1 GiB of disk space, evicting the least recently used first. Clear Cache (清理缓存) preserves projects and source images.
+Zoom out for a smaller viewport texture. Zoom in and pause to load base color detail near the pointer. The status bar reports tracked texture memory, estimated GPU texture memory and disk cache usage. Compressed previews use up to 48 MiB of RAM and 1 GiB of disk space. Clear Cache preserves projects and originals. 8K exports use additional temporary disk space for channel data and surface coordinates, released when the job ends.
 
 ## Edit a fill layer
 

@@ -81,6 +81,7 @@ export function createProjectState({write,travel,draft,selectLayer,selectResourc
     publishImageLayout:next=>document(next,undefined,true),
     notifyView(source){emit('view',source);},
     subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
+    releasePreview(){frame=null;previewStatus=null;},
     publishFrame(next){if(next?.request?.textureSet!==doc?.textureSetName||!project.apply({action:'frame',origin:revision(next?.request)}))return;frame=next;emit('frame');},
     publishPreviewStatus(next){previewStatus=next;emit('preview');},
     publishScene(next){scene=next;emit('scene');},

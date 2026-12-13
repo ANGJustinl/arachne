@@ -853,3 +853,16 @@
 #workspace .texture-grid button>span{display:grid;width:100%;place-items:center;height:32px;background:#242426 center/contain no-repeat;border-radius:3px;margin-bottom:2px}
 .texture-pages small,.texture-pages output{color:#bdbdbf;line-height:1.55;overflow-wrap:anywhere}
 .texture-pages output:empty{display:none}
+.udim-paint{padding:12px;border:0;border-radius:8px;background:#29292a;color:#e4e4e4;box-shadow:0 8px 35px #0008;font:13px system-ui}
+.udim-paint::backdrop{background:#0008}
+.udim-paint header,.udim-paint footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.udim-paint header strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.udim-paint header span{color:#bbb}
+.udim-paint canvas{display:block;width:min(78vw,70vh,900px);margin:12px auto;touch-action:none;cursor:crosshair;background:#202020}
+.udim-paint button,.udim-paint input{border:0;border-radius:4px;background:#414143;color:inherit;padding:5px 10px}
+.udim-paint input{width:64px}
+.udim-paint input[type=color]{padding:2px;width:36px}
+.udim-paint [data-cancel]{margin-left:auto}
+.udim-paint [data-apply]{background:#426ca6}
+.udim-paint button:disabled{opacity:.4}
+.udim-paint button:enabled:hover{filter:brightness(1.2)}

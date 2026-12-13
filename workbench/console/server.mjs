@@ -31,6 +31,7 @@ import {nativeDemoProjectId} from './demo-source.mjs';
 import {viewportManifest,startViewport,viewportFile,viewportTopology,viewportTopologyFile,stopViewport} from './viewport.mjs';
 import {callProjectStorage,projectSnapshot,stopProjectStorage} from "./project-transaction.mjs";
 import {acquireServiceProfile} from './service-owner.mjs';
+import {exportChannel} from './texture-export.mjs';
 import {historySnapshotUsage} from './store.mjs';
 
 const meshMapQueue=createGeometryQueue(),meshMapShutdown=new AbortController();
@@ -436,7 +437,7 @@ const server=http.createServer(async(req,res)=>{
       notifyCli(req,id,operation,paintInput,result);
       send(res,200,result);return;
     }
-    const livePreview=paintWrite&&(operation==='image-live'||operation==='live'||operation==='draw-preview'||operation==='uv-panels');
+    const livePreview=paintWrite&&(operation==='texture-export'||operation==='image-live'||operation==='live'||operation==='draw-preview'||operation==='uv-panels');
     const passiveView=req.method==='GET'&&(action==='viewport'||action==='jobs');
     const view=livePreview||passiveView?readPreviewProject(id):null;
     const version=livePreview?view.version:paintWrite&&deferredPaintReplies.has(operation)?projectFileVersion(id):null;
@@ -482,6 +483,9 @@ const server=http.createServer(async(req,res)=>{
       }
       if(req.method!=='POST'){send(res,405,{error:'方法不支持'});return;}
       const b=paintInput;
+      if(operation==='texture-export'&&parts.length===5){
+        await exportChannel(doc,b,res,()=>paintRevisionMatches(doc,version));return;
+      }
       if(operation==='working-color-space'&&parts.length===5){
         send(res,200,upgradeProjectImageColors(id));return;
       }

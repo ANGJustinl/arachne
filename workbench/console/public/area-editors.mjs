@@ -2218,7 +2218,7 @@ function createImageEditor(ctx,bridge,uv){
       if(!shown||!slot||!Object.hasOwn(doc?.paint.textureSets??{},slot))return null;
       const prefs=bridge.preferences();
       return {id:doc.id,revision:doc.revision,textureSet:slot,key:JSON.stringify([doc.id,doc.revision,slot]),
-        fastSize:512,detail:prefs.autoDetail&&textureLayout(doc,slot).size>512,detailDelay:prefs.detailDelay};
+        textureLimit:textureLayout(doc,slot).size,fastSize:512,detail:prefs.autoDetail&&textureLayout(doc,slot).size>512,detailDelay:prefs.detailDelay};
     },
     onFrame(next){
       const size=textureLayout(project.document,slot).size;
@@ -2269,7 +2269,7 @@ function createImageEditor(ctx,bridge,uv){
       syncSelectMenu(slotPicker);slotPicker.onchange();return true;
     },
     material:()=>slot||project.document?.source.material,handHeld:()=>space||!!nav,
-    showTiles:()=>channel==='color'&&!uvMaterial().inspection,
+    showTiles:()=>!uvMaterial().inspection&&channel,
     view:()=>{
       const width=stage.clientWidth,height=stage.clientHeight,base=extent(),size=base*zoom;
       return {width,height,size,zoom,pan,extent:base,left:horizontalCenter()-size/2+pan[0],top:(height-size)/2+pan[1]};

@@ -1,5 +1,6 @@
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
-import {sizeLabel,sizes,textureLayout,tileFiles,assetPath} from './texture-layout.mjs';
+import {sizeLabel,sizes,tileMap,patchTiles,textureLayout,tileFiles,assetPath} from './texture-layout.mjs';
+import {paintTile} from './texture-paint.mjs';
 import {channels,exportTiles} from './texture-output.mjs';
 import {projectDocument} from './material-focus.mjs';
 
@@ -8,17 +9,17 @@ export function texturePanel(root,project,bridge){
   panel.className='texture-pages';
   panel.innerHTML=`<div class="texture-line"><label>分辨率</label><select aria-label="纹理集分辨率"></select>
     <button type="button" aria-expanded="false">UDIM</button></div>
+    <div class="texture-line"><label>通道</label><select aria-label="贴图导出通道"></select><button type="button" data-export>导出贴图</button></div>
     <div class="texture-config" hidden>
       <div class="texture-grid"></div>
       <div class="texture-line"><input aria-label="UDIM 编号" type="number" min="1001" max="1999" step="1">
         <input aria-label="瓦片底色" type="color" value="#808080">
         <button type="button" data-add>设置底色</button><button type="button" data-remove>移除</button></div>
-      <input type="file" accept="image/png,image/jpeg,image/webp,.tga" hidden multiple aria-label="导入 UDIM 底色贴图">
+      <input type="file" accept="image/png,image/jpeg,image/webp,.tga" hidden multiple aria-label="导入 UDIM 通道贴图">
       <div class="texture-line"><button type="button" data-import>导入 UDIM 底色</button>
-        <button type="button" data-clear>清理缓存</button></div>
-      <small>文件名示例　Shell.1001.png<br>底色按瓦片导出，其他通道共用材质栈。</small>
+        <button type="button" data-paint>绘制瓦片</button><button type="button" data-clear>清理缓存</button></div>
+      <small>文件名示例　Shell.1001.png<br>未单独设置的通道沿用材质图层。</small>
     </div>
-    <div class="texture-line"><select aria-label="贴图导出通道"></select><button type="button" data-export>导出贴图</button></div>
     <output role="status"></output>`;
   root.prepend(panel);
   const find=q=>panel.querySelector(q),size=find('select'),expand=find('[aria-expanded]'),body=find('.texture-config');
@@ -32,8 +33,9 @@ export function texturePanel(root,project,bridge){
   const layout=()=>textureLayout(read(),slot);
   function select(value){
     number.value=value;
-    const tile=layout().tiles.find(t=>t.number===value);
+    const tile=tileMap(layout().tiles.find(t=>t.number===value),channel.value);
     if(tile?.color)color.value=tile.color;
+    color.title=channels[channel.value][2]===1?'灰度值 · 读取红色分量':'当前通道颜色';
     for(const btn of grid.children)btn.setAttribute('aria-pressed',+btn.dataset.number===value);
     find('[data-remove]').disabled=!tile||locked;
     find('[data-remove]').textContent=value===1001?'还原':'移除';
@@ -46,17 +48,23 @@ export function texturePanel(root,project,bridge){
       abort?.abort();identity=doc.id;slot=name;number.value='1001';status.textContent='';renderKey='';
     }
     const {size:side,tiles}=layout();
-    const key=JSON.stringify([slot,side,tiles,locked,body.hidden]);
+    const key=JSON.stringify([slot,side,tiles,locked,body.hidden,channel.value]);
     if(key===renderKey)return;renderKey=key;
     size.value=side;
+    size.querySelector('option[value="8192"]').disabled=doc.source.format!=='glb'||!!doc.source.preservedSurface;
+    size.title=side===8192?'原生 8K 导出，实时预览最高 4K':'纹理集分辨率';
     for(const n of panel.querySelectorAll('button,select,input'))n.disabled=locked;
     if(abort)output.disabled=false;
     syncSelectMenu(size);syncSelectMenu(channel);
     const items=tiles.some(t=>t.number===1001)?tiles:[{number:1001},...tiles];
     expand.textContent='UDIM · '+items.length+(body.hidden?' ▸':' ▾');
+    find('[data-import]').textContent='导入 UDIM '+channels[channel.value][0];
+    find('[data-add]').textContent=channel.value==='color'?'设置底色':'设置值';
+    find('[data-remove]').title='清除本瓦片当前通道的覆盖';
     if(body.hidden)return;
     grid.replaceChildren();
-    for(const t of items){
+    for(const item of items){
+      const t={number:item.number,...tileMap(item,channel.value)};
       const b=document.createElement('button');b.type='button';b.dataset.number=t.number;b.disabled=locked;
       const swatch=document.createElement('span');
       if(t.asset)swatch.style.backgroundImage='url("'+assetPath(doc.id,t.asset)+'/preview")';
@@ -83,21 +91,38 @@ export function texturePanel(root,project,bridge){
     await project.commands([{op:'textureLayout',layout:Object.keys(layout).length?layout:null}],project.origin());
   }
   function replace(patches){
-    const next=layout(),byNumber=new Map(next.tiles.map(t=>[t.number,t]));
-    for(const t of patches)byNumber.set(t.number,t);
-    return save({...next,tiles:[...byNumber.values()]});
+    return save(patchTiles(layout(),channel.value,patches));
   }
+  channel.onchange=()=>{
+    color.value=({normal:'#8080ff',metallic:'#000000',alpha:'#ffffff',ao:'#ffffff',emission:'#000000'})[channel.value]||'#808080';
+    status.textContent='';sync(slot);
+  };
   size.onchange=()=>{const n=+size.value;run(()=>save({...layout(),size:n}));};
   expand.onclick=()=>{body.hidden=!body.hidden;expand.setAttribute('aria-expanded',String(!body.hidden));sync(slot);};
   number.onchange=()=>select(+number.value);
   find('[data-add]').onclick=()=>run(()=>{
     const n=+number.value;
     if(!number.value||!number.validity.valid)throw Error('请输入 1001 到 1999 的整数');
-    return replace([{number:n,color:color.value}]);
+    const value=channels[channel.value][2]===1?'#'+color.value.slice(1,3).repeat(3):color.value;
+    return replace([{number:n,color:value}]);
   });
   find('[data-remove]').onclick=()=>run(()=>{
-    const current=layout(),tiles=current.tiles.filter(t=>t.number!==+number.value);
-    number.value=1001;return save({...current,tiles});
+    return replace([{number:+number.value}]);
+  });
+  find('[data-paint]').onclick=()=>run(async()=>{
+    const n=+number.value;
+    if(!number.value||!number.validity.valid)throw Error('请输入 1001 到 1999 的整数');
+    if(layout().tiles.length>=100&&!layout().tiles.some(t=>t.number===n))throw Error('最多 100 个瓦片');
+    const doc=read(),target=slot,origin=project.origin();
+    abort=new AbortController();output.disabled=false;output.textContent='取消';
+    status.textContent='正在准备 '+n+' · '+channels[channel.value][0];
+    const file=await paintTile(doc,target,n,channel.value,color.value,abort.signal);
+    status.textContent='';
+    if(!file)return;
+    abort.signal.throwIfAborted();output.disabled=true;
+    const [uploaded]=await bridge.importProjectMaps([file],origin);
+    if(dead||target!==slot||read()?.id!==doc.id)throw Error('已切换纹理集，未绑定贴图');
+    await replace([{number:n,asset:uploaded.id}]);
   });
   find('[data-import]').onclick=()=>files.click();
   files.onchange=()=>{

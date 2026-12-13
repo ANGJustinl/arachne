@@ -1,4 +1,4 @@
-import {readTile,textureLayout} from './texture-layout.mjs';
+import {readTile,tileMap,textureLayout} from './texture-layout.mjs';
 import {updateTextureUsage} from './texture-resources.mjs';
 
 // UV pages are disk-backed by the project's source PNGs. Keep only visible
@@ -29,13 +29,16 @@ export function uvTexturePages(signal,refresh){
       }catch(e){if(!controller.signal.aborted)console.warn(e.message);}
     }
   }
-  return (g,doc,name,view,opacity)=>{
+  return (g,doc,name,view,opacity,channel)=>{
     const layout=textureLayout(doc,name);
     const {left,top,width,height,size}=view;
     const keep=new Set();
     let pending=false;
     g.save();g.globalAlpha=opacity;
-    if(opacity>0&&size>0)for(const t of layout.tiles){
+    if(channel&&opacity>0&&size>0)for(const tile of layout.tiles){
+      const binding=tileMap(tile,channel);
+      if(!binding)continue;
+      const t={number:tile.number,...binding};
       const n=t.number-1001,l=left+(n%10)*size,b=top-Math.floor(n/10)*size;
       if(l>=width||b>=height||l+size<=0||b+size<=0)continue;
       if(t.color){g.fillStyle=t.color;g.fillRect(l,b,size,size);}

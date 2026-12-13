@@ -1,5 +1,5 @@
 import {reduceMaterial} from './uv-selection-geometry.mjs';
-import {textureLayout,readTile} from './texture-layout.mjs';
+import {textureLayout,readTile,tileMap} from './texture-layout.mjs';
 
 export const channels={color:['底色',0,3],metallic:['金属度',3,1],roughness:['粗糙度',4,1],
   normal:['法线',6,3],height:['高度',9,1],emission:['自发光',10,3],alpha:['不透明度',13,1],ao:['环境遮蔽',14,1]};
@@ -48,39 +48,55 @@ export function downloadTexture(blob,file){
   setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 }
 
+export async function tilePng(doc,name,number,channel,signal){
+  const {size,tiles}=textureLayout(doc,name);
+  const map=tileMap(tiles.find(t=>t.number===number),channel);
+  if(!map&&size===8192){
+    const r=await fetch('/api/projects/'+doc.id+'/paint/texture-export',{method:'POST',signal,
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:doc.revision,
+        textureSet:name===doc.source.material?undefined:name,channel})});
+    if(!r.ok)throw Error((await r.json()).error||'8K 贴图导出失败');
+    return r.blob();
+  }
+  const asset=map?.asset&&doc.paint.assets[map.asset];
+  const blob=asset&&await readTile(doc.id,map.asset,signal);
+  if(blob&&asset.width===size&&asset.height===size)return blob;
+  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+  const ctx=canvas.getContext('2d');
+  try{
+    if(blob){
+      const bitmap=await createImageBitmap(blob,{resizeWidth:size,resizeHeight:size,resizeQuality:'high'});
+      try{ctx.drawImage(bitmap,0,0,size,size);}finally{bitmap.close();}
+    }else if(map?.color){
+      ctx.fillStyle=map.color;ctx.fillRect(0,0,size,size);
+    }else await stackImage(doc,name,ctx,size,channel,signal);
+    return await toPng(canvas);
+  }finally{canvas.width=canvas.height=1;}
+}
+
 export async function exportTiles(doc,name,channel,signal,progress){
   const {size,tiles}=textureLayout(doc,name);
-  const list=channel==='color'?[...tiles]:[];
-  if(!list.some(t=>t.number===1001))list.unshift({number:1001});
+  const list=tiles.some(t=>t.number===1001)?tiles:[{number:1001},...tiles];
   const base=name.replace(/[^\p{L}\p{N}_-]/gu,'_')+'_'+channel;
-  const canvas=document.createElement('canvas');canvas.width=canvas.height=size;
-  const ctx=canvas.getContext('2d'),parts=[];
-  let archive,Entry,total=0,failure;
+  const parts=[];
+  let archive,Entry,total=0,failure,shared;
   if(list.length>1){
     const {Zip,ZipPassThrough}=await import('three/addons/libs/fflate.module.js');
     Entry=ZipPassThrough;
     archive=new Zip((error,data)=>{if(error)failure=error;else{parts.push(data);total+=data.length;}});
   }
-  try{
-    for(const tile of list){
-      signal.throwIfAborted();
-      progress('正在导出 '+tile.number+' · '+size+' px');
-      ctx.clearRect(0,0,size,size);
-      if(tile.asset){
-        const blob=await readTile(doc.id,tile.asset,signal);
-        const bitmap=await createImageBitmap(blob,{resizeWidth:size,resizeHeight:size,resizeQuality:'high'});
-        try{ctx.drawImage(bitmap,0,0,size,size);}finally{bitmap.close();}
-      }else if(tile.color){
-        ctx.fillStyle=tile.color;ctx.fillRect(0,0,size,size);
-      }else await stackImage(doc,name,ctx,size,channel,signal);
-      const png=await toPng(canvas),file=base+'.'+tile.number+'.png';
-      signal.throwIfAborted();
-      if(!archive){downloadTexture(png,file);return;}
-      const entry=new Entry(file);archive.add(entry);entry.push(new Uint8Array(await png.arrayBuffer()),true);
-      if(failure)throw failure;
-      if(total>512*1024**2)throw Error('瓦片压缩包超过 512 MiB');
-    }
-    archive.end();if(failure)throw failure;
-    signal.throwIfAborted();downloadTexture(new Blob(parts,{type:'application/zip'}),base+'.zip');
-  }finally{canvas.width=canvas.height=1;}
+  for(const tile of list){
+    signal.throwIfAborted();
+    progress('正在导出 '+tile.number+' · '+size+' px');
+    const get=()=>tilePng(doc,name,tile.number,channel,signal);
+    const png=await (tileMap(tile,channel)?get():(shared??=get()));
+    const file=base+'.'+tile.number+'.png';
+    signal.throwIfAborted();
+    if(!archive){downloadTexture(png,file);return;}
+    if(total+png.size>512*1024**2)throw Error('瓦片压缩包超过 512 MiB');
+    const entry=new Entry(file);archive.add(entry);entry.push(new Uint8Array(await png.arrayBuffer()),true);
+    if(failure)throw failure;
+  }
+  archive.end();if(failure)throw failure;
+  signal.throwIfAborted();downloadTexture(new Blob(parts,{type:'application/zip'}),base+'.zip');
 }
