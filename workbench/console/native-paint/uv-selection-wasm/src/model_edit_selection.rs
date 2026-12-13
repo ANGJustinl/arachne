@@ -1,5 +1,7 @@
 //! Stable edit-mode selection across authored vertices and split primitives.
 
+mod neighborhood;
+
 use indexmap::IndexMap;
 use std::{
     collections::HashSet,

@@ -30,14 +30,14 @@ export function createMaterialLayerEditor(ctx,bridge){
   const add=element('select');
   add.setAttribute('aria-label','新建材质图层');
   add.title='新建材质图层';
-  for(const [value,label] of [['','＋'],['paint','材质绘制层'],['fill','填充层'],['group','文件夹']]){
+  for(const [value,label] of [['','＋'],['paint','材质绘制层'],['fill','填充层'],['marking','精密标识…'],['group','文件夹']]){
     add.append(new Option(label,value));
   }
   add.options[0].hidden=true;
   tools.append(search,add);
   host.append(body,status);
   headerControls(ctx,tools);
-  enhanceSelectMenu(add,{menuIcon:optionIcons({paint:'brush',fill:'fillLayer',group:'folder'})});
+  enhanceSelectMenu(add,{menuIcon:optionIcons({paint:'brush',fill:'fillLayer',marking:'marking',group:'folder'})});
 
   const collapsedByProject=new Map(Object.entries(state.collapsedByProject||{}).slice(-12)
     .filter(([,ids])=>Array.isArray(ids)).map(([id,ids])=>[id,new Set(ids)]));
@@ -87,6 +87,7 @@ export function createMaterialLayerEditor(ctx,bridge){
     const kind=add.value;
     add.value='';
     syncSelectMenu(add);
+    if(kind==='marking'){bridge.openMarking();return;}
     if(kind&&!bridge.busy()&&bridge.canAddMaterialLayer())void createLayer(kind);
   };
   async function createLayer(kind){

@@ -54,8 +54,13 @@ export function encodeStrokeBlock(strokes){
   }
 }
 
-function compactList(list){
+function compactList(list,keepFirst=true){
   if(!Array.isArray(list)||!list.length)return list;
+  // Keep the parametric base mask addressable after long painting sessions.
+  if(keepFirst&&list[0]?.marking){
+    const rest=list.slice(1),blocks=compactList(rest,false);
+    return blocks===rest?list:[list[0],...blocks];
+  }
   const entries=Buffer.allocUnsafe(list.length*4);
   let hasLooseStroke=false;
   for(let index=0;index<list.length;index++){

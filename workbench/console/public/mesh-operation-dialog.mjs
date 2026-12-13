@@ -1,6 +1,14 @@
 import {enhanceSelectMenu} from './paint-select.mjs';
 import {modelTemplates} from './model-templates.mjs';
-export const meshLabels={deleteObjects:'删除物体',deleteElements:'删除网格元素',addPrimitive:'添加网格',extrude:'挤出面区域',inset:'内插面',bevel:'边倒角',loop:'环切并滑移',mirror:'镜像',array:'线性阵列',difference:'布尔差集',weld:'按距离合并'};
+export const objectEditLabels={
+  duplicateObjects:'复制物体',joinObjects:'合并物体',parentObjects:'设置父级',unparentObjects:'清除父级',
+  duplicateFaces:'复制选中面',separateFaces:'按选中面分离',separateMaterial:'按材质分离',separateLoose:'按松散部件分离',
+  setOrigin:'设置原点',applyTransform:'应用变换',
+  assignMaterial:'指定材质',fillVertices:'封闭开口',fillEdges:'封闭开口',bridgeEdges:'桥接循环边',
+  flipNormals:'翻转法线',normalsOutside:'重新计算外侧',normalsInside:'重新计算内侧',
+  triangulateFaces:'面三角化',joinTriangles:'三角面转四边面',markSeam:'标记缝合边',clearSeam:'清除缝合边'
+};
+export const meshLabels={...objectEditLabels,deleteObjects:'删除物体',deleteElements:'删除网格元素',addPrimitive:'添加网格',extrude:'挤出面区域',inset:'内插面',bevel:'边倒角',loop:'环切并滑移',mirror:'镜像',array:'线性阵列',difference:'布尔差集',weld:'按距离合并'};
 
 export function createMeshOperationDialog({request,preview,focus}){
   const dialog=document.createElement('dialog');dialog.className='paint-form-dialog mesh-smoothing-dialog';
@@ -146,7 +154,7 @@ export function createMeshOperationDialog({request,preview,focus}){
           const selector=select('step','操作',steps.map((s,i)=>[i,(i+1)+' · '+meshLabels[s.type]+' · '+(items.find(o=>o.id===s.node)?.label??s.nodeName??'物体 '+s.node)]),steps.length-1);
           selector.closest('label').dataset.history='';
           const choose=()=>{
-            resetPreview();index=Number(selector.value);const step=steps[index],added=step.type==='addPrimitive',fixed=added||['deleteObjects','deleteElements'].includes(step.type);
+            resetPreview();index=Number(selector.value);const step=steps[index],added=step.type==='addPrimitive',fixed=added||Object.hasOwn(objectEditLabels,step.type)||['deleteObjects','deleteElements'].includes(step.type);
             controls(fixed?null:step);
             form.elements.preview.disabled=form.querySelector('[type="submit"]').disabled=fixed;
             if(fixed&&!added)status.textContent=meshLabels[step.type]+' · 可通过工程历史撤销';

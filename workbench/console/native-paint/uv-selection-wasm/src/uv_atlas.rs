@@ -1,8 +1,14 @@
-//! Material-wide smart projection and padded, uniform-scale island packing.
+//! Smart projection, density normalization and padded UV island packing.
 //! Output is indexed by triangle corner, so projection may introduce seams.
+use super::uv_space::Space;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+#[path = "uv_correction.rs"]
+mod correction;
+#[path = "uv_diagnostics.rs"]
+pub(crate) mod diagnostics;
 
 type Point = [f64; 3];
 type Uv = [f64; 2];
@@ -13,6 +19,9 @@ struct Part {
     groups: Option<Vec<usize>>,
     uv: Vec<Uv>,
     islands: Vec<usize>,
+    selected: Option<HashSet<usize>>,
+    #[serde(default)]
+    seams: Vec<[usize; 2]>,
 }
 #[derive(Deserialize)]
 struct Request {
@@ -20,6 +29,12 @@ struct Request {
     angle: Option<f64>,
     margin: u32,
     rotate: bool,
+    #[serde(default)]
+    normalize: bool,
+    #[serde(default)]
+    correct: bool,
+    #[serde(default, rename = "keepSize")]
+    keep_size: bool,
 }
 fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -56,11 +71,11 @@ fn overlap(a: &[Uv], b: &[Uv]) -> bool {
     true
 }
 
-struct Chart {
+pub(super) struct Chart {
     part: usize,
     faces: Vec<usize>,
-    min: Uv,
-    size: Uv,
+    pub(super) min: Uv,
+    pub(super) size: Uv,
 }
 fn chart(part: usize, faces: Vec<usize>, points: &[Uv]) -> Chart {
     let mut min = [f64::INFINITY; 2];
@@ -136,6 +151,14 @@ fn project(part: usize, p: &Part, angle: f64, out: &mut [Uv], charts: &mut Vec<C
     let mut aliases = vec![0; p.positions.len()];
     crate::model_weld::position_aliases(&p.positions, &mut aliases);
     let id = |i: usize| p.groups.as_ref().map_or(aliases[i] as usize, |g| g[i]);
+    let seams: HashSet<_> = p
+        .seams
+        .iter()
+        .map(|&[a, b]| {
+            let (a, b) = (id(a), id(b));
+            (a.min(b), a.max(b))
+        })
+        .collect();
     let mut edges = HashMap::new();
     let mut normals = Vec::new();
     let mut order = Vec::new();
@@ -143,10 +166,16 @@ fn project(part: usize, p: &Part, angle: f64, out: &mut [Uv], charts: &mut Vec<C
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| p.positions[i]);
         let n = cross(sub(b, a), sub(c, a));
         normals.push(unit(n));
+        if p.selected
+            .as_ref()
+            .is_some_and(|ids| !ids.contains(&p.islands[face]))
+        {
+            continue;
+        }
         order.push((face, dot(n, n)));
         for j in 0..3 {
             let (u, v) = (id(t[j]), id(t[(j + 1) % 3]));
-            if u != v {
+            if u != v && !seams.contains(&(u.min(v), u.max(v))) {
                 edges
                     .entry((u.min(v), u.max(v)))
                     .or_insert_with(Vec::new)
@@ -211,17 +240,24 @@ fn project(part: usize, p: &Part, angle: f64, out: &mut [Uv], charts: &mut Vec<C
                 }
             }
         }
+        // Projection uses a right-handed basis and positive area for the
+        // separating-axis test. glTF stores the vertical axis downwards.
+        for &f in &faces {
+            for p in &mut out[3 * f..3 * f + 3] {
+                p[1] = -p[1];
+            }
+        }
         charts.push(chart(part, faces, out));
     }
 }
 
 #[derive(Clone, Copy)]
-struct Placement {
-    x: f64,
-    y: f64,
-    turn: bool,
+pub(super) struct Placement {
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) turn: bool,
 }
-const SIDE: f64 = 4096.0;
+pub(super) const SIDE: f64 = 4096.0;
 // Integer pixel skyline. A single gap is reserved between neighbors and
 // on the tile boundary. Try both orientations without reflecting the UVs.
 fn place(charts: &[Chart], scale: f64, pad: f64, rotate: bool) -> Option<Vec<Placement>> {
@@ -277,30 +313,86 @@ fn atlas(req: Request) -> Result<Value, &'static str> {
     }
     let mut coords = Vec::new();
     let mut charts = Vec::new();
+    let mut stationary = Vec::new();
+    if req.keep_size && (req.angle.is_some() || req.normalize || req.correct) {
+        return Err("保持原尺寸不可与展开、比例校正或统一密度同时使用");
+    }
     for (part, p) in req.parts.iter().enumerate() {
         if p.indices.len() % 3 != 0
             || p.uv.len() != p.positions.len()
             || p.indices.iter().any(|&i| i >= p.uv.len())
+            || p.seams.iter().flatten().any(|&i| i >= p.uv.len())
             || p.groups.as_ref().is_some_and(|g| g.len() != p.uv.len())
             || p.islands.len() != p.indices.len() / 3
         {
             return Err("UV 网格索引无效");
         }
         let mut out: Vec<_> = p.indices.iter().map(|&i| p.uv[i]).collect();
-        if let Some(angle) = req.angle {
-            project(part, p, angle, &mut out, &mut charts);
-        } else {
+        if req.angle.is_none() || p.selected.is_some() {
             let mut groups = std::collections::BTreeMap::new();
             for (i, &id) in p.islands.iter().enumerate() {
                 groups.entry(id).or_insert_with(Vec::new).push(i);
             }
-            for faces in groups.into_values() {
-                charts.push(chart(part, faces, &out));
+            if p.selected
+                .as_ref()
+                .is_some_and(|ids| ids.iter().any(|i| !groups.contains_key(i)))
+            {
+                return Err("选中的 UV 岛已变化，请重新选择");
             }
+            for (id, faces) in groups {
+                if p.selected.as_ref().is_some_and(|ids| !ids.contains(&id)) {
+                    stationary.push(chart(part, faces, &out));
+                } else if req.angle.is_none() {
+                    charts.push(chart(part, faces, &out));
+                }
+            }
+        }
+        if let Some(angle) = req.angle {
+            project(part, p, angle, &mut out, &mut charts);
         }
         coords.push(out);
     }
-    if req.rotate && req.angle.is_some() {
+    if charts.is_empty() {
+        return Err("请先选择需要排列的 UV 岛");
+    }
+    let mut adjusted = [0usize; 2];
+    if req.correct {
+        for c in &mut charts {
+            let counts = correction::correct(&req.parts[c.part], c, &mut coords[c.part])?;
+            adjusted[0] += counts[0];
+            adjusted[1] += counts[1];
+        }
+    }
+    if req.normalize {
+        for c in &mut charts {
+            let p = &req.parts[c.part];
+            let points = &mut coords[c.part];
+            let (mut surface, mut paper) = (0., 0.);
+            for &i in &c.faces {
+                let [a, b, d] = [0, 1, 2].map(|k| p.positions[p.indices[3 * i + k]]);
+                let n = cross(sub(b, a), sub(d, a));
+                surface += dot(n, n).sqrt();
+                let tri = &points[3 * i..3 * i + 3];
+                paper += area(tri[0], tri[1], tri[2]).abs();
+            }
+            if surface <= 1e-20 || paper <= 1e-20 {
+                return Err("存在无面积的 UV 岛，请先检查或展开");
+            }
+            // World triangles and UV triangles have the same factor of 1/2.
+            // Uniform chart scale preserves the exact original shape.
+            let factor = (surface / paper).sqrt();
+            for &i in &c.faces {
+                for v in &mut points[3 * i..3 * i + 3] {
+                    for k in 0..2 {
+                        v[k] = (v[k] - c.min[k]) * factor;
+                    }
+                }
+            }
+            c.min = [0.; 2];
+            c.size = c.size.map(|v| v * factor);
+        }
+    }
+    if req.rotate && (req.angle.is_some() || req.correct) {
         for c in &mut charts {
             orient(c, &mut coords[c.part]);
         }
@@ -312,16 +404,35 @@ fn atlas(req: Request) -> Result<Value, &'static str> {
         return Err("UV 没有有效面积，请先自动展开");
     }
     let pad = req.margin as f64;
+    let reserved = if stationary.is_empty() {
+        None
+    } else {
+        if charts.len() > 4096 || stationary.len() > 8192 {
+            return Err("局部布局过于复杂，请分批选择或改为全部打包");
+        }
+        Some(Space::reserve(&stationary, pad).ok_or("空闲区域过碎，请减小间距或改为全部打包")?)
+    };
     let (mut lo, mut hi) = (0., SIDE / extent);
     let mut result = None;
-    for _ in 0..22 {
-        let scale = (lo + hi) * 0.5;
-        if let Some(placed) = place(&charts, scale, pad, req.rotate) {
+    for _ in 0..if req.keep_size { 1 } else { 22 } {
+        let scale = if req.keep_size { SIDE } else { (lo + hi) * 0.5 };
+        let placed = if let Some(space) = &reserved {
+            space.pack(&charts, scale, pad, req.rotate)
+        } else {
+            place(&charts, scale, pad, req.rotate)
+        };
+        if let Some(placed) = placed {
             lo = scale;
             result = Some(placed);
         } else {
             hi = scale;
         }
+    }
+    if result.is_none() && req.keep_size {
+        return Err("放不下原尺寸，请减小间距或允许缩放");
+    }
+    if result.is_none() && reserved.is_some() {
+        return Err("其余 UV 岛间没有足够空位，请减小间距或改为全部打包");
     }
     let mut coverage = 0.;
     for (c, pos) in charts
@@ -338,7 +449,12 @@ fn atlas(req: Request) -> Result<Value, &'static str> {
             coverage += area(tri[0], tri[1], tri[2]).abs() * 0.5;
         }
     }
-    Ok(json!({"coords":coords,"count":charts.len(),"area":coverage}))
+    let mut result =
+        json!({"coords":coords,"count":charts.len(),"fixed":stationary.len(),"area":coverage});
+    if req.correct {
+        result["adjusted"] = json!(adjusted);
+    }
+    Ok(result)
 }
 pub(super) fn process(bytes: &[u8]) -> Value {
     serde_json::from_slice(bytes)

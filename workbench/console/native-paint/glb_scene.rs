@@ -77,14 +77,14 @@ struct Root {
 }
 
 #[derive(Deserialize)]
-struct Node {
-    mesh: Option<usize>,
+pub(crate) struct Node {
+    pub(crate) mesh: Option<usize>,
     matrix: Option<[f64; 16]>,
     rotation: Option<[f64; 4]>,
     scale: Option<[f64; 3]>,
     translation: Option<[f64; 3]>,
     #[serde(default)]
-    children: Vec<usize>,
+    pub(crate) children: Vec<usize>,
     #[serde(default)]
     extensions: Extensions,
 }
@@ -149,7 +149,7 @@ fn optional_index<T>(items: &[T], key: Option<usize>) -> SceneResult<isize> {
     })
 }
 
-fn transform(node: &Node) -> SceneResult<Matrix> {
+pub(crate) fn transform(node: &Node) -> SceneResult<Matrix> {
     let matrix = if let Some(values) = node.matrix {
         std::array::from_fn(|row| std::array::from_fn(|col| values[col * 4 + row]))
     } else {

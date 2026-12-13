@@ -75,6 +75,11 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
     select.removeAttribute('aria-hidden');select.removeAttribute('tabindex');wrapper.replaceWith(select);
   }
   overlayMenu.content.append(field(source,'grid'));
+  let faceOrientation=state.faceOrientation===true;
+  const faceRow=check(overlayMenu.content,'面朝向',faceOrientation,value=>{
+    faceOrientation=value;if(value)overlays=true;update();
+  });
+  faceRow.title='实体或材质预览中，蓝色为正面，红色为背面';
 
   function toggleXray(){if(mode==='wire')wireXray=!wireXray;else xray=!xray;update();}
   const xrayButton=toggle('透视（X-Ray）',icons.xray,toggleXray);
@@ -128,6 +133,8 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
     const canXray=mode==='wire'||mode==='solid';
     const through=mode==='wire'?wireXray:canXray&&xray;
     creaseRow.hidden=mode!=='wire';
+    faceRow.hidden=!isModeling();
+    faceRow.querySelector('input').disabled=!['solid','material'].includes(mode);
     pressed(gizmoButton,gizmos);pressed(overlayButton,overlays);pressed(xrayButton,through);
     xrayButton.disabled=!canXray;
     for(const [value,button] of buttons)pressed(button,mode===value);
@@ -135,7 +142,7 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
     renderSettings.hidden=useProject.hidden=mode!=='path-traced';
     fields.hidden=mode==='path-traced'&&projectLighting;
     view.dataset.shading=mode;
-    change({mode,channel,xray:through,wireCreases,overlays,axis:gizmos&&axis,transform:gizmos&&transform});
+    change({mode,channel,xray:through,wireCreases,overlays,faceOrientation:faceOrientation&&isModeling(),axis:gizmos&&axis,transform:gizmos&&transform});
   }
   function update(){refresh();ctx.onChange();}
   function setChannel(next){
@@ -175,7 +182,7 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
     if((event.target===document.body||event.target.classList?.contains('source-material-fields'))&&['c','m','z'].includes(event.key.toLowerCase())&&view.matches(':hover'))viewportKey(event);
   },{signal});
   return {get mode(){return mode;},get channel(){return channel;},get projectLighting(){return projectLighting;},refresh,setChannels,getSceneSettings:scene.getSettings,previewSceneSettings:scene.previewSettings,setSceneSettings:scene.setSettings,
-    getState:()=>({display:mode,displayColorPreference:colorSelect.value,channelDisplay:channel,xray,wireXray,wireCreases,overlays,gizmos,axis,transformGizmo:transform,projectLighting,scene:scene.getSettings()}),
+    getState:()=>({display:mode,displayColorPreference:colorSelect.value,channelDisplay:channel,xray,wireXray,wireCreases,faceOrientation,overlays,gizmos,axis,transformGizmo:transform,projectLighting,scene:scene.getSettings()}),
     close(){for(const details of root.querySelectorAll('details[open]'))details.open=false;},
     dispose(){lifecycle.abort();scene.dispose();root.remove();}};
 }

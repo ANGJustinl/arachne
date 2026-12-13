@@ -4,7 +4,7 @@ use serde_json::Value;
 
 #[derive(Args, Default)]
 pub struct Query {
-    /// 图层类型，text 只匹配可编辑文字，decal 包含文字
+    /// 图层类型，text 只匹配可编辑文字，mark 只匹配精密标识，fill 包含标识
     #[arg(long, alias = "type")]
     kind: Option<String>,
     /// 图层名包含的文字
@@ -13,7 +13,7 @@ pub struct Query {
     /// 返回包围框与此 UV 区域相交的图层，左,上,右,下
     #[arg(long)]
     region: Option<String>,
-    /// 如 id,name,color,bounds,editable,content。editable 表示可改文字或填充颜色
+    /// 如 id,name,color,bounds,editable,content,marking。editable 表示可改文字或填充颜色
     #[arg(long, value_delimiter = ',')]
     pub fields: Vec<String>,
 }
@@ -33,6 +33,7 @@ impl Query {
                     | "kind"
                     | "type"
                     | "text"
+                    | "marking"
                     | "color"
                     | "x"
                     | "y"

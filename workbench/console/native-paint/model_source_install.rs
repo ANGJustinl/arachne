@@ -3,7 +3,7 @@
 use crate::file_hash::digest_hex;
 use crate::glb_description::project_document;
 use crate::glb_registration::register_demo_glb;
-use crate::primitive_glb::write_primitive_glb;
+use crate::primitive_glb::write_editor_primitive_glb;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -121,7 +121,7 @@ pub fn register_primitive(
     mut output: impl Write,
 ) -> Result<()> {
     let mut glb = Vec::new();
-    write_primitive_glb(kind, name, &mut glb)?;
+    write_editor_primitive_glb(kind, name, &mut glb)?;
     let digest = digest_hex(Sha256::digest(&glb));
     let target = Target::new(data, format!("builtin-{kind}-{digest}"));
     let document = if let Some(document) = cached_primitive(&target, &digest)? {

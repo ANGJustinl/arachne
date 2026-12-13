@@ -2,7 +2,7 @@
 //! This deliberately previews base colour under a fixed light, not the final PBR render.
 use crate::{
     document_png::{document_png_info, encode_scanlines},
-    glb_surface_cache::{load_surface, SurfaceSettings},
+    glb_surface_cache::{load_model_surface, SurfaceSettings},
     mesh_vectors::{cross, dot, unit, Point},
     registered_glb::with_registered_geometry,
     registration_surface::{to_paint, Surface},
@@ -86,6 +86,7 @@ impl Guide<'_> {
 
 pub struct ProofViews {
     mesh: Surface,
+    objects: Vec<String>,
     slots: HashMap<String, i32>,
     colors: HashMap<i32, Vec<[u8; 3]>>,
 }
@@ -106,9 +107,11 @@ impl ProofViews {
                     return Err("模型 UV 已变化".into());
                 }
                 let modeling = serde_json::from_value(doc["modeling"].clone())?;
-                let (mesh, slots) = load_surface(model, modeling, &SurfaceSettings::default())?;
+                let (mesh, slots, objects) =
+                    load_model_surface(model, modeling, &SurfaceSettings::default(), false)?;
                 Ok(Self {
                     mesh,
+                    objects,
                     slots: slots.into_iter().map(|(n, i)| (n.to_owned(), i)).collect(),
                     colors: HashMap::new(),
                 })
@@ -124,6 +127,35 @@ impl ProofViews {
             .into_iter()
             .map(|p| crate::text_uv::at(&view.mesh, slot, p))
             .collect())
+    }
+
+    /// Work in the current, evaluated mesh, including object scales and edits.
+    pub fn panels(&self, slot: &str, regions: &[[f64; 4]], islands: usize) -> Result<Value> {
+        let id = *self.slots.get(slot).ok_or("找不到标识材质槽")?;
+        let mut info = crate::panel_measure::inspect(&self.mesh, id, regions, islands)?;
+        if let Some(rows) = info["islands"].as_array_mut() {
+            for row in rows {
+                if let Some(name) = row["object"]
+                    .as_u64()
+                    .and_then(|i| self.objects.get(i as usize))
+                {
+                    row["name"] = Value::String(name.clone());
+                }
+            }
+        }
+        Ok(info)
+    }
+
+    pub fn opposite(&self, slot: &str, source: &Value, axis: &str) -> Result<Value> {
+        let id = *self.slots.get(slot).ok_or("找不到标识材质槽")?;
+        let mut matched = crate::panel_measure::opposite(&self.mesh, id, source, axis)?;
+        if let Some(name) = matched["object"]
+            .as_u64()
+            .and_then(|i| self.objects.get(i as usize))
+        {
+            matched["name"] = Value::String(name.clone());
+        }
+        Ok(matched)
     }
 
     pub fn texture(&mut self, slot: &str, frame: &[u8]) -> Result<()> {

@@ -1,3 +1,4 @@
+import {requestMaterial} from './material-preview-requests.mjs';
 import {createImageOpacityPreview} from './image-opacity-preview.mjs';
 import {matchesLayerPatch} from './image-layout.mjs';
 import {createMovePreview,isMoveSelection,isTransformPreview} from './image-move-preview.mjs';
@@ -286,10 +287,10 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
         Array.isArray(operation)?{operations:operation}:{operation};
       const resolution=request.savedWindow?workingSize:size,expectedWindow=window?.join(',');
       const body=JSON.stringify(rgba?{revision,...draft,documentId:request.documentId,inspectMask:request.inspectMask,resolution,window,...(window&&request.nativeCanvas?{windowOnly:true}:{}),...(request.imageGeometry?{documentView:true}:{})}:{revision,...draft,textureSet:request.textureSet,inspectMask,isolatedLayer,uvGuide:true,resolution:size,format:'pbr8'});
-      const response=await transport(()=>fetch('/api/projects/'+id+'/paint/'+(rgba?'image-live':'live'),{
-        method:'POST',headers:{'Content-Type':'application/json'},signal:request.controller.signal,
-        body
-      }));
+      const url='/api/projects/'+id+'/paint/'+(rgba?'image-live':'live');
+      const init={method:'POST',headers:{'Content-Type':'application/json'},signal:request.controller.signal,body};
+      const response=await transport(()=>rgba||size===detailSize?fetch(url,init):
+        requestMaterial(url,init,operation?2:request.textureSet?0:1));
       // A superseded response can still have megabytes left to deliver. Release
       // its HTTP connection so subsequent strokes and saves can go through.
       if(!isCurrent()){request.controller.abort();return;}

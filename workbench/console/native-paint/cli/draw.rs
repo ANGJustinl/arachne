@@ -15,9 +15,14 @@ type Bounds = [f64; 4];
     after_help = r##"一次提交、一次撤销。--from 数组示例（--regions regions.json 指定材质及命名区域）：
 [{"region":"door","name":"底色","rect":[0,0,1,1],"color":"#172530","roughness":0.8},
  {"region":"door","name":"带","stripe":[[0.1,0.8],[0.9,0.8]],"width":0.05,"color":"#60d9c5"},
+ {"region":"door","name":"切角框","color":"#dfeffe","mark":{"kind":"frame","unit":"mm","size":[80,40],"cut":6,"line":2}},
  {"region":"door","text":"A12","fit":[0.1,0.1,0.9,0.6],"tracking":4,"font":"plexMono","weight":700,"color":"#ffffff"}]
 局部坐标 0..1，框为左上右下。region 也可用框。命名区域默认向内对齐 2048。文字仅主槽，fit 默认整区，按 GLB 表面比例适配。
 图形也支持 polygon 多边形、path 折线，点为 [x,y]，width 相对短边。color、roughness、metallic 按需填。
+mark 类型 plate/frame/bands/ellipse/ring/arrow/chevron/ticks，size 为宽高。unit 默认 %（可印面优先），也可用 mm 或 4K px。
+可选 align、margin、offset、rotate、flipX/Y。切角 cut、线宽 line、数量 count、间隔 gap、条纹倾角 slant。
+在 mark 同级加 "pair":"x" 可按模型 X=0 镜像到对侧平面，自动修正 UV 方向，创建两个独立层。也支持 y、z。
+原位改尺寸用 {"layerId":"ID","mark":{"size":[60,30]}}。替换普通单一 UV 选区时另加 convert:true 与完整 mark。
 试绘用 --preview draft.png，再次试绘可加 --replace-preview。确认时改用 --confirm 确认码。
 加 --check 或 --baseline BASE，并配 --count door=1 --color '#60d9c5' --text door=A12 --size both 可提交后验收。失败返回 6，保留可撤销草稿。"##
 )]
@@ -132,27 +137,41 @@ fn bands(points: &[Point], width: f64) -> Result<Vec<Vec<Point>>> {
     Ok(rings)
 }
 
+pub(super) fn fill_patch(
+    name: &str,
+    color: Option<&str>,
+    roughness: Option<f64>,
+    metallic: Option<f64>,
+) -> Result<Value> {
+    let name = name.trim();
+    if name.is_empty() || name.encode_utf16().count() > 100 {
+        return Err("name 需 1–100 个字符".into());
+    }
+    if color.is_none() && roughness.is_none() && metallic.is_none() {
+        return Err("至少提供 color、roughness 或 metallic".into());
+    }
+    if color.is_some_and(|s| !super::media_cli::rgb(s)) {
+        return Err("color 应为 #RRGGBB".into());
+    }
+    for (key, value) in [("roughness", roughness), ("metallic", metallic)] {
+        if value.is_some_and(|n| !(0.0..=1.0).contains(&n)) {
+            return Err(format!("{key} 应在 0..1").into());
+        }
+    }
+    let patch = json!({"name":name,"maskEnabled":true,"maskBase":0,
+            "channels":{"color":color.is_some(),"roughness":roughness.is_some(),"metallic":metallic.is_some()},
+            "values":{"color":color.unwrap_or("#ffffff"),"roughness":roughness.unwrap_or(0.5),"metallic":metallic.unwrap_or(0.)}});
+    Ok(patch)
+}
+
 impl Shape {
     fn operation(self, slot: &str, grid: Option<u32>) -> Result<(Value, Bounds)> {
-        let name = self.name.trim();
-        if name.is_empty() || name.encode_utf16().count() > 100 {
-            return Err("name 需 1–100 个字符".into());
-        }
-        if self.color.is_none() && self.roughness.is_none() && self.metallic.is_none() {
-            return Err("至少提供 color、roughness 或 metallic".into());
-        }
-        if self
-            .color
-            .as_ref()
-            .is_some_and(|s| !super::media_cli::rgb(s))
-        {
-            return Err("color 应为 #RRGGBB".into());
-        }
-        for (key, value) in [("roughness", self.roughness), ("metallic", self.metallic)] {
-            if value.is_some_and(|n| !(0.0..=1.0).contains(&n)) {
-                return Err(format!("{key} 应在 0..1").into());
-            }
-        }
+        let patch = fill_patch(
+            &self.name,
+            self.color.as_deref(),
+            self.roughness,
+            self.metallic,
+        )?;
         let [l, t, r, b] = regions::frame(self.region, grid)?;
         let map = |[x, y]: Point| [l + x * (r - l), t + y * (b - t)];
         if self.width.is_some_and(|w| !(0.0..=1.0).contains(&w)) {
@@ -203,9 +222,6 @@ impl Shape {
         } else if !rings.is_empty() {
             stroke["regions"] = json!(rings.into_iter().map(|ring| [ring]).collect::<Vec<_>>());
         }
-        let patch = json!({"name":name,"maskEnabled":true,"maskBase":0,
-            "channels":{"color":self.color.is_some(),"roughness":self.roughness.is_some(),"metallic":self.metallic.is_some()},
-            "values":{"color":self.color.as_deref().unwrap_or("#ffffff"),"roughness":self.roughness.unwrap_or(0.5),"metallic":self.metallic.unwrap_or(0.)}});
         Ok((
             json!({"op":"textureSet","name":slot,"edit":{"op":"addMasked","kind":"fill","patch":patch,"stroke":stroke}}),
             rect,
@@ -218,15 +234,20 @@ fn operation(
     slot: &str,
     map: Option<&regions::Regions>,
     grid: Option<u32>,
-) -> Result<(Value, Bounds)> {
+    ruler: Option<&mut super::layout::Ruler>,
+) -> Result<(Value, Bounds, Value)> {
     let mut grid = grid;
     if let Some(name) = item["region"].as_str() {
         let bounds = map.ok_or("命名 region 需要 --regions")?.get(name)?;
         item["region"] = json!(bounds);
         grid = grid.or(Some(2048));
     }
+    if item.get("mark").is_some() {
+        return ruler.ok_or("缺少表面标尺")?.operation(item, slot, grid);
+    }
     if item.get("text").is_none() {
-        return serde_json::from_value::<Shape>(item)?.operation(slot, grid);
+        let (op, rect) = serde_json::from_value::<Shape>(item)?.operation(slot, grid)?;
+        return Ok((op, rect, Value::Null));
     }
     let obj = item.as_object_mut().ok_or("需要 JSON 对象")?;
     let region = obj
@@ -263,6 +284,7 @@ fn operation(
     Ok((
         json!({"op":"fittedText","slot":slot,"name":name,"placement":placement,"text":item}),
         frame,
+        Value::Null,
     ))
 }
 
@@ -297,14 +319,6 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
     if !(1..=arachne_paint::LAYER_LIMIT).contains(&entries.len()) || slot.trim().is_empty() {
         return Err(Error::new("usage", "请提供材质槽和 1–64 个图形").into());
     }
-    let mut operations = vec![];
-    let mut boxes = vec![];
-    for (i, item) in entries.into_iter().enumerate() {
-        let (op, rect) = operation(item, slot, map.as_ref(), args.region_grid)
-            .map_err(|e| Error::new("usage", format!("图形 #{}: {e}（见 draw --help）", i + 1)))?;
-        operations.push(op);
-        boxes.push(rect);
-    }
     let check = match (&args.baseline, &map) {
         (_, Some(map)) if args.check => Some(check::prepare(
             project,
@@ -333,6 +347,54 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
     if let Some(c) = &check {
         c.validate_target(&session)?;
     }
+    let mut ruler = entries
+        .iter()
+        .any(|entry| entry.get("mark").is_some())
+        .then(|| super::layout::Ruler::open(&session))
+        .transpose()?;
+    let mut operations = vec![];
+    let mut boxes = vec![];
+    let mut added = 0;
+    for (i, mut item) in entries.into_iter().enumerate() {
+        let fail = |e: Box<dyn std::error::Error>| {
+            Error::new("usage", format!("图形 #{}: {e}（见 draw --help）", i + 1))
+        };
+        let pair = item.as_object_mut().and_then(|obj| obj.remove("pair"));
+        if pair.is_some() && (item.get("mark").is_none() || item.get("layerId").is_some()) {
+            return Err(fail("pair 仅用于新建 mark 图形".into()).into());
+        }
+        let (op, rect, details) =
+            operation(item, slot, map.as_ref(), args.region_grid, ruler.as_mut()).map_err(fail)?;
+        let second = if let Some(pair) = pair {
+            let axis = pair
+                .as_str()
+                .ok_or_else(|| fail("pair 应为 x、y 或 z".into()))?;
+            Some(
+                ruler
+                    .as_mut()
+                    .unwrap()
+                    .mirror(slot, &op, axis)
+                    .map_err(fail)?,
+            )
+        } else {
+            None
+        };
+        let edited = op["edit"]["op"] == "updateMark";
+        if !edited {
+            added += 1;
+        }
+        operations.push(op);
+        boxes.push((rect, details, edited));
+        if let Some((op, rect, details)) = second {
+            added += 1;
+            operations.push(op);
+            boxes.push((rect, details, false));
+        }
+    }
+    if operations.len() > arachne_paint::LAYER_LIMIT {
+        return Err(Error::new("usage", "含镜像在内每批最多 64 个图形").into());
+    }
+    drop(ruler);
     if args.preview.is_some() || args.confirm.is_some() {
         let token = confirmation(&session.id, session.revision, &operations)?;
         if args.confirm.as_ref().is_some_and(|v| v != &token) {
@@ -343,7 +405,7 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
             .into());
         }
         if let Some(output) = args.preview {
-            session.ensure_capacity(Some(slot), operations.len())?;
+            session.ensure_capacity(Some(slot), added)?;
             let views = if args.views.is_empty() {
                 vec!["left".into(), "right".into(), "hero".into()]
             } else {
@@ -360,10 +422,14 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
             receipt["confirm"] = json!(token);
             receipt["committed"] = json!(false);
             receipt["layerCount"] = json!(operations.len());
+            if boxes.iter().any(|(_, plan, _)| !plan.is_null()) {
+                receipt["placements"] =
+                    json!(boxes.iter().map(|(_, plan, _)| plan).collect::<Vec<_>>());
+            }
             return Ok(receipt);
         }
     }
-    session.ensure_capacity(Some(slot), operations.len())?;
+    session.ensure_capacity(Some(slot), added)?;
     let result = session.submit(
         "commands",
         serde_json::Map::from_iter([("operations".into(), Value::Array(operations))]),
@@ -371,11 +437,16 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
     let layers = result["createdLayers"]
         .as_array()
         .filter(|l| l.len() == boxes.len())
-        .ok_or("缺少新建图层回执")?;
+        .ok_or("缺少绘制图层回执")?;
     let rows: Vec<_> = layers
         .iter()
         .zip(boxes)
-        .map(|(layer,rect)|json!({"id":layer["id"],"name":layer["name"],"bounds":layer.get("bounds").cloned().unwrap_or_else(||json!(rect))}))
+        .map(|(layer,(rect,plan,edited))|{
+            let mut row=json!({"id":layer["id"],"name":layer["name"],"bounds":layer.get("bounds").cloned().unwrap_or_else(||json!(rect))});
+            if !plan.is_null(){row["layout"]=plan;}
+            if edited{row["updated"]=json!(true);}
+            row
+        })
         .collect();
     let id = session.id.clone();
     drop(session);

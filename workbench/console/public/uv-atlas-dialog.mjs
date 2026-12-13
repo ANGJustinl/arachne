@@ -1,6 +1,6 @@
-// Preview a complete texture set. A settings change invalidates Apply until
+// Preview a complete texture set including islands held in place. A settings change invalidates Apply until
 // that exact preview has returned from the mesh worker.
-export function showUVAtlas({method,material,request,signal,focus,settings,applied}){
+export function showUVAtlas({method,material,request,signal,focus,settings,applied,layout,selection,count}){
   const unwrap=method==='unwrap',title=unwrap?'自动展开':'自动打包';
   const dialog=document.createElement('dialog');
   dialog.className='paint-form-dialog uv-atlas-dialog';
@@ -11,14 +11,18 @@ export function showUVAtlas({method,material,request,signal,focus,settings,appli
       <canvas width="768" height="768" aria-label="UV 布局预览"></canvas>
       <section>
         <strong></strong>
-        <p>${unwrap?'按转角切分网格，展开后自动排列 UV 岛。':'保留各岛形状和相对大小，统一缩放后重新排列。'}</p>
+        <p>${unwrap?'按转角和缝合边切分网格，展开后自动排列。':'在可用空间内排列。需要减少拉伸时，勾选校正岛比例。'}</p>
         <fieldset>
+          ${selection?'<label>只处理选中的 '+count+' 个岛<input type="checkbox" name="partial" checked></label>':''}
           ${unwrap?'<label>切分角度 (°)<input name="angle" type="number" min="1" max="85" required></label>':''}
           <label>岛间距 (px)<input name="margin" type="number" min="1" max="128" required></label>
           <label>允许旋转<input type="checkbox" name="rotate"></label>
+          <label title="按三维表面的实际比例，整体校正每个岛的拉伸和倾斜">校正岛比例<input type="checkbox" name="correct"></label>
+          <label title="相同的表面面积分配相同的贴图面积">统一纹素密度<input type="checkbox" name="normalize"></label>
+          ${unwrap?'':'<label title="空间不足时停止打包，不缩小 UV">保持原尺寸<input type="checkbox" name="keepSize"></label>'}
         </fieldset>
         <output aria-live="polite"></output>
-        <p class="uv-atlas-warning">作用于当前纹理集的全部 UV。已有图层贴图、蒙版和笔触会随模型表面重新定位。</p>
+        <p class="uv-atlas-warning"></p>
       </section>
     </div>
     <footer class="paint-form-footer"><span role="alert"></span><button type="button">取消</button><button type="submit">应用</button></footer>
@@ -29,23 +33,37 @@ export function showUVAtlas({method,material,request,signal,focus,settings,appli
   const output=form.querySelector('output'),error=form.querySelector('[role=alert]');
   const cancel=form.querySelector('[type=button]'),apply=form.querySelector('[type=submit]');
   fields.margin.value=settings.margin;fields.rotate.checked=settings.rotate;
+  fields.correct.checked=!!settings.correct;
+  fields.normalize.checked=!!settings.normalize;
   if(unwrap)fields.angle.value=settings.angle;
+  else fields.keepSize.checked=!settings.normalize&&!settings.correct&&!!settings.keepSize;
   let ticket=0,timer,writing=false,ready=null;
-  function update(){
+  function update(event){
     clearTimeout(timer);
     const id=++ticket;
     ready=null;apply.disabled=true;error.textContent='';
     canvas.style.opacity='.4';
+    const partial=fields.partial?.checked;
+    form.querySelector('.uv-atlas-warning').textContent=(partial?'橙色岛将移动，灰色岛保留原位。':'作用于当前纹理集的全部 UV。')+'贴图、蒙版和笔触会随模型表面重新定位。';
     if(!form.checkValidity()){output.textContent='请检查输入范围';return;}
     output.textContent='正在计算布局…';
     const op={type:'uvAtlas',method,material,margin:fields.margin.valueAsNumber,rotate:fields.rotate.checked};
+    if(partial)op.selection=selection;
     if(unwrap)op.angle=fields.angle.valueAsNumber;
+    else{
+      if(event?.target===fields.keepSize&&fields.keepSize.checked)fields.normalize.checked=fields.correct.checked=false;
+      if(fields.normalize.checked||fields.correct.checked)fields.keepSize.checked=false;
+      op.keepSize=fields.keepSize.checked;
+    }
+    op.normalize=fields.normalize.checked;op.correct=fields.correct.checked;
     timer=setTimeout(async()=>{
       try{
         const result=await request(op,true);
         if(id!==ticket)return;
-        drawAtlas(canvas,result.coords);
-        output.textContent=result.count+' 个 UV 岛';
+        drawAtlas(canvas,result.coords,layout,op.selection);
+        output.textContent=result.fixed?'移动 '+result.count+' 岛 · 固定 '+result.fixed+' 岛':
+          result.count+' 个 UV 岛 · 占用 '+(result.area*100).toFixed(1)+'%';
+        if(result.adjusted)output.append(document.createElement('br'),'拉伸 ≥ 1.5 倍的三角面 '+result.adjusted.join(' → '));
         canvas.style.opacity='1';ready=op;apply.disabled=false;
       }catch(e){if(id===ticket){output.textContent='';error.textContent=e.message;}}
     },120);
@@ -60,7 +78,8 @@ export function showUVAtlas({method,material,request,signal,focus,settings,appli
       await request(ready,false);
       if(signal.aborted)return;
       settings.margin=ready.margin;settings.rotate=ready.rotate;
-      if(unwrap)settings.angle=ready.angle;
+      settings.normalize=ready.normalize;settings.correct=ready.correct;
+      if(unwrap)settings.angle=ready.angle;else settings.keepSize=ready.keepSize;
       dialog.close();applied();
     }catch(e){
       writing=false;apply.disabled=cancel.disabled=form.querySelector('fieldset').disabled=false;
@@ -78,7 +97,7 @@ export function showUVAtlas({method,material,request,signal,focus,settings,appli
   dialog.showModal();update();
 }
 
-function drawAtlas(canvas,parts){
+function drawAtlas(canvas,parts,layout,selection){
   const g=canvas.getContext('2d'),s=canvas.width;
   g.clearRect(0,0,s,s);
   g.strokeStyle='#363636';g.lineWidth=1;g.beginPath();
@@ -87,14 +106,18 @@ function drawAtlas(canvas,parts){
     g.moveTo(0,t);g.lineTo(s,t);g.moveTo(t,0);g.lineTo(t,s);
   }
   g.stroke();
-  for(const coords of parts){
-    g.beginPath();
-    for(let i=0;i<coords.length;i+=3){
-      const [u,v]=coords[i];g.moveTo(u*s,v*s);
-      for(let j=1;j<3;j++){const [x,y]=coords[i+j];g.lineTo(x*s,y*s);}
-      g.closePath();
+  const picked=selection?.map(ids=>new Set(ids));
+  for(const fixed of picked?[true,false]:[false]){
+    for(const [k,coords] of parts.entries()){
+      g.beginPath();
+      for(let i=0;i<coords.length;i+=3){
+        if(picked&&picked[k].has(layout[k].islands[i/3])===fixed)continue;
+        const [u,v]=coords[i];g.moveTo(u*s,v*s);
+        for(let j=1;j<3;j++){const [x,y]=coords[i+j];g.lineTo(x*s,y*s);}
+        g.closePath();
+      }
+      g.fillStyle=fixed?'#373737':'#61472f';g.fill();
+      g.strokeStyle=fixed?'#a1a1a198':'#ffb66fab';g.lineWidth=1.3;g.stroke();
     }
-    g.fillStyle='#61472f';g.fill();
-    g.strokeStyle='#ffb66fab';g.lineWidth=1.3;g.stroke();
   }
 }

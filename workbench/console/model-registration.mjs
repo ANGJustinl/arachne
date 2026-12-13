@@ -61,9 +61,59 @@ export function bindUVLayout(doc,{material,from,to}){
   }else records.push({material,from,to,layers});
 }
 
-export async function registerMeshEdit(doc,revision,input,scratch,weldStart,transfer){
+function retainObjectSettings(paint,before,after,copies=[]){
+  const collections=paint.sceneCollections,locks=collections?.transformLocks;
+  // Topology editing keeps node numbers stable and only appends nodes.
+  // Locks use the model digest, which changes on every mesh commit.
+  if(locks&&before!==after){
+    for(const [key,mask] of Object.entries(locks))if(key.startsWith(before+':')){
+      locks[after+key.slice(before.length)]=mask;delete locks[key];
+    }
+  }
+  const names=new Set(Object.values(paint.objectNames??{}));
+  for(const {from,node,name,sourceName} of copies){
+    const map=paint.objectNames;
+    if(map&&Object.hasOwn(map,sourceName)){
+      const prefix=map[sourceName].replace(/\.\d{3,}$/,'').slice(0,193).replace(/[\ud800-\udbff]$/,'');
+      let index=1,label;
+      do{label=prefix+'.'+String(index++).padStart(3,'0');}while(names.has(label));
+      names.add(label);map[name]=label;
+    }
+    for(const fields of [collections?.members,paint.renderVisibility])
+      if(fields&&Object.hasOwn(fields,sourceName))fields[name]=fields[sourceName];
+    for(const list of [collections?.holdout,collections?.unselectable])
+      if(list?.includes(sourceName)&&!list.includes(name))list.push(name);
+    if(paint.objectShading?.[from])paint.objectShading[node]=structuredClone(paint.objectShading[from]);
+    if(locks?.[after+':'+from])locks[after+':'+node]=locks[after+':'+from];
+  }
+}
+
+// Texture stacks are scoped by slot. Keep immutable media references, but
+// snapshot editable layer, node and UV history state for each new user.
+export function copyMaterialUsers(doc,copies=[]){
+  const {paint}=doc;
+  for(const {source,name} of copies){
+    if(name===doc.source.material||Object.hasOwn(paint.textureSets??{},name)||Object.hasOwn(paint.sourceMaterials??{},name))
+      throw Error('独立材质名称已占用，请先检查现有材质');
+    const stack=source===doc.source.material?paint:paint.textureSets?.[source];
+    if(stack?.layers){
+      const {base,layers,materialGraph,baseChannels}=stack;
+      paint.textureSets??={};
+      paint.textureSets[name]=structuredClone({base,layers,...materialGraph&&{materialGraph},...baseChannels&&{baseChannels}});
+      for(const layout of (paint.uvTransfers??[]).filter(item=>item.material===source))
+        paint.uvTransfers.push({...structuredClone(layout),material:name});
+    }
+    if(Object.hasOwn(paint.sourceMaterials??{},source))paint.sourceMaterials[name]=structuredClone(paint.sourceMaterials[source]);
+  }
+}
+
+export async function registerMeshEdit(doc,revision,input,scratch,weldStart,transfer,copies,materialCopies){
   return updateRegistration(doc,revision,input,scratch,{authoredTopology:true,weldStart,
-    editPaint:transfer?next=>bindUVLayout(next,transfer):undefined});
+    editPaint:(next,registered)=>{
+      if(transfer)bindUVLayout(next,transfer);
+      if(materialCopies?.length)copyMaterialUsers(next,materialCopies);
+      retainObjectSettings(next.paint,doc.source.files[doc.source.reviewSource],registered.files[registered.reviewSource],copies);
+    }});
 }
 async function updateRegistration(doc,revision,input,scratch,{editPaint,materialForks,authoredTopology=false,weldStart}){
   if(doc.revision!==revision)throw Object.assign(Error('工程已改变，请重新选择模型'),{status:409});
@@ -77,7 +127,7 @@ async function updateRegistration(doc,revision,input,scratch,{editPaint,material
   return publishWithRegistration(folder,()=>commit(id,revision,next=>{
     if(authoredTopology){pinSurfaceInputs(next);delete next.modeling;}
     freezeOriginalBinding(next.paint,oldSha);
-    editPaint?.(next);
+    editPaint?.(next,registered);
     next.source=registered;
     if(rebound)next.modeling=rebound;
     return next;

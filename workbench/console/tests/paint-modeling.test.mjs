@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Box3,BufferAttribute,BufferGeometry,Float16BufferAttribute,Float32BufferAttribute,InterleavedBuffer,InterleavedBufferAttribute,Matrix4,Mesh,PerspectiveCamera,Vector3,Quaternion,Euler,Object3D} from 'three';
 import {numericModelDelta,modelOrientation} from '../public/paint-modeling.mjs';
+import {Raycaster,OrthographicCamera,Vector2} from 'three';
+import {snapHit} from '../public/model-snap-target.mjs';
 import {buildModelConnectivity,primitiveTopology} from '../public/paint-model-topology.mjs';
 import {bindMoveKernel,prepareMoveKernel} from '../public/image-move-kernel.mjs';
 import {captureModelVertexPositions,createModelEditSelection,extendModelVertexBounds,fitModelBoundsGeometry,openModelAliases,openModelConnectivity,queryNearestModelElement,visitModelEditElements,weldModelPositions} from '../public/uv-selection-geometry.mjs';
@@ -333,6 +335,27 @@ test('Rust model marquee preserves clipping, authored polygons and their boundar
   assert.deepEqual([...marquee(geometry,null,'vertex',new Matrix4().makeScale(1,1,2),middle)],[1,0,0]);
 });
 
+test('geometry snap skips moving vertices and polygon diagonals and picks the actual segment',()=>{
+  const geometry=new BufferGeometry();
+  geometry.setAttribute('position',new Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
+  geometry.setIndex([0,1,2,0,2,3]);
+  const topology=primitiveTopology(geometry,{vertices:[0,1,2,3],polygons:[0,0]});
+  const camera=new OrthographicCamera(-2,2,2,-2,.1,10),mesh=new Mesh(geometry),ray=new Raycaster();
+  camera.position.set(0,0,5);camera.updateMatrixWorld();
+  function get(kind,x,y,blocked){
+    ray.setFromCamera(new Vector2(x/250-1,1-y/250),camera);
+    const hit=ray.intersectObject(mesh)[0];
+    return snapHit(kind,hit,topology,blocked,ray.ray,camera,{x,y},500,500)?.toArray()??null;
+  }
+  assert.deepEqual(get('vertex',373,127),[1,1,0]);
+  assert.equal(get('vertex',373,127,new Set([2])),null);
+  assert.equal(get('edge',250,250),null);
+  assert.equal(get('midpoint',310,128,new Set([2])),null);
+  assert.deepEqual(get('midpoint',310,128),[0,1,0]);
+  assert.deepEqual(get('edge',312.5,128),[.5,1,0]);
+  assert.deepEqual(get('face',312.5,250),[.5,0,0]);
+});
+
 test('model element picking keeps authored edge order and the 16 pixel hit radius',()=>{
   const position=new Float32BufferAttribute([-.5,-.5,0,.5,-.5,0,.5,.5,0],3);
   const matrix=new Matrix4(),camera={matrixWorldInverse:matrix,projectionMatrix:matrix};
@@ -461,4 +484,51 @@ test('Rust camera fitting keeps every world box corner inside wide and narrow vi
     }
   }
   assert.equal(fitModelBoundsGeometry(new Box3(),direction,up,1200,640,38),null);
+});
+
+test('selection modes, growth and loops follow shared polygon edges across material and UV splits',()=>{
+  const parts=[];
+  // A strip of four quads in different primitives. Every material has its
+  // own indices but consecutive polygons share an authored edge.
+  for(let mesh=0;mesh<4;mesh++){
+    const geometry=new BufferGeometry();
+    geometry.setAttribute('position',new Float32BufferAttribute([0,0,0,1,0,0,1,1,0,0,1,0],3));
+    geometry.setIndex([0,1,2,0,2,3]);
+    const vertices=[mesh,mesh+1,mesh+11,mesh+10],polygons=[12+mesh,12+mesh];
+    parts.push({mesh,topology:primitiveTopology(geometry,{vertices,polygons})});
+  }
+  const selection=createModelEditSelection((...item)=>item);
+  function change(kind,action,count){
+    assert.ok(selection.neighborhood(parts,7,kind,action));
+    assert.equal(selection.size,count,kind+' → '+action);
+  }
+  try{
+    change('edge','boundary',10);
+    selection.clear();
+    selection.pick(1,7,2,13,0,null,null,null,null,13);
+    change('face','grow',3);
+    change('face','shrink',2);
+    change('face','edge',7);
+    change('edge','vertex',6);
+    change('vertex','face',2);
+    change('face','vertex',6);
+    change('vertex','edge',7);
+    change('edge','face',2);
+    assert.deepEqual([...selection.values()].map(r=>r[0]),[0,1]);
+    selection.clear();
+    selection.pick(0,7,1,0,1,0,null,1);
+    change('edge','loop',4);
+    change('edge','grow',9);
+    change('edge','shrink',4);
+    change('edge','face',0);
+    selection.pick(2,7,1,0,3,2,null,12);
+    change('edge','ring',5);
+    change('edge','vertex',10);
+    change('vertex','face',4);
+    selection.clear();
+    selection.pick(1,7,0,0,0,1);
+    change('vertex','grow',4);
+    change('vertex','shrink',1);
+    change('vertex','edge',0);
+  }finally{selection.dispose();}
 });

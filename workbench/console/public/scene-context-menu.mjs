@@ -198,6 +198,8 @@ export function createSceneContextMenu({host,project,ctx,renderFlags,changeRende
       for(const entry of shadingMenu(project,ids,origin))item(entry.label,entry.icon,entry.run,true,'',{hint:entry.shortcut});
       menu.append(el('hr'));
       item(ids.length>1?'批量重命名…':'重命名…','text',rename,true,'F2',{keepOpen:true});
+      item('复制物体','copy',()=>current().editObjects('duplicateObjects',ids),!!scene.editObjects,'Shift+D');
+      if(ids.length>1)item('合并到活动物体','meshObject',()=>current().editObjects('joinObjects',ids),!!scene.editObjects,'Ctrl+J');
       item('聚焦选中物体','focus',()=>current().frameObjects(ids),true);
       menu.append(el('hr'));
       item('新建集合','collectionNew',()=>project.commands([{op:'sceneCollections',action:'add',parentId:null,objects:sourceNames}],origin),true,'',{requireIds:false});

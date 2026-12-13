@@ -1,0 +1,150 @@
+// Keep the worker's triangle order and map hits back to authored polygon IDs.
+const tests=[
+  ['stretch','拉伸 ≥ 1.5 倍','同一面的最大和最小缩放比例'],
+  ['overlap','重叠','有真实面积的交叠，不含共边和点接触'],
+  ['outside','超出贴图','顶点超出 0–1 范围'],
+  ['flat','退化','UV 或模型上的面积为零'],
+  ['mirrored','镜像','UV 方向反转，可能是有意镜像']
+];
+const layers={off:'关闭',stretch:'拉伸',density:'密度'};
+const colors=['#324daf','#3178d7','#28b4ce','#34bf93','#7fc659','#e3c342','#ed852f','#df4436','#b31f46','#c543b0'];
+
+export function classifyUV(mesh,result){
+  if(result.stretch.length!==mesh.triangles.length||result.density.length!==mesh.triangles.length)
+    throw Error('网格与 UV 不一致，请重新加载');
+  const hits=Object.fromEntries(tests.map(([name])=>[name,new Set()]));
+  for(const [i,ratio] of result.stretch.entries()){
+    if(!ratio)hits.flat.add(mesh.triangles[i].face);
+    else if(ratio>=1500)hits.stretch.add(mesh.triangles[i].face);
+  }
+  for(const key of ['overlap','outside','mirrored']){
+    for(const i of result[key])hits[key].add(mesh.triangles[i].face);
+  }
+  return hits;
+}
+
+function makePaths(mesh,result,mode){
+  const paths=colors.map(()=>new Path2D());
+  const stretch=mode==='stretch';
+  for(const [i,value] of result[mode].entries()){
+    // Stretch 1x..3x, density 0.5x..2x around the area's RMS density.
+    const bin=!value?9:stretch?Math.min(8,Math.round(Math.log2(value/1000)*5)):
+      Math.max(0,Math.min(8,Math.round(4+Math.log2(value/1000)*4)));
+    const path=paths[bin],[a,b,c]=mesh.triangles[i].ids;
+    path.moveTo(...mesh.points[a]);path.lineTo(...mesh.points[b]);path.lineTo(...mesh.points[c]);path.closePath();
+  }
+  return paths;
+}
+
+export function createUVInspection({stage,body,make,read,project,request,signal,refresh,focus,selectFaces,onChange}){
+  const section=title=>{
+    const block=make('details');block.open=true;
+    block.append(make('summary','',title));body.append(block);return block;
+  };
+  const scale=section('表面分布'),controls=make('div','uv-mirror');
+  const status=make('div','uv-panel-text'),audit=section('选择问题面');
+  const buttons=new Map(),actions=new Map();
+  const overlay=make('div','uv-inspection-legend');
+  overlay.hidden=true;stage.append(overlay);
+  const left=make('span'),right=make('span'),bar=make('i');
+  bar.style.background='linear-gradient(to right,'+colors.slice(0,9).join(',')+')';
+  overlay.append(left,bar,right);
+  const warning=make('div','uv-panel-text');
+  let mesh=null,steps='',source=null,result=null,hits=null,waiting=null,error='',generation=0;
+  let shown='',paths=null;
+  const active=()=>read().options.heatmap??'off';
+  for(const [key,title] of Object.entries(layers)){
+    const b=make('button','',title);b.type='button';b.onclick=()=>toggle(key);
+    controls.append(b);buttons.set(key,b);
+  }
+  scale.append(controls,status);
+  for(const [key,label,title] of tests){
+    const b=make('button','uv-issue',label),count=make('span','','—');
+    b.type='button';b.title=title;b.append(count);b.onclick=()=>pick(key);
+    actions.set(key,{b,count});audit.append(b);
+  }
+  const retry=make('button','','重新检查');
+  retry.type='button';retry.onclick=()=>{reset();refresh();};
+  audit.append(warning,retry);
+
+  function reset(){
+    generation++;waiting=result=hits=paths=null;error=shown='';
+  }
+  function sync(){
+    const state=read(),doc=project.document;
+    if(mesh!==state.mesh){
+      mesh=state.mesh;source=null;reset();
+    }
+    const mode=active(),visible=state.options.panel&&state.options.tab===3;
+    if(!buttons.has(mode)){state.options.heatmap='off';return sync();}
+    if((visible||mode!=='off'||result)&&doc!==source){
+      const next=JSON.stringify(doc?.modeling?.steps??[]);
+      if(steps!==next||waiting||error){steps=next;reset();}
+      source=doc;
+    }
+    if((visible||mode!=='off')&&mesh&&!result&&!error&&!waiting&&!state.busy)void fetchResult();
+    if(visible){
+      for(const [key,b] of buttons)b.setAttribute('aria-pressed',String(mode===key));
+      status.textContent=error||(!mesh?'暂无网格':waiting?'正在检查 UV…':result?
+        '平均密度 '+Number(result.texels.toFixed(1))+' px/m':'等待编辑完成');
+      warning.textContent=result&&!result.complete?'重叠检查未完成，只列出已定位的面。':'镜像或重叠也可用于复用贴图。';
+      for(const [key,{b,count}] of actions){
+        b.disabled=state.busy||!hits?.[key].size;
+        count.textContent=hits?hits[key].size:'—';
+      }
+      retry.disabled=!!waiting||state.busy||!mesh;
+    }
+    const show=mode!=='off'&&result&&state.options.overlay&&!state.busy;
+    overlay.hidden=!show;
+    if(show&&shown!==mode){
+      shown=mode;paths=makePaths(mesh,result,mode);
+      left.textContent=mode==='stretch'?'拉伸 1×':'密度 ½×';
+      right.textContent=mode==='stretch'?'3×+':'2×+';
+    }
+  }
+  function draw(g){
+    if(!paths||overlay.hidden)return;
+    g.save();g.globalAlpha=.86;
+    for(const [i,path] of paths.entries()){g.fillStyle=colors[i];g.fill(path);}
+    g.restore();
+  }
+  async function fetchResult(){
+    if(waiting)return waiting;
+    if(result)return result;
+    const id=++generation;
+    source=project.document;steps=JSON.stringify(source?.modeling?.steps??[]);
+    waiting=Promise.resolve().then(request).then(data=>{
+      if(id!==generation||signal.aborted)return;
+      hits=classifyUV(mesh,data);result=data;error='';
+      return data;
+    }).catch(e=>{if(id===generation)error=e.message;}).finally(()=>{
+      if(id===generation&&!signal.aborted){waiting=null;refresh();}
+    });
+    return waiting;
+  }
+  function toggle(key){
+    const {options}=read();
+    options.heatmap=key;
+    if(key!=='off')options.overlay=true;
+    if(error)reset();
+    refresh();onChange();focus();
+  }
+  async function pick(key){
+    const state=read();
+    if(!state.mesh||state.busy)return;
+    if(error)reset();
+    const data=await fetchResult();
+    if(signal.aborted||read().mesh!==state.mesh||read().busy)return;
+    if(data&&hits?.[key].size){
+      state.options.overlay=true;selectFaces([...hits[key]]);
+    }else{
+      state.options.panel=true;state.options.tab=3;state.options.compact=false;refresh();onChange();
+    }
+    focus();
+  }
+  function items(){
+    const state=read();
+    return tests.map(([key,title])=>({label:'选择'+title,run:()=>pick(key),enabled:!!state.mesh&&!state.busy&&(!hits||!!hits[key].size)}));
+  }
+  return {sync,draw,items,toggle,active};
+}

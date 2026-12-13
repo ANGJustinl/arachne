@@ -13,6 +13,8 @@ mod adjustment_hue;
 #[path = "../../adjustment_schema.rs"]
 mod adjustment_schema;
 mod mesh_shading;
+#[path = "../../marking.rs"]
+mod marking;
 
 mod brush_library_preview;
 mod brush_binding;
@@ -93,6 +95,9 @@ mod model_binding;
 #[path = "../../model_connectivity.rs"]
 mod model_connectivity;
 mod model_bounds;
+mod arrangement;
+mod mesh_winding;
+mod mesh_material;
 mod model_state;
 mod model_upload;
 #[path = "../../mesh_vectors.rs"]
@@ -172,6 +177,7 @@ mod selection_command;
 mod scene_outline;
 mod uv_mesh;
 mod uv_atlas;
+mod uv_space;
 #[cfg(target_arch = "wasm32")]
 mod search_filter;
 mod selection_draft;
@@ -562,6 +568,12 @@ mod wasm {
     }
 
     #[no_mangle]
+    pub unsafe extern "C" fn inspect_uv(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        reply(&super::uv_atlas::diagnostics::process(bytes))
+    }
+
+    #[no_mangle]
     pub unsafe extern "C" fn plan_scene_outline(pointer: *const u8, length: usize) -> u64 {
         let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
         reply(&super::scene_outline::process(bytes))
@@ -659,6 +671,42 @@ mod wasm {
     pub unsafe extern "C" fn validate_paint_stroke(pointer: *const u8, length: usize) -> u64 {
         let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
         reply(&super::paint_stroke::process(bytes))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn plan_arrangement(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        reply(&super::arrangement::process(bytes))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn plan_mesh_faces(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        reply(&super::mesh_winding::process(bytes))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn plan_mesh_material(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        reply(&super::mesh_material::process(bytes))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn layout_marking(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        let result = serde_json::from_slice(bytes)
+            .map_err(|e| e.to_string())
+            .and_then(|request| super::marking::layout(&request));
+        reply(&result.unwrap_or_else(|error| serde_json::json!({"error":error})))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn convert_marking_units(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        let result = serde_json::from_slice::<serde_json::Value>(bytes)
+            .map_err(|e| e.to_string())
+            .and_then(|v| super::marking::convert_units(&v["request"], &v["unit"]));
+        reply(&result.unwrap_or_else(|error| serde_json::json!({"error":error})))
     }
 
     #[no_mangle]

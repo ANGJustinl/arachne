@@ -1,6 +1,6 @@
 import {uvBounds} from './uv-topology.mjs';
 
-export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles,apply,atlas,update,fit,frameSelection,actual}){
+export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles,apply,atlas,arrange,marking,update,fit,frameSelection,actual}){
   const section=(i,title)=>{
     const root=make('details');
     root.open=!options.collapsed?.[title];
@@ -44,14 +44,18 @@ export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles
       update();
     }));
   const reflect=row(transform,button('镜像 U',null,()=>apply([0,0],0,-1,1)),button('镜像 V',null,()=>apply([0,0],0,1,-1)));
+  const align=button('对齐与分布…',null,arrange,'Shift W');
+  row(transform,align);check(transform,'keepPaint','移动 UV 时保持涂装');
   const info=section(0,'图像'),source=make('strong'),stats=make('div','uv-panel-text');
   info.append(source,make('div','uv-panel-text','4096 × 4096 px'),stats);
   const active=section(1,'活动工具'),name=make('strong');
   active.append(name);check(active,'snap','像素吸附');check(active,'cursorPivot','以游标为中心');check(active,'link','同步物体选择');
   const layout=section(1,'UV 布局');
+  const mark=button('精密标识…',null,marking);
+  row(layout,mark);
   const unwrap=button('自动展开…',null,()=>atlas('unwrap'),'U'),pack=button('自动打包…',null,()=>atlas('pack'),'Ctrl P');
   row(layout,unwrap,pack);
-  layout.append(make('div','uv-panel-text','作用于当前纹理集的全部 UV'));
+  layout.append(make('div','uv-panel-text','先选岛可只调整局部，未选时处理全部'));
   const display=section(2,'显示');
   for(const [key,label] of [['image','贴图'],['overlay','UV 叠加层'],['wire','内部边']])check(display,key,label);
   function slider(parent,key,title,min,max){
@@ -95,11 +99,14 @@ export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles
       show(input,values[i]);
     });
     for(const b of reflect.children)b.disabled=!ready||!bounds;
+    align.disabled=!ready||!bounds;
     source.textContent=material||'未选择纹理集';
     stats.textContent=mesh?mesh.groups[3].length+' 个岛 · '+mesh.groups[2].length+' 个面':'';
     name.textContent=tool;
     frame.disabled=toSelected.disabled=!bounds;
     unwrap.disabled=pack.disabled=!ready;
+    mark.disabled=!ready;
+    mark.textContent=vertices.size?'从所选 UV 创建标识…':'新建精密标识…';
     show(coords[0],cursor[0]);show(coords[1],1-cursor[1]);
     divisions.disabled=!options.fixedGrid||!options.grid;
   };

@@ -98,6 +98,10 @@ fn describe(layer: &Value, layers: &[Value], paintable: bool, assets:&Value) -> 
         }
     }
     item["type"]=layer["kind"].clone();
+    if layer["kind"]=="fill" && layer["maskStrokes"][0]["marking"].is_object(){
+        item["type"]=json!("mark");
+        item["marking"]=layer["maskStrokes"][0]["marking"].clone();
+    }
     if layer["kind"]=="decal" {
         for key in ["x","y","scale","rotation","space"] {
             if let Some(v)=layer.get(key){item[key]=v.clone();}

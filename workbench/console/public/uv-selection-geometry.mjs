@@ -910,12 +910,39 @@ export function createModelEditSelection(resolveItem){
   }
   return {
     get size(){return handle&&kernel.model_edit_selection_size(handle);},
+    packed(){
+      const count=this.size;
+      if(!count)return null;
+      const at=kernel.model_edit_selection_items(handle);
+      return new Uint32Array(kernel.memory.buffer,at,count*4).slice();
+    },
     key(){return handle&&this.size?String(kernel.model_edit_selection_key(handle)):'0';},
     values(){return items().values();},
     last(){return items().at(-1);},
     clear(){reset(0);},
     invert(){reset(1);},
     finishInvert(){reset(2);},
+    neighborhood(primitives,owner,kind,action){
+      const modes={vertex:0,edge:1,face:2,grow:3,shrink:4,loop:5,ring:6,boundary:7};
+      if(!this.size&&action!=='boundary'||!primitives.length||!Object.hasOwn(modes,action))return false;
+      allocate();
+      let length=0;
+      for(const {topology:t} of primitives){
+        if(!t?.faces||!t.faceBoundaries)return false;
+        length+=3+t.vertices.length+2*t.faces.size+t.faceBoundaries.length;
+      }
+      const scratch=coordinates(Math.ceil(length/2)),words=new Uint32Array(scratch.buffer,coordinatePointer,length);
+      let i=0;
+      for(const {mesh,topology:{vertices,faces,faceBoundaries}} of primitives){
+        words.set([mesh,vertices.length,faces.size],i);i+=3;
+        words.set(vertices,i);i+=vertices.length;
+        for(const [id,face] of faces){words[i++]=id;words[i++]=face.edges.length/2;}
+        words.set(faceBoundaries,i);i+=faceBoundaries.length;
+      }
+      if(!kernel.change_model_edit_selection(handle,owner,modes[kind],modes[action],coordinatePointer,length))return false;
+      snapshot=null;
+      return true;
+    },
     finishBox(action){reset(action==='intersect'?3:2);},
     retain(meshes){
       if(!this.size)return;
@@ -980,7 +1007,7 @@ export function smoothModelTopology(primitives,selection,{factor,iterations,axes
     factor,iterations,mask,Boolean(keepBoundary)),readProjectJSON);
 }
 
-export function createModelTransformKernel(tool,view,pivot,{left,top,width,height},pointer,global,local,isLocal){
+export function createModelTransformKernel(tool,view,pivot,{left,top,width,height},pointer,global,local,isLocal,increment){
   const data=coordinates(81),at=coordinatePointer;
   data.set(view.projectionMatrix.elements);
   data.set(view.projectionMatrixInverse.elements,16);
@@ -993,6 +1020,7 @@ export function createModelTransformKernel(tool,view,pivot,{left,top,width,heigh
   local.toArray(data,77);
   let handle=kernel.open_model_transform(at,at+73*8,modelTransformModes.indexOf(tool),isLocal,
     Boolean(view.isPerspectiveCamera),pointer?.clientX??NaN,pointer?.clientY??NaN);
+  if(Number.isFinite(increment))kernel.model_transform_increment(handle,increment);
   return {
     key(key,shift){
       if(!key)return false;
@@ -1000,6 +1028,8 @@ export function createModelTransformKernel(tool,view,pivot,{left,top,width,heigh
     },
     move:(x,y,shift,ctrl)=>kernel.move_model_transform(handle,x,y,shift,ctrl),
     modifiers:(shift,ctrl)=>kernel.model_transform_modifiers(handle,shift,ctrl),
+    rebase:()=>kernel.model_transform_rebase(handle),
+    snap:delta=>kernel.model_transform_snap_delta(handle,delta?.x??NaN,delta?.y??NaN,delta?.z??NaN),
     result(){
       const matrix=coordinates(16);
       if(kernel.model_transform_result(handle,coordinatePointer))return matrix;
@@ -1555,7 +1585,13 @@ function projectJSON(entry,request,contents,tail){
 }
 
 export const uvMeshTopology=mesh=>projectJSON('uv_mesh_topology',mesh);
+export const layoutMarking=request=>projectJSON('layout_marking',request);
+export const planArrangement=request=>projectJSON('plan_arrangement',request);
+export const planMeshFaces=request=>projectJSON('plan_mesh_faces',request);
+export const planMeshMaterial=request=>projectJSON('plan_mesh_material',request);
+export const convertMarkingUnits=(request,unit)=>projectJSON('convert_marking_units',{request,unit});
 export const uvAtlas=request=>projectJSON('uv_atlas',request);
+export const inspectUV=request=>projectJSON('inspect_uv',request);
 export function transformUVPairs(pairs,matrix){
   const data=coordinates(6+pairs.length);
   data.set(matrix);data.set(pairs,6);

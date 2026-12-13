@@ -1,0 +1,238 @@
+//! Deterministic face winding and triangle pairing. Primitive boundaries,
+//! explicit seams and authored hard edges are never joined into a new quad.
+mod patch;
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, HashSet};
+
+type Point = [f64; 3];
+type Corner = (u32, Point, [f64; 2]);
+type Edge = [u32; 2];
+type Link = (usize, usize);
+type Edges = BTreeMap<Edge, Vec<Link>>;
+type Result<T> = std::result::Result<T, &'static str>;
+
+#[derive(Deserialize)]
+struct Request {
+    mode: String,
+    faces: Vec<Vec<Corner>>,
+    selected: HashSet<usize>,
+    #[serde(default)]
+    protected: Vec<Edge>,
+    #[serde(default)]
+    picked: Vec<u32>,
+}
+
+fn sub(a: Point, b: Point) -> Point {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot(a: Point, b: Point) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: Point, b: Point) -> Point {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn unit(a: Point) -> Point {
+    let s = dot(a, a).sqrt();
+    if s > 0. {
+        a.map(|v| v / s)
+    } else {
+        a
+    }
+}
+fn normal(face: &[Corner]) -> Point {
+    let mut n = [0.; 3];
+    let p = face[0].1;
+    for edge in face[1..].windows(2) {
+        let tri = cross(sub(edge[0].1, p), sub(edge[1].1, p));
+        for i in 0..3 {
+            n[i] += tri[i];
+        }
+    }
+    n
+}
+fn edges(req: &Request) -> Result<Edges> {
+    if req.faces.len() > 250_000 || req.selected.iter().any(|&i| i >= req.faces.len()) {
+        return Err("面选区无效或超过 25 万个面");
+    }
+    let mut edges = Edges::new();
+    for (row, face) in req.faces.iter().enumerate() {
+        if face.len() < 3 {
+            return Err("面顶点数量不足");
+        }
+        for (j, corner) in face.iter().enumerate() {
+            let (a, b) = (corner.0, face[(j + 1) % face.len()].0);
+            if a == b {
+                return Err("网格包含零长度边，请先合并重复顶点");
+            }
+            edges
+                .entry([a.min(b), a.max(b)])
+                .or_default()
+                .push((row, j));
+        }
+    }
+    Ok(edges)
+}
+
+// Each shared edge should be traced once in each direction. Propagate the
+// XOR relation across components before choosing a global sign per shell.
+// A signed volume only has an exterior interpretation for closed shells.
+// On an open patch prefer unselected neighbours, then the larger area.
+fn winding(req: &Request, edges: &Edges) -> Result<Value> {
+    let n = req.faces.len();
+    let mut adjacency = vec![Vec::new(); n];
+    let mut boundary = vec![false; n];
+    for edge in edges.values() {
+        if let &[(a, i), (b, j)] = edge.as_slice() {
+            let same = req.faces[a][i].0 == req.faces[b][j].0;
+            adjacency[a].push((b, same));
+            adjacency[b].push((a, same));
+        } else {
+            for &(f, _) in edge {
+                boundary[f] = true;
+            }
+        }
+    }
+    let mut flip = vec![None; n];
+    let mut reverse = Vec::new();
+    for root in 0..n {
+        if !req.selected.contains(&root) || flip[root].is_some() {
+            continue;
+        }
+        let mut stack = vec![root];
+        flip[root] = Some(false);
+        let origin = req.faces[root][0].1;
+        let mut component = Vec::new();
+        let (mut closed, mut volume, mut votes, mut anchors) = (true, 0., 0., 0.);
+        while let Some(f) = stack.pop() {
+            component.push(f);
+            let reversed = flip[f].unwrap();
+            let side = if reversed { -1. } else { 1. };
+            closed &= !boundary[f];
+            let face = &req.faces[f];
+            let normal = normal(face);
+            let area = dot(normal, normal).sqrt();
+            let p = sub(face[0].1, origin);
+            for edge in face[1..].windows(2) {
+                volume += side * dot(p, cross(sub(edge[0].1, origin), sub(edge[1].1, origin)));
+            }
+            votes += side * area;
+            if !req.selected.contains(&f) {
+                anchors += side * area;
+            }
+            for &(neighbor, same) in &adjacency[f] {
+                let next = reversed ^ same;
+                if let Some(prev) = flip[neighbor] {
+                    if next != prev {
+                        return Err("网格无法连续定向，请先检查重叠面与非流形边");
+                    }
+                } else {
+                    flip[neighbor] = Some(next);
+                    stack.push(neighbor);
+                }
+            }
+        }
+        let sign = if closed && volume.abs() > votes.abs().powf(1.5) * 1e-12 {
+            volume
+        } else if anchors.abs() > 0. {
+            anchors
+        } else {
+            votes
+        };
+        let invert = (sign < 0.) ^ (req.mode == "inside");
+        for f in component {
+            if req.selected.contains(&f) && flip[f].unwrap() != invert {
+                reverse.push(f);
+            }
+        }
+    }
+    reverse.sort_unstable();
+    Ok(json!({"reverse":reverse}))
+}
+
+fn pair(req: &Request, edges: &Edges) -> Value {
+    let marked: HashSet<Edge> = req
+        .protected
+        .iter()
+        .map(|e| [e[0].min(e[1]), e[0].max(e[1])])
+        .collect();
+    let mut candidates = Vec::new();
+    for (key, edges) in edges {
+        let &[(a, i), (b, j)] = edges.as_slice() else {
+            continue;
+        };
+        if marked.contains(key) || !req.selected.contains(&a) || !req.selected.contains(&b) {
+            continue;
+        }
+        let (f, g) = (&req.faces[a], &req.faces[b]);
+        if f.len() != 3
+            || g.len() != 3
+            || f[i].0 != g[(j + 1) % 3].0
+            || f[(i + 1) % 3].0 != g[j].0
+            || f[(i + 2) % 3].0 == g[(j + 2) % 3].0
+        {
+            continue;
+        }
+        if f[i].2 != g[(j + 1) % 3].2 || f[(i + 1) % 3].2 != g[j].2 {
+            continue;
+        }
+        let (n, m) = (unit(normal(f)), unit(normal(g)));
+        let cosine = dot(n, m);
+        if cosine < 0.8660254037844386 {
+            continue;
+        }
+        let points = [f[(i + 1) % 3].1, f[(i + 2) % 3].1, f[i].1, g[(j + 2) % 3].1];
+        // Only convex quads. Prefer a rectangular join if a triangle has
+        // several legal neighbours. Use stable IDs for ties.
+        let mut score = 2. * (1. - cosine);
+        let mut valid = true;
+        for k in 0..4 {
+            let x = unit(sub(points[(k + 1) % 4], points[k]));
+            let y = unit(sub(points[(k + 3) % 4], points[k]));
+            if dot(cross(x, y), n) < 1e-6 {
+                valid = false;
+                break;
+            }
+            score += dot(x, y).abs();
+        }
+        if valid {
+            candidates.push((score, [a, i, b, j]));
+        }
+    }
+    candidates.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut used = HashSet::new();
+    let pairs = candidates
+        .into_iter()
+        .filter_map(|(_, entry)| {
+            let [a, _, b, _] = entry;
+            if used.contains(&a) || used.contains(&b) {
+                return None;
+            }
+            used.insert(a);
+            used.insert(b);
+            Some(entry)
+        })
+        .collect::<Vec<_>>();
+    json!({"pairs":pairs})
+}
+
+fn solve(req: Request) -> Result<Value> {
+    let edges = edges(&req)?;
+    match req.mode.as_str() {
+        "outside" | "inside" => winding(&req, &edges),
+        "quads" => Ok(pair(&req, &edges)),
+        "fillEdges" | "fillVertices" | "bridgeEdges" => patch::close(&req, &edges),
+        _ => Err("未知的面操作"),
+    }
+}
+pub(super) fn process(bytes: &[u8]) -> Value {
+    serde_json::from_slice(bytes)
+        .map_err(|_| "面数据无效")
+        .and_then(solve)
+        .unwrap_or_else(|error| json!({"error":error}))
+}

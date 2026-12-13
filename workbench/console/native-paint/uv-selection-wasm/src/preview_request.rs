@@ -22,10 +22,17 @@ pub(super) struct Operation {
     id: Value,
     target: Value,
     has_stroke: bool,
+    has_marking: bool,
     keys: Vec<String>,
 }
 
 impl Operation {
+    fn marking(&self) -> bool {
+        self.has_marking
+            && self.has_stroke
+            && (self.op == "addMasked" && self.kind == "fill"
+                || self.op == "updateMark" && self.id.is_string())
+    }
     pub(super) fn stroke(&self) -> Option<[&str; 4]> {
         if !self.has_stroke {
             return None;
@@ -136,6 +143,9 @@ fn validate_drafts(request: Drafts) -> Result<(), &'static str> {
             .batch
             .filter(|batch| request.operation.is_none() && (1..=QUEUE_LIMIT).contains(&batch.len()))
             .ok_or(BATCH_ERROR)?;
+        if !request.in_document && batch.iter().all(Operation::marking) {
+            return Ok(());
+        }
         let first = batch[0].stroke().ok_or(MIXED_BATCH)?;
         if request.in_document && (first[0] != "image" || request.document_id != first[1]) {
             return Err(MIXED_BATCH);
@@ -152,6 +162,9 @@ fn validate_drafts(request: Drafts) -> Result<(), &'static str> {
             return Err(MIXED_BATCH);
         }
     } else if let Some(edit) = request.operation {
+        if !request.in_document && edit.marking() {
+            return Ok(());
+        }
         if request.in_document && (edit.op != "image" || edit.document_id != request.document_id)
             || !edit.allowed(
                 request.layer.as_ref(),
@@ -231,7 +244,10 @@ fn validate_image(request: Image) -> Result<(), &'static str> {
             || before_adjustment
             || resolution != 256
             || !brush_tile["layerId"].is_string()
-            || !valid_window(&brush_tile["window"], &crate::brush_tile_wire::BRUSH_TILE_SIDES))
+            || !valid_window(
+                &brush_tile["window"],
+                &crate::brush_tile_wire::BRUSH_TILE_SIDES,
+            ))
     {
         return Err("笔刷局部底图范围无效");
     }
@@ -282,9 +298,13 @@ fn validate_image(request: Image) -> Result<(), &'static str> {
     {
         return Err("图像直方图采样参数无效");
     }
-    if has_hue_sample && (!before_adjustment || resolution != 512 || histogram == true || document_view
-        || !super::drawing_validation::vector::<2>(&hue_sample)
-            .is_some_and(|point| point.into_iter().all(|axis| (0.0..=1.0).contains(&axis))))
+    if has_hue_sample
+        && (!before_adjustment
+            || resolution != 512
+            || histogram == true
+            || document_view
+            || !super::drawing_validation::vector::<2>(&hue_sample)
+                .is_some_and(|point| point.into_iter().all(|axis| (0.0..=1.0).contains(&axis))))
     {
         return Err("图像取色坐标无效");
     }
@@ -351,9 +371,7 @@ fn validate_material(request: Material) -> Result<(), &'static str> {
 #[serde(tag = "check", rename_all = "camelCase")]
 enum Request {
     Drafts(Drafts),
-    Stroke {
-        operation: Operation,
-    },
+    Stroke { operation: Operation },
     Image(Image),
     Material(Material),
 }

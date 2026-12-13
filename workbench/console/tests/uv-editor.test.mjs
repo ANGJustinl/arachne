@@ -5,9 +5,10 @@ import {inflateSync} from 'node:zlib';
 import {bindUVLayout} from '../model-registration.mjs';
 import {restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
 import {paintToolsExecutable} from '../paint-tools.mjs';
-import {uvMeshTopology} from '../public/uv-selection-geometry.mjs';
+import {uvMeshTopology,inspectUV} from '../public/uv-selection-geometry.mjs';
+import {classifyUV} from '../public/uv-inspection.mjs';
 import {uvTopology,pickUV,uvTransform,uvBounds} from '../public/uv-topology.mjs';
-import {readUVLayout} from '../mesh-uv.mjs';
+import {readUVLayout,analyzeUVLayout} from '../mesh-uv.mjs';
 import {unpack,writer,rows} from '../mesh-glb.mjs';
 import {evaluateMesh,meshHistory} from '../hard-surface.mjs';
 
@@ -26,6 +27,27 @@ test('UV islands span duplicated rows, stay separate at point contacts and prese
   assert.equal(pickUV(mesh,1,[.3,.3],.01),-1);
   assert.equal(pickUV(mesh,0,[0,0],.01),0);
   assert.equal(pickUV(mesh,3,[-1,-1],.01),-1);
+});
+test('UV inspection measures anisotropy independently of scale and distinguishes shared edges from actual overlap',()=>{
+  const triangle=uv=>({uv,positions:[[0,0,0],[1,0,0],[0,1,0]],indices:[0,1,2]});
+  const parts=[triangle([[0,0],[.5,0],[0,.5]]),triangle([[.5,.5],[0,.5],[.5,0]]),
+    triangle([[.5,.5],[1,.5],[.5,.75]]),triangle([[0,1],[0,1],[0,1]]),triangle([[1,0],[1,.5],[1.5,0]])];
+  const result=inspectUV(parts);
+  assert.equal(result.complete,true);
+  assert.deepEqual(result.stretch,[1000,1000,2000,0,1000]);
+  assert.deepEqual(result.mirrored,[0,1,2]);
+  assert.deepEqual(result.overlap,[]);
+  assert.deepEqual(result.outside,[4]);
+  const stacked=inspectUV([...parts,triangle([[0,0],[0,.2],[.2,0]])]);
+  assert.deepEqual(stacked.overlap,[0,5]);
+  const mesh={triangles:[1,1,2,3,4,5].map(face=>({face}))};
+  const hits=classifyUV(mesh,stacked);
+  assert.deepEqual([...hits.overlap],[1,5]);assert.deepEqual([...hits.flat],[3]);
+  assert.deepEqual([...hits.stretch],[2]);assert.deepEqual([...hits.mirrored],[1,2]);
+  const file=unpack(cube()),name=file.doc.materials[0].name,before=analyzeUVLayout(file,name);
+  file.doc.nodes[0].scale=[2,2,2];const after=analyzeUVLayout(file,name);
+  assert.deepEqual(before.stretch,after.stretch);
+  assert.equal(after.texels*2,before.texels);
 });
 test('transforms preview from the starting state, restore on cancel and reject out-of-range UVs',()=>{
   const mesh=uvTopology([fixture()]),original=structuredClone(mesh.points);
@@ -96,6 +118,65 @@ test('auto unwrap previews match the saved cube, with padded non-overlapping isl
   checkPacking(mesh,8/4096);
   for(const options of [{angle:0},{margin:-1},{margin:129},{method:'invalid'}])
     await assert.rejects(evaluateMesh(bytes,{operation:{...operation,...options}}),/参数|间距/);
+});
+
+test('partial UV layout keeps other islands stationary and preserves unchanged mesh instances',async()=>{
+  const raw=cube(),initial=atlas(raw,'pack'),{doc,bin}=unpack(raw);
+  doc.nodes.push({name:'副本',mesh:0});doc.scenes[0].nodes.push(1);
+  const shared=writer(doc,bin).finish();
+  const layout=bytes=>readUVLayout(unpack(bytes),initial.material).layout;
+  const [part]=layout(raw),island=part.islands[0];
+  for(const method of ['pack','unwrap']){
+    const operation=atlas(raw,method,{selection:[[island]]});
+    const preview=await evaluateMesh(raw,{operation,preview:true});
+    assert.equal(preview.count,1);assert.equal(preview.fixed,5);
+    const {bytes,transfer}=await evaluateMesh(raw,{operation}),[result]=layout(bytes);
+    let changed=0;
+    part.corners.forEach((v,k)=>{
+      const next=result.vertices[result.corners[k]];
+      assert.deepEqual(next,preview.coords[0][k].map(Math.fround));
+      if(part.islands[Math.floor(k/3)]!==island)assert.deepEqual(next,part.vertices[v]);
+      else if(next.some((n,i)=>n!==part.vertices[v][i]))changed++;
+    });
+    assert.ok(changed>0);
+    assert.equal(inflateSync(Buffer.from(transfer.to,'base64')).length,8*part.corners.length);
+    checkPacking(uvTopology([result]),8/4096);
+  }
+  const keep={...initial,keepSize:true,rotate:false,selection:[[island]]};
+  const [moved]=layout((await evaluateMesh(raw,{operation:keep})).bytes);
+  for(const axis of [0,1]){
+    const span=p=>p.corners.slice(0,6).map(i=>p.vertices[i][axis]);
+    const size=p=>Math.max(...span(p))-Math.min(...span(p));
+    assert.ok(Math.abs(size(part)-size(moved))<1e-6);
+  }
+  const {bytes}=await evaluateMesh(shared,{operation:{...initial,selection:[[island],[]]}});
+  assert.deepEqual(layout(bytes)[1],layout(shared)[1]);
+  assert.deepEqual(unpack(bytes).doc.meshes[0],unpack(shared).doc.meshes[0]);
+  for(const extra of [{selection:[[534]]},{selection:[[]]},{selection:[[-1]]},{keepSize:true,normalize:true}])
+    await assert.rejects(evaluateMesh(raw,{operation:{...initial,...extra}}),/UV|原尺寸/);
+});
+
+test('average island scale uses transformed surface area and preserves shape',async()=>{
+  const {doc,bin}=unpack(cube());
+  doc.nodes.push({mesh:0,name:'两倍',scale:[2,2,2]});doc.scenes[0].nodes.push(1);
+  const bytes=writer(doc,bin).finish(),operation=atlas(bytes,'pack',{normalize:true,rotate:false});
+  const {coords}=await evaluateMesh(bytes,{operation,preview:true});
+  const distance=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  for(let k=0;k<coords[0].length;k+=3){
+    const lengths=coords.map(part=>distance(part[k],part[k+1]));
+    assert.ok(Math.abs(lengths[1]/lengths[0]-2)<1e-5);
+  }
+});
+
+test('moving UVs manually can preserve paint without forcing it on regular edits',async()=>{
+  const bytes=cube(),op=operation(unpack(bytes));
+  const plain=await evaluateMesh(bytes,{operation:op});
+  assert.equal(plain.transfer,undefined);
+  const moved=await evaluateMesh(bytes,{operation:{...op,keepPaint:true}});
+  const coords=b=>readUVLayout(unpack(b),op.material).layout.flatMap(p=>p.corners.flatMap(i=>p.vertices[i]));
+  const decode=value=>{const b=inflateSync(Buffer.from(value,'base64'));return Array.from({length:b.length/4},(_,i)=>b.readFloatLE(i*4));};
+  assert.deepEqual(decode(moved.transfer.from),coords(bytes));
+  assert.deepEqual(decode(moved.transfer.to),coords(moved.bytes));
 });
 
 test('packing preserves all edge length ratios without changing island connectivity or mirror orientation',async()=>{
@@ -170,4 +251,38 @@ test('UV transfer follows triangle corners and only combines consecutive edits w
   bindUVLayout(doc,{material,from:packed.transfer.to,to:unwrapped.transfer.to});
   assert.deepEqual(uvTransfers.map(t=>t.layers[0].paint),[64,65]);
   assert.deepEqual(restoreArchivedPaint({layers:[],assets:{},uvTransfers}).uvTransfers,uvTransfers);
+});
+
+test('new editor primitives keep metric flat UVs and provide valid additional templates',async()=>{
+  const {primitiveGlb}=await import('../primitive-model.mjs');
+  const {modelTemplates}=await import('../public/model-templates.mjs');
+  for(const name of Object.keys(modelTemplates)){
+    const file=unpack(await primitiveGlb(name)),material=file.doc.materials[0].name;
+    const scan=analyzeUVLayout(file,material);
+    assert.ok(scan.stretch.length&&scan.stretch.every(v=>v>=1000),name);
+    assert.deepEqual(scan.outside,[],name);assert.deepEqual(scan.overlap,[],name);assert.deepEqual(scan.mirrored,[],name);
+    if(['cube','cylinder','cone','plane','circle'].includes(name)){
+      assert.equal(Math.max(...scan.stretch),1000,name);
+      assert.equal(Math.min(...scan.density),1000,name);
+      assert.equal(Math.max(...scan.density),1000,name);
+    }
+  }
+  const legacy=unpack(await primitiveGlb('cube',false));
+  assert.ok(analyzeUVLayout(legacy,legacy.doc.materials[0].name).stretch.every(v=>v>1500));
+  const bytes=cube(),added=await evaluateMesh(bytes,{operation:{type:'addPrimitive',shape:'cube'}});
+  assert.equal(meshHistory(added.bytes)[0].uvLayout,3);
+  const current=unpack(added.bytes);
+  const slot=current.doc.materials[current.doc.meshes[current.doc.nodes[1].mesh].primitives[0].material].name;
+  assert.ok(analyzeUVLayout(current,slot).stretch.every(v=>v===1000));
+});
+
+test('island-wide stretch correction restores a stretched template without reprojecting or reflecting it',async()=>{
+  const bytes=cube(),operation=atlas(bytes,'pack',{correct:true,normalize:true});
+  const preview=await evaluateMesh(bytes,{operation,preview:true});
+  assert.deepEqual(preview.adjusted,[12,0]);
+  const output=unpack((await evaluateMesh(bytes,{operation})).bytes);
+  const report=analyzeUVLayout(output,operation.material);
+  assert.ok(report.stretch.every(v=>v===1000));
+  assert.deepEqual(report.overlap,[]);assert.deepEqual(report.mirrored,[]);
+  await assert.rejects(evaluateMesh(bytes,{operation:{...operation,keepSize:true}}),/原尺寸/);
 });

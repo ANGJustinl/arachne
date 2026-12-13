@@ -44,6 +44,7 @@
 .welcome-body{padding:15px 30px 20px}
 .welcome-columns{display:grid;grid-template-columns:.95fr 1.15fr;gap:24px}
 .welcome-columns>div{min-width:0}
+#welcome-templates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:4px}
 #welcome-card h2{
   margin:0 0 4px 6px;font-size:inherit;line-height:20px;color:#a3a3a3;font-weight:500;
 }
@@ -69,6 +70,7 @@
   .welcome-footer{margin-top:9px;padding-top:8px}
 }
 @media(max-width:520px){
+  #welcome-templates{grid-template-columns:repeat(auto-fit,minmax(98px,1fr))}
   .welcome-body{padding-inline:12px}
   .welcome-columns{gap:8px;grid-template-columns:minmax(128px,.9fr) minmax(0,1.1fr)}
   #welcome-card{font-size:12px}

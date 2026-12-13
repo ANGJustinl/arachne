@@ -1,3 +1,4 @@
+import {requestMaterial} from './material-preview-requests.mjs';
 import {chromeButton,createContextActions} from './area-chrome.mjs';
 import {hasMaterialMask,layerLockOwner} from './paint-layer-tree.mjs';
 import {layerMixControls} from './material-layer-controls.mjs';
@@ -5,6 +6,7 @@ import {paintChannels,channelSpecs} from './paint-channels.mjs';
 import {workspaceIcons,channelMenuIcon} from './workspace-icons.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
 import {copyMaskPixels} from './uv-selection-geometry.mjs';
+import {markingLayer} from './marking-layer.mjs';
 
 export function mountTextureSets(ctx){
   const {host,project}=ctx,root=document.createElement('section');
@@ -80,7 +82,7 @@ export function mountTextureSets(ctx){
     dispose(){slotRequest?.abort();unsub();root.remove();}};
 }
 
-export function mountTextureLayerStack(ctx){
+export function mountTextureLayerStack(ctx,bridge){
   const {project,host}=ctx,root=document.createElement('section');
   root.className='texture-slot-layers';
   const tools=document.createElement('div'),list=document.createElement('div');
@@ -115,6 +117,7 @@ export function mountTextureLayerStack(ctx){
         const created=layers.findLast(l=>!ids.has(l.id));if(created)project.selectTextureSet(slot,created.id);
       });
   });
+  const marking=tool('marking','新建精密标识',()=>bridge.openMarking({slot}));
   const addMask=tool('mask','添加蒙版',event=>{
     const layer=active,origin=project.origin(),name=slot;
     menu.open(event,'添加蒙版',[['添加黑色蒙版',0],['添加白色蒙版',1]].map(([label,value])=>({label,icon:'mask',run:()=>{
@@ -133,6 +136,7 @@ export function mountTextureLayerStack(ctx){
     slot=name;stack=layers??emptyLayers;
     active=stack.find(l=>l.id===selected.layerId)??stack.at(-1);
     add.disabled=writing||(!layers&&!!doc.paint.sourceMaterials?.[name]?.mark);
+    marking.disabled=add.disabled||stack.length>=64;
     remove.disabled=writing||!active||!!layerLockOwner(stack,active);
     addMask.disabled=remove.disabled||hasMaterialMask(active);
     if(channel.disabled!==writing)channel.disabled=writing;
@@ -209,6 +213,9 @@ export function mountTextureLayerProperties(ctx,bridge){
   const content=root.querySelector('[data-content]'),mask=root.querySelector('[data-mask]'),caption=root.querySelector('[data-target]');
   const surface=root.querySelector('[data-surface]');
   const fields=root.querySelector('fieldset');
+  const editMark=document.createElement('button');
+  editMark.className='marking-edit-action';editMark.type='button';editMark.hidden=true;fields.prepend(editMark);
+  editMark.onclick=()=>bridge.openMarking({slot,layer:item()});
   let slot,projectId,key,maskTarget,ink,maskRequest,writing=false,disposed=false,shown=true;
   const currentLayer=new Map();
   const stack=()=>slot===project.document.source.material?project.document.paint:project.document.paint.textureSets?.[slot];
@@ -230,7 +237,7 @@ export function mountTextureLayerProperties(ctx,bridge){
     if(!layer)return;
     const controller=new AbortController();maskRequest=controller;
     try{
-      const r=await fetch('/api/projects/'+doc.id+'/paint/live',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
+      const r=await requestMaterial('/api/projects/'+doc.id+'/paint/live',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
         body:JSON.stringify({revision:doc.revision,textureSet:slot,inspectMask:layer.id,resolution:256})});
       if(r.status===204)return;
       if(!r.ok)throw Error((await r.json()).error);
@@ -262,6 +269,9 @@ export function mountTextureLayerProperties(ctx,bridge){
     if(next!==key){ink=null;maskRequest?.abort();if(!onMask||layer?.id!==currentLayer.get(slot))disarm();}
     currentLayer.set(slot,layer?.id);
     fields.hidden=!layer;fields.disabled=writing||!layer||!!layerLockOwner(stackLayers,layer);
+    const mark=markingLayer(layer,doc.paint,slot);
+    editMark.hidden=!mark;editMark.title=mark?.blocked||'';editMark.disabled=!!mark?.blocked;
+    editMark.textContent=mark?.convert?'转换为精密标识…':'编辑精密标识…';
     content.hidden=!secondary||onMask;mask.hidden=!onMask;
     const target=secondary&&onMask&&!layerLockOwner(stackLayers,layer)?JSON.stringify([doc.id,slot,layer.id]):null;
     if(target!==maskTarget){

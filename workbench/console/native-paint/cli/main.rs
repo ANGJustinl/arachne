@@ -3,6 +3,7 @@ mod archive_parts;
 mod check;
 mod coatings;
 mod draw;
+mod layout;
 #[allow(dead_code)]
 #[path = "../local_workbench.rs"]
 mod local_workbench;
@@ -34,6 +35,7 @@ use std::{
 const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，右、下为正，范围 0..1）
   已有工作 ID 就从 view 开始。否则 project open scene.arcd --json 取 ID。
   view --project ID --regions regions.json --output axes.png  只读方向图，红向右、绿向下
+  layout --project ID --regions regions.json --brief  量可印面毫米尺寸。无区域文件可先用 --islands --json
   draw --project ID --regions regions.json --from layers.json --preview draft.png --brief
     试绘限主槽，不写工程。可选 --views left,right,hero --tile 512。改同一 JSON 后加 --replace-preview 重试。
     满意后将所有试绘参数（含 --preview、--views、--tile、--replace-preview）
@@ -84,7 +86,9 @@ enum Command {
     Guide,
     /// 按交付分辨率验收越界、受保护通道、色块数和文字位置
     Check(check::Check),
-    /// UV 矢量绘制：矩形、条带、多边形、路径，可独立改色，支持批量
+    /// 测量可印面、列出 UV 岛与可复用的区域坐标
+    Layout(layout::Layout),
+    /// UV 矢量绘制、精密标识、文字与原位返工，支持批量
     Draw(draw::Draw),
     /// 离线多视角 GLB 涂装预览（固定光照，非路径追踪）
     View(coatings::View),
@@ -403,6 +407,7 @@ fn run(cli: Cli) -> Result<Value, Error> {
         Command::Check(c) => return check::run(project, configured, c).map_err(scene_error),
         Command::View(c) => return coatings::view(project, configured, c).map_err(scene_error),
         Command::Draw(c) => return draw::run(project, configured, c).map_err(scene_error),
+        Command::Layout(c) => return layout::run(project, configured, c).map_err(scene_error),
         Command::Mesh { request } => {
             let body = std::fs::read(&request).map_err(|err| scene_error(err.into()))?;
             let input = serde_json::from_slice(&body).map_err(|err| scene_error(err.into()))?;
@@ -595,6 +600,7 @@ fn output(value: &Value, json_output: bool) {
         return;
     }
     if value.get("drawn").is_some()
+        || value.get("panels").is_some()
         || value.get("partCount").is_some()
         || value.get("archive").is_some()
         || value.get("selected").is_some()
@@ -782,9 +788,20 @@ fn brief(mut value: Value, projected: bool) -> Value {
         value["drawnCount"] = json!(value["drawn"].as_array().map_or(0, Vec::len));
         value.as_object_mut().unwrap().remove("drawn");
     }
+    if let Some(panels) = value.get_mut("panels").and_then(Value::as_object_mut) {
+        for info in panels.values_mut() {
+            trim(info, &["mm", "px", "reason"]);
+        }
+        if value.get("islands").is_none() {
+            value.as_object_mut().unwrap().remove("regions");
+        }
+    }
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("placements");
+    }
     if let Some(rows) = value.get_mut("drawn").and_then(Value::as_array_mut) {
         for row in rows {
-            trim(row, &["id", "name"]);
+            trim(row, &["id", "name", "updated"]);
         }
     }
     if let Some(v) = value.get_mut("verification") {

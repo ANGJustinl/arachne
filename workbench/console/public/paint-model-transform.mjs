@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {snapLabels} from './model-snap-target.mjs';
 import {createModelTransformKernel,modelConstraintGeometry,modelDeltaGeometry,modelPivotGeometry} from './uv-selection-geometry.mjs';
 
 export const worldAxes=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-Math.PI/2);
@@ -32,13 +33,23 @@ export function constraintSegment(camera,center,direction){
 }
 
 // A frozen transform frame. All previews are absolute deltas from gesture start.
-export function createModelTransform({tool,pivot,orientation='global',localFrame,camera,rect,pointer}){
+export function createModelTransform({tool,pivot,orientation='global',localFrame,camera,rect,pointer,snap}){
   const view=camera.clone();view.updateMatrixWorld(true);
-  const state=createModelTransformKernel(tool,view,pivot,rect,pointer,worldAxes,localFrame,orientation==='local');
+  const state=createModelTransformKernel(tool,view,pivot,rect,pointer,worldAxes,localFrame,orientation==='local',snap?.[tool]);
+  const target=tool==='translate'&&snap?.target!=='increment'&&Object.hasOwn(snapLabels,snap?.target)?snap.target:null;
+  let engaged=!!snap?.enabled;
+  const toggle=event=>{
+    engaged=!!snap?.enabled!==!!(event.ctrlKey||event.metaKey);
+    if(target&&!engaged)state.snap(null);
+    return engaged&&!target;
+  };
+  state.modifiers(false,engaged&&!target);
   return {tool,
+    get target(){return target&&engaged&&state.describe().entry==null?target:null;},
+    snap:state.snap,rebase:state.rebase,
     key:event=>state.key(event.key.toLowerCase(),event.shiftKey),
-    move:event=>state.move(event.clientX,event.clientY,event.shiftKey,event.ctrlKey||event.metaKey),
-    modifiers:event=>state.modifiers(event.shiftKey,event.ctrlKey||event.metaKey),
+    move:event=>state.move(event.clientX,event.clientY,event.shiftKey,toggle(event)),
+    modifiers:event=>state.modifiers(event.shiftKey,toggle(event)),
     result(){
       const matrix=state.result();
       return matrix?new THREE.Matrix4().fromArray(matrix):null;
@@ -49,6 +60,7 @@ export function createModelTransform({tool,pivot,orientation='global',localFrame
       const preview=values?.every(Number.isFinite)?(tool==='rotate'?clean(values[0])+'°':values.map(clean).join(', ')):'';
       return {tool,axis:axisName,exclude,orientation,error,
         label:toolNames[tool]+' · '+(local?'局部':'全局')+(axisName===null?'':(exclude?' 平面 ':' ')+axisName)
+          +(engaged&&entry==null?' · '+(target?snapLabels[target]+'吸附 · B 基点':'吸附'):'')
           +' · '+(entry??preview)+' · Enter 确认 / Esc 取消'};
     },
     guide:()=>state.guides().map(([axis,x,y,z])=>({axis:axisNames[axis],direction:new THREE.Vector3(x,y,z)})),

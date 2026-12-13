@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import {duplicatePreview} from './model-duplicate-preview.mjs';
+import {createGeometrySnap,snapLabels} from './model-snap-target.mjs';
+import {arrangeObjects,clearObjectTransforms} from './model-arrange.mjs';
 import {objectClickSelection} from './paint-object-selection.mjs';
 import {modelOrientation,numericModelDelta,createModelTransform,constraintSegment,worldAxes,modelPivotPoint,modelPivotLabels} from './paint-model-transform.mjs';
 export {modelOrientation,numericModelDelta} from './paint-model-transform.mjs';
@@ -42,10 +45,44 @@ export function createPaintModeling(report, project = {}) {
   let primitiveCache = new WeakMap(), objectAliases = null;
   let linkedSelection=null;
   let restoreSelection=null;
+  // History restores geometry by content hash. Retain view state per exact
+  // mesh within this editor, never by screen row or name alone.
+  const selections=new Map(),lastEdit=new WeakMap();
+  let pendingElements;
+  function rememberSelection(){
+    if(!context.modelSha256)return;
+    const key=currentProject+':'+context.modelSha256;
+    const hidden=sceneItems.filter(it=>visibilityState.status(objects.get(it.id))==='hidden').map(it=>it.id);
+    const previous=object&&lastEdit.get(object);
+    const rows=mode==='edit'?(selected.size<=64000?selected.packed():null):
+      previous?.element===element?previous.rows:null;
+    selections.delete(key);
+    selections.set(key,{ids:[...selectedObjects].map(o=>o.userData.modelingId),id:object?.userData.modelingId,element,rows,hidden});
+    if(selections.size>16)selections.delete(selections.keys().next().value);
+  }
+  function recallElements(){
+    const saved=pendingElements;pendingElements=null;
+    if(!object||saved?.id!==object.userData.modelingId||!saved.rows||saved.element!==element||topologyState!=='ready')return;
+    for(let i=0;i<saved.rows.length;i+=4){
+      const index=saved.rows[i],mesh=meshes[index];
+      if(!mesh||ownerOf(mesh)!==object)continue;
+      const kind=saved.rows[i+1],a=saved.rows[i+2],b=saved.rows[i+3];
+      const topology=meshTopology(mesh);
+      if(kind>=2){
+        if(kind===2&&!topology?.faces.has(a|0))continue;
+        selected.pick(index,object.id,kind,a,0,undefined,undefined,undefined,undefined,a);
+      }else{
+        const x=topology?.vertices[a],y=kind?topology?.vertices[b]:undefined;
+        selected.pick(index,object.id,kind,a,b,x,x>=0?undefined:welded(mesh)[a],y,!kind||y>=0?undefined:welded(mesh)[b]);
+      }
+    }
+  }
 
   function notify() {
     const objectLabel = selectedObjects.size>1 ? '已选 '+selectedObjects.size+' 个物体' : object?.name;
     const modal=gesture?.keyboard?.describe();
+    if(modal&&gesture.pickingBase)modal.label='指定吸附基点 · '+snapLabels[gesture.pickingBase]+' · 单击或 Enter 确认 / Esc 取消';
+    if(modal&&gesture.duplicate)modal.label='复制 · '+modal.label;
     report({mode,element,tool,orientation,pivotMode,modal,dragging:!!gesture||saving||!!pendingOperation,sceneItems,binding:context?.binding,projectId:currentProject,selectionVersion,
       activeId:object?.userData.modelingId,selectedIds:[...selectedObjects].map(node=>node.userData.modelingId),elementCount:selected.size,
       hasTransformTarget:!!object&&(mode==='object'||selected.size>0),topologyState,localActive:!!visibilityState?.local,
@@ -141,10 +178,11 @@ export function createPaintModeling(report, project = {}) {
       if (mode==='edit') {
         selected.clear();
         if(restoreSelection&&restoreSelection.projectId===currentProject&&restoreSelection.revision===project.read?.()?.revision){
-          const {node,primitive,triangles,vertices}=restoreSelection;
-          const owner=objects.get(node),mesh=meshes.find(m=>ownerOf(m)===owner&&Number(m.userData.original.userData.modelingPrimitive?.split(':')[1])===primitive);
-          if(owner&&mesh){
-            assignObjectSelection('assign',[owner],owner);
+          const owner=objects.get(restoreSelection.node);
+          if(owner)assignObjectSelection('assign',[owner],owner);
+          for(const {primitive,triangles=[],vertices,edges} of restoreSelection.parts??[restoreSelection]){
+            const mesh=meshes.find(m=>ownerOf(m)===owner&&Number(m.userData.original.userData.modelingPrimitive?.split(':')[1])===primitive);
+            if(!owner||!mesh)continue;
             if(restoreSelection.added==='geometry')applyElements(mesh,{},'add');
             else if(element==='vertex'&&vertices){
               const sources=meshTopology(mesh)?.vertices;
@@ -154,13 +192,23 @@ export function createPaintModeling(report, project = {}) {
                   source>=0?undefined:welded(mesh)[index]);
               }
             }
+            if(element==='edge'&&edges){
+              const sources=meshTopology(mesh)?.vertices;
+              for(let i=0;i<edges.length;i+=2){
+                const a=edges[i],b=edges[i+1],x=sources?.[a],y=sources?.[b];
+                selected.pick(mesh.userData.modelingMesh,owner.id,1,a,b,x,x>=0?undefined:welded(mesh)[a],y,y>=0?undefined:welded(mesh)[b]);
+              }
+            }
+            const visited=new Set();
             if(element==='face')for(const row of triangles){
               const polygon=meshTopology(mesh)?.polygonIds?.[row];
+              if(polygon!=null&&visited.has(polygon))continue;
+              visited.add(polygon);
               selected.pick(mesh.userData.modelingMesh,owner.id,polygon==null?3:2,polygon??row,0,undefined,undefined,undefined,undefined,polygon??row);
             }
           }
-        }
-        restoreSelection=null;
+        }else recallElements();
+        restoreSelection=null;pendingElements=null;
         updateSelection();
       } else {context.request();notify();}
     }
@@ -181,10 +229,10 @@ export function createPaintModeling(report, project = {}) {
     let Overlay,material;
     if (element === 'vertex') {
       Overlay=THREE.Points;
-      material=new THREE.PointsMaterial({color:orange,size:7,sizeAttenuation:false,depthTest:false});
+      material=new THREE.PointsMaterial({color:orange,size:7,sizeAttenuation:false,depthTest:false,depthWrite:false,transparent:true,toneMapped:false});
     } else if (element === 'edge') {
       Overlay=THREE.LineSegments;
-      material=new THREE.LineBasicMaterial({color:orange,depthTest:false});
+      material=new THREE.LineBasicMaterial({color:orange,depthTest:false,depthWrite:false,transparent:true,toneMapped:false});
     } else {
       Overlay=THREE.Mesh;
       material=new THREE.MeshBasicMaterial({
@@ -294,7 +342,8 @@ export function createPaintModeling(report, project = {}) {
       if (!mesh.isMesh) return;
       const topology = meshTopology(mesh);
       const triCount = Math.floor((mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3);
-      const hasFaceGroups = !!topology?.faces && topology.faces.size < triCount;
+      const authored = mesh.userData.original?.geometry?.userData?.arachneFaceGroups;
+      const hasFaceGroups = !!topology?.faces && (topology.faces.size < triCount || Array.isArray(authored));
       const edgeIndices = hasFaceGroups ? topology.edgeIndices : (creaseEdgeIndices(mesh) ?? topology?.edgeIndices);
       let overlay;
       if (edgeIndices?.length) {
@@ -313,6 +362,14 @@ export function createPaintModeling(report, project = {}) {
       overlay.userData.mesh = mesh;
       overlay.matrixAutoUpdate = false;
       helper.add(overlay);
+      const seams=mesh.userData.original?.geometry?.userData?.arachneSeams;
+      if(Array.isArray(seams)&&seams.length&&seams.every(pair=>Array.isArray(pair)&&pair.length===2&&
+          pair.every(i=>Number.isSafeInteger(i)&&i>=0&&i<mesh.geometry.attributes.position.count))){
+        const marked=new THREE.LineSegments(indexedModelOverlay(mesh,new Uint32Array(seams.flat())),
+          new THREE.LineBasicMaterial({color:0xef3950,transparent:true,opacity:.96,depthWrite:false}));
+        marked.frustumCulled=false;marked.matrixAutoUpdate=false;marked.renderOrder=3;marked.material.toneMapped=false;
+        marked.userData={mesh,indexedPosition:true};helper.add(marked);
+      }
       if (element === 'vertex') {
         const points = new THREE.Points(mesh.geometry,new THREE.PointsMaterial({
           color:0x232323,size:3,sizeAttenuation:false,depthWrite:false
@@ -459,6 +516,42 @@ export function createPaintModeling(report, project = {}) {
   }
   function editMeshes(){
     return meshes.filter(mesh=>ownerOf(mesh)===object&&isVisible(mesh)&&inLocalView(mesh));
+  }
+  function selectNeighborhood(action){
+    if(!canEditSelection()||!selected.size&&action!=='boundary')return false;
+    const parts=editMeshes().map(mesh=>({mesh:mesh.userData.modelingMesh,topology:meshTopology(mesh)}));
+    if(!selected.neighborhood(parts,object.id,element,action)){
+      error='需要完整的网格拓扑才能调整选区';notify();return false;
+    }
+    if(['vertex','edge','face'].includes(action))element=action;
+    error='';selectionVersion++;updateSelection();
+    return true;
+  }
+  // Each GLB primitive is a mesh in the editing view. Always use its
+  // source binding, even when shading or the preview replaces its material.
+  function boundMaterial(mesh){
+    const m=mesh?.userData.original?.userData.viewportOriginalMaterials?.[0];
+    return m?.userData?.sourceMaterial||m?.name;
+  }
+  function selectSameMaterial(){
+    if(!active||!object||gesture||saving||pendingOperation||gizmo.dragging)return false;
+    if(mode==='edit'){
+      if(!canEditSelection()||element!=='face'||!selected.size)return false;
+      const names=new Set(Array.from(selected.values(),item=>boundMaterial(item.mesh)).filter(Boolean));
+      if(!names.size)return false;
+      for(const mesh of editMeshes())if(names.has(boundMaterial(mesh)))applyElements(mesh,{},'extend');
+    }else{
+      const slot=materialSlots.get(object)||boundMaterial(meshes.find(m=>ownerOf(m)===object));
+      if(!slot)return false;
+      const targets=new Set();
+      for(const mesh of meshes)if(boundMaterial(mesh)===slot){
+        const node=ownerOf(mesh);
+        if(node&&isSelectable(node))targets.add(node);
+      }
+      if(!targets.has(object))return false;
+      assignObjectSelection('assign',[...targets],object);
+    }
+    error='';selectionVersion++;updateSelection();return true;
   }
   function selectLinked(event,subtract=false){
     if(!canEditSelection())return false;
@@ -661,6 +754,15 @@ export function createPaintModeling(report, project = {}) {
     return true;
   }
 
+  function hideUnselected(){
+    if(!active||mode!=='object'||gesture||saving||!selectedObjects.size)return false;
+    const keep=new Set();
+    for(const item of selectedObjects)for(let node=item;node;node=node.parent)keep.add(node);
+    const others=[...objects.values()].filter(node=>!keep.has(node)&&isVisible(node)&&inLocalView(node));
+    if(others.length){visibilityState.update('hide',others);visibilityChanged();}
+    return true;
+  }
+
   function showAll() {
     if (!active || gesture || saving) return false;
     leaveLocalView();
@@ -738,6 +840,26 @@ export function createPaintModeling(report, project = {}) {
 
   function itemLockKey(id){return context.modelSha256+':'+id;}
   function itemLocks(id){return project.read?.()?.paint.sceneCollections?.transformLocks?.[itemLockKey(id)]??0;}
+  async function objectLayout(host,kind='arrange'){
+    if(!active||mode!=='object'||!object||gesture||saving||pendingOperation)throw Error('请先选择物体');
+    const view=context,doc=project.read(),target=object,original=undo;
+    const valid=()=>active&&view===context&&object===target&&original===undo&&doc.revision===project.read()?.revision;
+    async function commit(steps){
+      if(!valid())throw Error('工程已更新，请重新选择物体');
+      if(!steps.length)throw Error('无需移动，请检查物体位置和变换锁');
+      if(undo.length+steps.length>2000)throw Error('变换记录过多，请分批操作或应用变换');
+      const task=saveDraft([...undo,...steps],[],true);trackOperation(task);
+      if(!await task)throw Error(error||'变换未保存');
+    }
+    root.updateMatrixWorld(true);
+    if(kind==='arrange'||kind==='ground'){
+      return arrangeObjects({host,nodes:visibilityState.hierarchyTargets(selectedObjects,false),
+        active:object,locks:itemLocks,redraw:()=>{root.updateMatrixWorld(true);updateHelpers();context.request();},
+        valid,commit,signal:project.signal,focus:()=>view.canvas.focus({preventScroll:true}),
+        cursor:doc.paint.sceneCursor??[0,0,0],ground:kind==='ground'});
+    }
+    return commit(clearObjectTransforms(root,selectedObjects,kind,itemLocks,project.rotationOrder?.()||'XYZ'));
+  }
   function capture(targets,live=false,protect=false) {
     root.updateMatrixWorld(true);
     const captured=captureModelFrames(targets.map(target => {
@@ -921,9 +1043,30 @@ export function createPaintModeling(report, project = {}) {
     if (!await task) throw Error(error||'平滑修改未保存');
   }
 
+  function snapper(){
+    return gesture.snapper??=createGeometrySnap({
+      context,meshes,objects,topology:meshTopology,decorations,
+      targets:gesture.targets??selectionTargets(),duplicate:!!gesture.duplicate,
+      available:m=>context.pickVisible(m,root)&&inLocalView(m)&&isSelectable(m)
+    });
+  }
+
+  function trackGizmo(event){
+    if(!gesture||gesture.keyboard||!gesture.snap)return;
+    const {snap}=gesture;
+    gesture.pointer=event;
+    const enabled=snap.enabled!==!!(event.ctrlKey||event.metaKey);
+    gizmo.setRotationSnap(enabled?THREE.MathUtils.degToRad(snap.rotate):null);
+    gizmo.setScaleSnap(enabled?snap.scale:null);
+  }
+
   function startTransform() {
     error = '';
-    gesture = {targets:selectionTargets(),inverse:pivot.matrixWorld.clone().invert(),delta:identity.clone()};
+    const snap=project.snapping?.();
+    gizmo.setRotationSnap(snap?.enabled?THREE.MathUtils.degToRad(snap.rotate):null);
+    gizmo.setScaleSnap(snap?.enabled?snap.scale:null);
+    gesture = {targets:selectionTargets(),inverse:pivot.matrixWorld.clone().invert(),delta:identity.clone(),
+      start:pivot.position.clone(),snap};
     gesture.captured = capture(gesture.targets,true,true);
     context.setNavigation(false);
     notify();
@@ -931,6 +1074,22 @@ export function createPaintModeling(report, project = {}) {
 
   function previewTransform() {
     if (!gesture) return;
+    // Round the displacement in the same frame as G, preserving any initial
+    // offset from the global grid. Three's default rounds absolute positions.
+    const {snap,pointer}=gesture;
+    if(tool==='translate'&&snap&&snap.enabled!==!!(pointer?.ctrlKey||pointer?.metaKey)){
+      const increment=!snap.target||snap.target==='increment';
+      const point=increment?pivot.position:snapper().find(pointer,snap.target);
+      if(!increment)gesture.snapper.show(point);
+      if(point){
+        const offset=point.clone().sub(gesture.start).applyQuaternion(pivot.quaternion.clone().invert());
+        if(increment)offset.divideScalar(snap.translate).round().multiplyScalar(snap.translate);
+        for(const axis of 'XYZ')if(!gizmo.axis?.includes(axis))offset[axis.toLowerCase()]=0;
+        pivot.position.copy(offset.applyQuaternion(pivot.quaternion)).add(gesture.start);
+      }
+    }else{
+      gesture.snapper?.show(null);
+    }
     pivot.updateMatrixWorld(true);
     const delta = new THREE.Matrix4().multiplyMatrices(pivot.matrixWorld,gesture.inverse);
     if (!delta.elements.every(Number.isFinite) || Math.abs(delta.determinant()) < 1e-8) return;
@@ -944,12 +1103,22 @@ export function createPaintModeling(report, project = {}) {
   function finishTransform(cancel = false) {
     if (!gesture) return;
     if(gesture.keyboard&&!cancel)updateKeyboardTransform();
-    const {targets,captured,delta,keyboard,events,guides=[]} = gesture;
+    const {targets,captured,delta,keyboard,events,guides=[],duplicate} = gesture;
     if(gesture.frame!=null)cancelAnimationFrame(gesture.frame);
+    gesture.snapper?.dispose();
     gesture = null;
     events?.abort();
     for(const guide of guides){guide.removeFromParent();guide.geometry.dispose();guide.material.dispose();}
     if(keyboard){keyboard.dispose();gizmo.enabled=showGizmo;}
+    if(duplicate){
+      duplicate.preview.dispose();context.setNavigation(true);
+      updateSelection();
+      if(!cancel){
+        const [x,y,z]=new THREE.Vector3().setFromMatrixPosition(delta).toArray();
+        duplicate.confirm([x,-z,y]);
+      }
+      return;
+    }
     const changed = !cancel && delta.elements.some((n,i)=>Math.abs(n-identity.elements[i])>1e-7);
     try{apply(captured,changed?delta:identity,true,changed);}
     finally{
@@ -968,8 +1137,24 @@ export function createPaintModeling(report, project = {}) {
   function updateKeyboardTransform(){
     if(!gesture?.keyboard)return;
     if(gesture.frame!=null){cancelAnimationFrame(gesture.frame);gesture.frame=null;}
-    const session=gesture.keyboard,delta=session.result(),state=session.describe();
-    if(delta){gesture.delta=delta;apply(gesture.captured,delta);updateHelpers();}
+    const session=gesture.keyboard;
+    if(gesture.pickingBase){
+      gesture.candidate=snapper().find(gesture.pointer,gesture.pickingBase,true);
+      gesture.snapper.show(gesture.candidate,true);
+      context.request();notify();return;
+    }
+    const target=session.target;
+    if(target||gesture.snapper){
+      const point=target&&gesture.pointer?snapper().find(gesture.pointer,target):null;
+      gesture.snapper?.show(point);
+      session.snap(point?.clone().sub(gesture.base??gesture.center));
+    }
+    const delta=session.result(),state=session.describe();
+    if(delta){
+      gesture.delta=delta;
+      if(gesture.duplicate)gesture.duplicate.preview.update(delta);
+      else{apply(gesture.captured,delta);updateHelpers();}
+    }
     const key=[state.orientation,state.axis,state.exclude].join(':');
     if(gesture.guideKey!==key){
       for(const guide of gesture.guides){guide.removeFromParent();guide.geometry.dispose();guide.material.dispose();}
@@ -985,6 +1170,31 @@ export function createPaintModeling(report, project = {}) {
     context.request();notify();
   }
 
+  function beginSnapBase(target){
+    gesture.pickingBase=target;
+    gesture.pointer??=gesture.initialPointer;
+    gesture.delta=identity.clone();
+    if(gesture.duplicate)gesture.duplicate.preview.update(identity);
+    else{apply(gesture.captured,identity);updateHelpers();}
+    root.updateMatrixWorld(true);
+    updateKeyboardTransform();
+  }
+
+  function chooseSnapBase(event){
+    if(event){
+      gesture.pointer=event;
+      gesture.keyboard.move(event);
+    }
+    updateKeyboardTransform();
+    if(!gesture.candidate)return;
+    gesture.base=gesture.candidate;
+    gesture.pickingBase=null;
+    gesture.pointer=null;
+    gesture.keyboard.rebase();
+    updateKeyboardTransform();
+    gesture.snapper.show(gesture.base,true);context.request();
+  }
+
   function consumeFollowup(type){
     const stop=event=>{event.preventDefault();event.stopImmediatePropagation();clearTimeout(timer);};
     const timer=setTimeout(()=>window.removeEventListener(type,stop,true),1500);
@@ -995,24 +1205,43 @@ export function createPaintModeling(report, project = {}) {
     const next={g:'translate',r:'rotate',s:'scale'}[event.key.toLowerCase()];
     if(!next||event.repeat||event.ctrlKey||event.metaKey||event.altKey||!active||gesture||saving||pendingOperation||!object||
       mode==='edit'&&(!selected.size||topologyState==='loading'))return false;
+    return beginKeyboard(next,pointer);
+  }
+  function beginDuplicate(operation,pointer,confirm){
+    if(!active||!object||gesture||saving||pendingOperation)return false;
+    return beginKeyboard('translate',pointer,{operation,confirm});
+  }
+  function beginKeyboard(next,pointer,duplicate){
     const rect=context.canvas.getBoundingClientRect();if(rect.width<1||rect.height<1)return false;
-    tool=next;gizmo.setMode(next);startTransform();
-    gesture.center=selectionCenter();gesture.guides=[];
-    gesture.keyboard=createModelTransform({tool,pivot:gesture.center,orientation,localFrame:modelOrientation(object,'local'),camera:context.getCamera(),rect,pointer});
+    if(duplicate){
+      error='';
+      root.updateMatrixWorld(true);
+      duplicate.preview=duplicatePreview(context,meshes,ownerOf,duplicate.operation,decorations);
+      gesture={duplicate,delta:identity.clone()};
+      context.setNavigation(false);
+    }else{
+      tool=next;gizmo.setMode(next);startTransform();
+    }
+    gesture.center=selectionCenter();gesture.guides=[];gesture.initialPointer=pointer;
+    gesture.keyboard=createModelTransform({tool:next,pivot:gesture.center,snap:project.snapping?.(),orientation,localFrame:modelOrientation(object,'local'),camera:context.getCamera(),rect,pointer});
     const events=gesture.events=new AbortController(),signal=events.signal;
     gizmo.detach();gizmo.enabled=false;context.canvas.focus({preventScroll:true});
     const stop=event=>{event.preventDefault();event.stopImmediatePropagation();};
-    window.addEventListener('pointermove',event=>{stop(event);gesture.keyboard.move(event);
+    window.addEventListener('pointermove',event=>{stop(event);
+      gesture.pointer=event;gesture.keyboard.move(event);project.trackPointer?.(event);
       if(gesture.frame==null)gesture.frame=requestAnimationFrame(()=>{if(gesture?.keyboard)updateKeyboardTransform();});
     },{capture:true,signal});
     window.addEventListener('pointerdown',event=>{
       if(![0,2].includes(event.button))return;stop(event);consumeFollowup('pointerup');
       if(event.button===2){consumeFollowup('contextmenu');cancelTransform();}
+      else if(gesture.pickingBase)chooseSnapBase(event);
       else if(gesture.keyboard.result())finishTransform();else updateKeyboardTransform();
     },{capture:true,signal});
     window.addEventListener('keydown',event=>{
       const key=event.key.toLowerCase(),session=gesture.keyboard;
       if(key==='escape'||(event.metaKey||event.ctrlKey)&&key==='z'){stop(event);cancelTransform();return;}
+      if(gesture.pickingBase){stop(event);if(key==='enter'&&!event.repeat)chooseSnapBase();return;}
+      if(key==='b'&&!event.repeat&&session.target){stop(event);beginSnapBase(session.target);return;}
       if(key==='enter'){stop(event);if(session.result())finishTransform();else updateKeyboardTransform();return;}
       if(!event.metaKey&&(!event.ctrlKey||['control','shift'].includes(key))&&session.key(event)){
         stop(event);session.modifiers(event);updateKeyboardTransform();return;
@@ -1195,24 +1424,38 @@ export function createPaintModeling(report, project = {}) {
     gizmo.addEventListener('objectChange',previewTransform);
     gizmo.addEventListener('mouseUp',()=>finishTransform());
     view.canvas.addEventListener('pointercancel',cancelTransform);
+    view.canvas.addEventListener('pointermove',trackGizmo,true);
     active = true;
     if (excludedNames.size) applyLocalView();
+    const remembered=selections.get(projectId+':'+view.modelSha256);
+    if(remembered){
+      if(remembered.hidden.length)visibilityState.update('hide',remembered.hidden.map(id=>objects.get(id)).filter(Boolean));
+      if(!restoreSelection){
+        assignObjectSelection('assign',remembered.ids.map(id=>objects.get(id)).filter(Boolean),objects.get(remembered.id));
+        pendingElements=remembered;
+      }
+    }
+    if(restoreSelection?.material&&restoreSelection.projectId===projectId&&
+        restoreSelection.revision===project.read?.()?.revision&&objects.has(restoreSelection.node))
+      materialSlots.set(objects.get(restoreSelection.node),restoreSelection.material);
     if(restoreSelection?.object||restoreSelection?.added==='object'){
       if(restoreSelection.projectId===projectId&&restoreSelection.revision===project.read?.()?.revision){
         const added=objects.get(restoreSelection.node);
-        if(added)assignObjectSelection('assign',[added],added);
+        if(added)assignObjectSelection('assign',restoreSelection.nodes?.map(id=>objects.get(id)).filter(Boolean)??[added],added);
       }
       restoreSelection=null;
     }
     if (!readDraft()) undo = recoverDraft(JSON.stringify(undo));
     if (undo.length) replay();
     else updateSelection();
-    if (mode==='edit'||showWire) void prepareTopology(projectId);
+    if (mode==='edit'||showWire||['vertex','edge','midpoint'].includes(project.snapping?.()?.target)) void prepareTopology(projectId);
   }
 
   function close() {
     if (!active) return;
     cancelTransform();
+    rememberSelection();
+    pendingElements=null;
     leaveLocalView();
     active = false;
     topologyRequest?.abort();
@@ -1227,6 +1470,7 @@ export function createPaintModeling(report, project = {}) {
     gizmo.dispose();
     origins.dispose();
     context.canvas.removeEventListener('pointercancel',cancelTransform);
+    context.canvas.removeEventListener('pointermove',trackGizmo,true);
     decorations.removeFromParent();
     context.showModelingPreview(null);
     for (const mesh of privateMeshes) releaseMeshGeometry(mesh);
@@ -1248,12 +1492,16 @@ export function createPaintModeling(report, project = {}) {
     if (!active || gesture || !['undo','redo'].includes(direction)) return;
     if(saving||pendingOperation){queuedHistory.push({direction,projectId:currentProject,binding:storageKey});notify();return;}
     if(project.travel){
+      const source=context;
       saving=true;gizmo.enabled=false;notify();
       trackOperation((async()=>{
         let saved=false;
         try{await project.travel(direction);error='';saved=true;}
         catch(failure){error=failure.message;}
-        finally{saving=false;gizmo.enabled=showGizmo;readDraft();replay();}
+        finally{
+          saving=false;
+          if(active&&source===context){gizmo.enabled=showGizmo;readDraft();replay();}
+        }
         return saved;
       })());
       return;
@@ -1264,6 +1512,9 @@ export function createPaintModeling(report, project = {}) {
 
   return {
     reselectMesh(doc){restoreSelection={...doc.meshSelection,projectId:doc.id,revision:doc.revision};},
+    beginDuplicate,
+    objectLayout,
+    hideUnselected,
     deletion(ids){
       if(!active||gesture||saving||pendingOperation)return null;
       if(ids||mode==='object'){
@@ -1374,7 +1625,7 @@ export function createPaintModeling(report, project = {}) {
       if(active&&node&&!gesture&&!saving&&!pendingOperation){materialSlots.set(node,name);notify();}
     },
     selectionCenter:()=>selectionBounds()?.getCenter(new THREE.Vector3()),
-    open,close,pick,boxSelect,selectAll,selectLinked,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!gesture||saving||!!pendingOperation,
+    open,close,pick,boxSelect,selectAll,selectLinked,selectNeighborhood,selectSameMaterial,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!gesture||saving||!!pendingOperation,
     setDisplayHelpers({overlays,transform,wire}){
       showOverlays=overlays;showGizmo=transform;showWire=wire;
       if(!active)return;
@@ -1385,6 +1636,7 @@ export function createPaintModeling(report, project = {}) {
     },
     syncCamera(){ if (active) gizmo.camera = context.getCamera(); },
     syncPivot(){if(active&&pivotMode==='cursor'&&!gesture&&!saving)updateSelection();},
+    prepareSnap(){if(active)void prepareTopology(currentProject);},
     selectionOrigin(){
       if(!active||!object||mode==='edit'&&!selected.size)return null;
       return selectionCenter('median').applyQuaternion(worldAxes.clone().invert()).toArray();
@@ -1392,13 +1644,21 @@ export function createPaintModeling(report, project = {}) {
     toggleMode(){ if (active) this.setMode(mode === 'object' ? 'edit' : 'object'); },
     setMode(next){
       if (!active || gesture || saving || next === mode) return;
-      mode = next;
+      if(mode==='edit'&&object&&topologyState==='ready'){
+        lastEdit.set(object,{id:object.userData.modelingId,element,rows:selected.size<=64000?selected.packed():null});
+      }
+      mode=next;
       selected.clear();
-      updateSelection();
-      if (mode==='edit') void prepareTopology(currentProject);
+      if(next==='edit'){
+        pendingElements=lastEdit.get(object)??pendingElements;
+        if(topologyState==='ready')recallElements();
+      }else pendingElements=null;
+      selectionVersion++;updateSelection();
+      if(mode==='edit')void prepareTopology(currentProject);
     },
     setElement(next){
       if (!active || gesture || saving || mode !== 'edit' || next === element) return;
+      if(selected.size&&topologyState==='ready')return selectNeighborhood(next);
       element = next;
       selected.clear();
       updateSelection();

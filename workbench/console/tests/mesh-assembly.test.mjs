@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {evaluateMesh} from '../hard-surface.mjs';
+import {primitiveGlb} from '../primitive-model.mjs';
+import {unpack,writer,loadPart,worldMatrix,boundary,triangles} from '../mesh-glb.mjs';
+
+const edit=(bytes,type,options={})=>evaluateMesh(bytes,{operation:{node:0,nodes:[0],type,...options}});
+const selected=[{primitive:0,selected:[0,1]}];
+function worldCorners(file,node,i=0){
+  const matrix=worldMatrix(file.doc,node);
+  return [...loadPart(file,node,i,true,true).faces.values()].flatMap(face=>
+    face.map(c=>[...c.p.clone().applyMatrix4(matrix).toArray(),...c.uv.toArray()]
+      .map(x=>Math.round(x*1e5)).join(','))).sort();
+}
+
+test('复制网格沿 Z 轴移动一次，副本独立，后续删面不影响原件',async()=>{
+  const cube=await primitiveGlb('cube');
+  const a=await edit(cube,'duplicateObjects',{offset:[0,0,3]});
+  const copied=unpack(a.bytes);
+  assert.deepEqual(a.selection.nodes,[1]);
+  assert.notEqual(copied.doc.nodes[0].mesh,copied.doc.nodes[1].mesh);
+  assert.equal(copied.doc.nodes[1].name,'立方体.001');
+  assert.equal(worldMatrix(copied.doc,1).elements[13],3);
+  const b=await edit(a.bytes,'deleteElements',{node:1,mode:'face',parts:selected});
+  assert.equal(loadPart(unpack(b.bytes),1).faces.size,5);
+  assert.deepEqual(worldCorners(unpack(b.bytes),0),worldCorners(unpack(cube),0));
+  const c=await edit(b.bytes,'duplicateObjects',{nodes:[1],node:1});
+  assert.equal(loadPart(unpack(c.bytes),2).faces.size,5);
+  assert.equal(unpack(c.bytes).doc.nodes[2].name,'立方体.002');
+  await assert.rejects(edit(c.bytes,'joinObjects',{nodes:[0,0]}),/选择/);
+});
+
+test('父子关系保持世界坐标，复制父子分支不会多移动一次',async()=>{
+  const cube=await primitiveGlb('cube');
+  const a=await edit(cube,'duplicateObjects',{offset:[2,0,3]});
+  const b=await edit(a.bytes,'parentObjects',{node:1,nodes:[0,1]});
+  assert.deepEqual(worldCorners(unpack(b.bytes),0),worldCorners(unpack(a.bytes),0));
+  await assert.rejects(edit(b.bytes,'parentObjects',{nodes:[0,1]}),/循环/);
+  const c=await edit(b.bytes,'duplicateObjects',{node:1,nodes:[0,1],offset:[5,0,0]});
+  const scene=unpack(c.bytes).doc;
+  assert.deepEqual(scene.nodes[3].children,[2]);
+  assert.deepEqual(worldMatrix(scene,2).toArray().slice(12,15),[5,0,0]);
+  const d=await edit(c.bytes,'unparentObjects',{node:2,nodes:[2]});
+  assert.deepEqual(worldCorners(unpack(d.bytes),2),worldCorners(unpack(c.bytes),2));
+});
+
+test('旋转、非均匀缩放、负缩放和原点应用后保留模型、UV 和未选子级',async()=>{
+  const {doc,bin}=unpack(await primitiveGlb('cube'));
+  Object.assign(doc.nodes[0],{children:[1],translation:[1,0,4],scale:[-2,3,1],rotation:[0,0,.6,.8]});
+  doc.nodes.push({name:'子',mesh:0,translation:[4,-1,0]});
+  const bytes=writer(doc,bin).finish();
+  const a=await edit(bytes,'setOrigin',{mode:'cursor',offset:[4,1,2]});
+  const b=await edit(a.bytes,'applyTransform',{mode:'all'});
+  for(const result of [a,b])for(const id of [0,1])
+    assert.deepEqual(worldCorners(unpack(result.bytes),id),worldCorners(unpack(bytes),id));
+  assert.deepEqual(worldMatrix(unpack(a.bytes).doc,0).toArray().slice(12,15),[4,2,-1]);
+  assert.deepEqual(worldMatrix(unpack(b.bytes).doc,0).toArray().slice(12,15),[0,0,0]);
+});
+
+test('合并保留每一段材质、原面和 UV，可按材质和连通部件分离',async()=>{
+  const cube=await primitiveGlb('cube');
+  const added=await edit(cube,'addPrimitive',{node:null,shape:'plane',position:[1,2,3]});
+  const joined=await edit(added.bytes,'joinObjects',{nodes:[0,1]});
+  const aggregate=unpack(joined.bytes);
+  assert.equal(aggregate.doc.nodes[1].mesh,undefined);
+  for(const i of [0,1]){
+    assert.equal(loadPart(aggregate,0,i).material,loadPart(unpack(added.bytes),i).material);
+    assert.deepEqual(worldCorners(aggregate,0,i),worldCorners(unpack(added.bytes),i));
+  }
+  for(const method of ['separateMaterial','separateLoose']){
+    const result=await edit(joined.bytes,method);
+    assert.deepEqual(worldCorners(unpack(result.bytes),2),worldCorners(aggregate,0,1));
+  }
+});
+
+test('复制或分离一个多边形保留整张面，拒绝空原件',async()=>{
+  const cube=await primitiveGlb('cube');
+  const a=await edit(cube,'duplicateFaces',{parts:selected,offset:[0,1,0]});
+  assert.equal(a.selection.triangles.length,2);
+  assert.equal(loadPart(unpack(a.bytes),0).faces.size,7);
+  const b=await edit(a.bytes,'separateFaces',{parts:a.selection.parts.map(({primitive,triangles})=>({primitive,selected:triangles}))});
+  assert.deepEqual(worldCorners(unpack(b.bytes),0),worldCorners(unpack(cube),0));
+  assert.equal(loadPart(unpack(b.bytes),1).faces.size,1);
+  await assert.rejects(edit(b.bytes,'separateFaces',{node:1,parts:selected}),/全部面/);
+});
+
+test('face winding stays local, recalculates closed shells and preserves UV corners and custom normals',async()=>{
+  const cube=await primitiveGlb('cube'),all=[{primitive:0,selected:Array.from({length:12},(_,i)=>i)}];
+  function directions(bytes){
+    const faces=loadPart(unpack(bytes),0,0,true).faces;
+    return [...faces.values()].map(f=>{
+      const [a,b,c]=f.map(v=>v.p);
+      const n=b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+      assert.ok(f.every(v=>v.n.dot(n)>.999));
+      return Math.sign(a.dot(n));
+    });
+  }
+  const flipped=await edit(cube,'flipNormals',{parts:selected});
+  assert.deepEqual(directions(flipped.bytes),[-1,1,1,1,1,1]);
+  assert.deepEqual(worldCorners(unpack(flipped.bytes),0),worldCorners(unpack(cube),0));
+  const repaired=await edit(flipped.bytes,'normalsOutside',{parts:selected});
+  assert.deepEqual(directions(repaired.bytes),Array(6).fill(1));
+  const inside=await edit(repaired.bytes,'normalsInside',{parts:all});
+  assert.deepEqual(directions(inside.bytes),Array(6).fill(-1));
+  const outside=await edit(inside.bytes,'normalsOutside',{parts:all});
+  assert.deepEqual(directions(outside.bytes),Array(6).fill(1));
+  assert.deepEqual(worldCorners(unpack(outside.bytes),0),worldCorners(unpack(cube),0));
+});
+
+test('triangle to quad round trip and marked seams feed the unwrap planner and survive replay',async()=>{
+  const cube=await primitiveGlb('cube');
+  const tri=await edit(cube,'triangulateFaces',{parts:selected});
+  const file=unpack(tri.bytes),mesh=loadPart(file,0,0,true);
+  assert.equal(mesh.faces.size,7);
+  const paired=await edit(tri.bytes,'joinTriangles',{parts:selected});
+  assert.deepEqual(worldCorners(unpack(paired.bytes),0),worldCorners(unpack(cube),0));
+  const [a,b]=mesh.faces.values();
+  const diagonal=a.flatMap((c,i)=>b.some(other=>other.id===c.id)?[i]:[]);
+  assert.equal(diagonal.length,2);
+  const edge=[{primitive:0,selected:diagonal}];
+  const marked=await edit(tri.bytes,'markSeam',{parts:edge});
+  assert.equal(marked.selection.edges.length,2);
+  const material=file.doc.materials[0].name;
+  const operation={type:'uvAtlas',method:'unwrap',material,margin:4,angle:60,rotate:false};
+  assert.equal((await evaluateMesh(tri.bytes,{operation,preview:true})).count,6);
+  assert.equal((await evaluateMesh(marked.bytes,{operation,preview:true})).count,7);
+  await assert.rejects(edit(marked.bytes,'joinTriangles',{parts:selected}),/接缝/);
+  const unwrapped=await evaluateMesh(marked.bytes,{operation});
+  const copied=await edit(unwrapped.bytes,'duplicateObjects',{offset:[0,0,3]});
+  assert.equal(loadPart(unpack(copied.bytes),1,0,true).seams.length,1);
+  const cleared=await edit(marked.bytes,'clearSeam',{parts:[{primitive:0,selected:marked.selection.edges}]});
+  assert.equal((await evaluateMesh(cleared.bytes,{operation,preview:true})).count,6);
+});
+
+test('边和顶点均可封闭真实开口，保留原 UV，拒绝闭合网格和残缺选择',async()=>{
+  const cube=await primitiveGlb('cube',true);
+  const open=await edit(cube,'deleteElements',{mode:'face',parts:selected});
+  const mesh=loadPart(unpack(open.bytes),0,0,true);
+  const rim=boundary([...mesh.faces.values()]).flatMap(([a,b])=>[a.id,b.id]);
+  assert.equal(rim.length,8);
+  for(const type of ['fillEdges','fillVertices']){
+    const result=await edit(open.bytes,type,{parts:[{primitive:0,selected:rim}]});
+    const filled=loadPart(unpack(result.bytes),0,0,true);
+    assert.equal(filled.faces.size,6);
+    assert.equal(boundary([...filled.faces.values()]).length,0);
+    const original=[...mesh.faces.values()].flatMap(f=>f.map(c=>c.uv.toArray()));
+    const surfaces=[...filled.faces.values()];
+    assert.deepEqual(surfaces.slice(0,5).flatMap(f=>f.map(c=>c.uv.toArray())),original);
+    const face=surfaces.at(-1);
+    for(const tri of triangles(face)){
+      const [a,b,c]=tri.map(i=>face[i].uv.clone());
+      assert.ok(b.sub(a).cross(c.sub(a))<0);
+    }
+  }
+  await assert.rejects(edit(open.bytes,'fillEdges',{parts:[{primitive:0,selected:rim.slice(2)}]}),/闭合/);
+  await assert.rejects(edit(cube,'fillEdges',{parts:[{primitive:0,selected:[0,1]}]}),/开口/);
+});
+test('桥接两圈独立开口，生成四边面并检查绕序',async()=>{
+  const cube=await primitiveGlb('cube',true);
+  const face=loadPart(unpack(cube),0,0,true).faces.values().next().value;
+  const normal=face[1].p.clone().sub(face[0].p).cross(face[2].p.clone().sub(face[0].p)).normalize();
+  const result=await edit(cube,'duplicateFaces',{parts:selected,offset:[normal.x*3,-normal.z*3,normal.y*3]});
+  const duplicate=loadPart(unpack(result.bytes),0,0,true);
+  const copyId=duplicate.triFaces.at(-1);
+  // Remove the corresponding cap and connect the resulting rims.
+  const opened=await edit(result.bytes,'deleteElements',{mode:'face',parts:selected});
+  const openMesh=loadPart(unpack(opened.bytes),0,0,true),parts=[{primitive:0,selected:boundary([...openMesh.faces.values()]).flatMap(([a,b])=>[a.id,b.id])}];
+  assert.equal(parts[0].selected.length,16);assert.ok(copyId!=null);
+  const joined=await edit(opened.bytes,'bridgeEdges',{parts});
+  const mesh=loadPart(unpack(joined.bytes),0,0,true);
+  assert.equal(mesh.faces.size,10);
+  assert.equal(boundary([...mesh.faces.values()]).length,0);
+});

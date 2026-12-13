@@ -170,17 +170,18 @@ fn rows<const N: usize>(input: &Rows<'_>) -> Vec<[f64; N]> {
 pub(crate) fn load_surface<'a>(
     model: &'a RegisteredGlb<'_>, modeling: Option<Modeling>, settings: &SurfaceSettings,
 ) -> Result<(Surface, HashMap<&'a str, i32>)> {
-    load_model_surface(model, modeling, settings, false)
+    let (surface, materials, _) = load_model_surface(model, modeling, settings, false)?;
+    Ok((surface,materials))
 }
 
 pub(crate) fn load_surface_frames(model: &RegisteredGlb<'_>) -> Result<Surface> {
-    let (surface, _) = load_model_surface(model, None, &SurfaceSettings::default(), true)?;
+    let (surface, _, _) = load_model_surface(model, None, &SurfaceSettings::default(), true)?;
     Ok(surface)
 }
 
-fn load_model_surface<'a>(
+pub(crate) fn load_model_surface<'a>(
     model: &'a RegisteredGlb<'_>, modeling: Option<Modeling>, settings: &SurfaceSettings, frames_only: bool,
-) -> Result<(Surface, HashMap<&'a str, i32>)> {
+) -> Result<(Surface, HashMap<&'a str, i32>, Vec<String>)> {
     #[derive(Deserialize)]
     struct Nodes { nodes: Vec<NodeName> }
     let node_names: Nodes = serde_json::from_slice(model.metadata)?;
@@ -222,7 +223,7 @@ fn load_model_surface<'a>(
             material, protected: settings.projection_exclude_materials.iter().any(|name| name == label) ||
                 settings.projection_exclude_objects.contains(name), regions: &regions[binding.node] });
     }
-    Ok((collect_surface(&inputs, frames_only)?, labels))
+    Ok((collect_surface(&inputs, frames_only)?, labels, node_names))
 }
 
 // Retain the registered triangles across slots, not the per-material 4K maps.

@@ -12,7 +12,7 @@ const offset=(c,delta,id)=>({...c,id,p:c.p.clone().add(delta),n:null});
 const lerp=(a,b,t,id)=>({id,p:a.p.clone().lerp(b.p,t),uv:a.uv.clone().lerp(b.uv,t),n:null});
 
 // Reserve empty atlas cells conservatively. Existing UV islands, including their interiors, stay intact.
-export function chartFaces(mesh,faces){
+export function chartFaces(mesh,faces,{flipV=false}={}){
   if(!faces.length)return;
   const size=128,used=new Uint8Array(size*size),fresh=new Set(faces);
   const cell=x=>Math.max(0,Math.min(size-1,Math.floor(x*size)));
@@ -53,6 +53,7 @@ export function chartFaces(mesh,faces){
   if(tiles.length<faces.length)throw Error('原 UV 图集没有足够空白放置新增面，请先整理 UV');
   faces.forEach((face,i)=>{
     const n=polygonNormal(face),u=face[1].p.clone().sub(face[0].p).normalize(),v=n.clone().cross(u);
+    if(flipV)v.negate();
     const coords=face.map(({p})=>new Vector2(p.dot(u),p.dot(v)));
     const min=coords[0].clone(),max=min.clone();for(const q of coords){min.min(q);max.max(q);}
     const [x,y,w]=tiles[i],scale=(w-.25)/size/Math.max(max.x-min.x,max.y-min.y,1e-15);

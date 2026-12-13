@@ -1,3 +1,4 @@
+import {requestMaterial} from './material-preview-requests.mjs';
 import {liveStride} from './paint-channels.mjs';
 import {renderChannel} from './paint-live-raster.mjs';
 import {processThumbnailPreview} from './uv-selection-geometry.mjs';
@@ -49,7 +50,7 @@ export function createMaskThumbnails({context,canRun}){
     const request=running={controller:new AbortController(),paused:false};
     let result='discarded';
     try{
-      const response=await fetch(`/api/projects/${item.project}/paint/live`,{method:'POST',signal:request.controller.signal,
+      const response=await requestMaterial(`/api/projects/${item.project}/paint/live`,{method:'POST',signal:request.controller.signal,
         headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:item.revision,resolution:256,format:'pbr8',
           ...(item.mask?{inspectMask:item.id}:{isolatedLayer:item.id,rawLayer:true})})});
       // The project poll will schedule the new revision; no false error badge.

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import readline from 'node:readline';
 import {evaluateMesh,meshHistory} from './hard-surface.mjs';
 import {previewGeometry} from './mesh-preview.mjs';
-import {readUVLayout} from './mesh-uv.mjs';
+import {readUVLayout,analyzeUVLayout} from './mesh-uv.mjs';
 import {unpack} from './mesh-glb.mjs';
 
 const fileCache=new Map();
@@ -19,7 +19,10 @@ async function readCachedFile(file){
 
 async function handleJob({file,request,output,baked}){
   const bytes=await readCachedFile(file);
-  if(request.preview&&typeof request.uvMaterial==='string')return readUVLayout(unpack(bytes),request.uvMaterial);
+  if(request.preview&&typeof request.uvMaterial==='string'){
+    if(request.uvInspect===true)return analyzeUVLayout(unpack(baked?await fs.readFile(baked):bytes),request.uvMaterial);
+    return readUVLayout(unpack(bytes),request.uvMaterial);
+  }
   if(request.history)return meshHistory(bytes);
   const bakedBytes=baked?await fs.readFile(baked):null;
   const result=await evaluateMesh(bytes,request,bakedBytes);
@@ -31,7 +34,7 @@ async function handleJob({file,request,output,baked}){
     return {parts,faceCount:result.faceCount,mergedCount:result.mergedCount};
   }
   if(result.bytes&&output)await fs.writeFile(output,result.bytes);
-  return {selection:result.selection,transfer:result.transfer,mergedCount:result.mergedCount,index:result.steps ? result.steps.length-1 : undefined};
+  return {selection:result.selection,copies:result.copies,materialCopies:result.materialCopies,transfer:result.transfer,mergedCount:result.mergedCount,index:result.steps ? result.steps.length-1 : undefined};
 }
 
 if(process.argv[2]==='--persistent'){

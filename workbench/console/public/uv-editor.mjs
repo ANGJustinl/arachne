@@ -4,6 +4,10 @@ import {chromeButton,createContextActions,setShortcutHints} from './area-chrome.
 import {uvTopology,pickUV,uvBounds,uvTransform} from './uv-topology.mjs';
 import {drawUVOverlay,exportUVLayout} from './uv-overlay.mjs';
 import {showUVAtlas} from './uv-atlas-dialog.mjs';
+import {markLimit} from './marking-layer.mjs';
+import {showArrangeDialog} from './arrange-dialog.mjs';
+import {createUVInspection} from './uv-inspection.mjs';
+import {registerEditorCommands} from './editor-commands.mjs';
 
 const modes=['顶点','边','面','岛'];
 const make=(tag,cls='',text='')=>{
@@ -21,7 +25,7 @@ const allIds=groups=>groups.map((_,i)=>i);
 export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,signal,material,view,setView,handHeld}){
   const {project,state}=ctx;
   const options={overlay:true,grid:true,wire:true,image:true,tools:true,panel:false,snap:false,link:false,cursorPivot:false,
-    tab:0,pixelUnits:false,fixedGrid:false,divisions:16,opacity:72,wireOpacity:55,...state.uvOptions};
+    tab:0,pixelUnits:false,fixedGrid:false,divisions:16,opacity:72,wireOpacity:55,keepPaint:false,...state.uvOptions};
   let mode=modes[state.uvMode]?state.uvMode:3,tool='box',mesh=null,sourceKey='',generation=0;
   let selected=new Set(),vertices=new Set(),pointer=null,drag=null,transform=null,pending=false;
   let message='',frame=0,sceneSelection='',sendingSelection=false,restore=null;
@@ -75,20 +79,51 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   const check=(label,key,shortcut)=>command(label,()=>toggle(key),shortcut,true,options[key]?'eye':'hidden');
   menu('视图',()=>[command('适应全部',fit,'Home',true,'fit'),command('聚焦所选',frameSelection,'F',!!vertices.size,'focus'),
     command('实际大小',actual,'100%'),null,check('工具栏','tools','T'),check('侧栏','panel','N'),
-    check('显示网格','grid'),check('显示贴图','image'),check('显示内部边','wire'),check('显示 UV','overlay','Shift Z')]);
+    check('显示网格','grid'),check('显示贴图','image'),check('显示内部边','wire'),check('显示 UV','overlay','Shift Z'),null,
+    command('检查 UV…',showInspection,'',!!mesh,'uv'),...['stretch','density'].map((key,i)=>
+      command(i?'显示纹素密度':'显示拉伸',()=>inspection.toggle(inspection.active()===key?'off':key),'',!!mesh,inspection.active()===key?'eye':'hidden'))]);
+  function showInspection(){
+    options.panel=true;options.tab=3;options.compact=false;
+    refresh();ctx.onChange();focus();
+  }
   function selectionItems(){
     return [command('全选',()=>selectAll(true),'A',!!mesh),command('取消选择',()=>selectAll(false),'Alt A',!!selected.size),
       command('反选',invert,'Ctrl I',!!mesh),null,command('选择相连 UV',linked,'Ctrl L',!!selected.size),
-      command('选择来自三维视图的物体',()=>readScene(true),'',!!project.scene?.selectedIds.length)];
+      command('选择来自三维视图的物体',()=>readScene(true),'',!!project.scene?.selectedIds.length),null,...inspection.items()];
   }
   const atlasSettings={margin:8,angle:60,rotate:true,...state.uvAtlas};
   function atlas(method){
     if(!mesh||drag||transform||pending)return;
-    const origin=project.origin();
-    showUVAtlas({method,material:material(),settings:atlasSettings,focus,signal,
+    const origin=project.origin(),{layout,triangles}=mesh;
+    let offset=0;
+    const picked=layout.map(part=>{
+      const local=new Set();
+      for(const id of part.islands){
+        const triangle=triangles[offset++];
+        // Islands may touch at one vertex. Use the actual island selection
+        // in island mode to avoid picking up a stationary neighbour.
+        if(mode===3?selected.has(triangle.island):mode===2?selected.has(triangle.face):
+          triangle.ids.some(v=>vertices.has(v)))local.add(id);
+      }
+      return [...local];
+    });
+    const count=picked.reduce((n,ids)=>n+ids.length,0);
+    showUVAtlas({method,material:material(),settings:atlasSettings,focus,signal,layout,
+      selection:count&&count<mesh.groups[3].length?picked:null,count,
       request:(operation,preview)=>bridge.editMesh(origin,{operation,preview}),
       applied:()=>{options.overlay=true;fit();refresh();}
     });
+  }
+  function marking(){
+    if(!mesh||pending||transform||drag||bridge.busy())return;
+    if(mode===3&&selected.size>markLimit){ctx.error(Error('一次最多选择 '+markLimit+' 个 UV 岛'));return;}
+    const groups=mode===3?[...selected].map(i=>mesh.groups[3][i]):vertices.size?[vertices]:[];
+    const regions=groups.map(ids=>{
+      const {center:[x,y],width:w,height:h}=uvBounds(mesh.points,ids);
+      return [x-w/2,y-h/2,x+w/2,y+h/2].map(v=>Math.max(0,Math.min(1,v)));
+    });
+    if(regions.some(([l,t,r,b])=>r-l<1/4096||b-t<1/4096)){ctx.error(Error('请先选中有面积的 UV 区域'));return;}
+    bridge.openMarking({slot:material(),regions});
   }
   function editItems(){
     const enabled=!!vertices.size&&!pending;
@@ -100,12 +135,22 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       command('顺时针旋转 90°',()=>apply([0,0],Math.PI/2),'',enabled,'rotate'),
       command('沿 U 镜像',()=>apply([0,0],0,-1,1),'',enabled,'mirrorView'),
       command('沿 V 镜像',()=>apply([0,0],0,1,-1),'',enabled,'mirrorView'),
+      command('对齐与分布…',arrange,'Shift W',enabled,'centerX'),
+      check('移动 UV 时保持涂装','keepPaint'),
       null,check('使用二维游标作为变换中心','cursorPivot'),check('吸附到像素','snap'),
       command('游标到所选',()=>{cursor.splice(0,2,...uvBounds(mesh.points,vertices).center);refresh();ctx.onChange();},'',enabled),
       command('游标到原点',()=>{cursor.splice(0,2,0,1);refresh();ctx.onChange();}),null,
+      command(vertices.size?'从所选 UV 创建标识…':'新建精密标识…',marking,'',available,'marking'),
       command('导出 UV 布局 PNG',()=>exportUVLayout(mesh,material()),'',!!mesh,'download')];
   }
   menu('选择',selectionItems);menu('UV',editItems);
+  registerEditorCommands(ctx,signal,focus,()=>pending||transform||drag?[]:[
+    ['UV',editItems()],['UV 选择',selectionItems()],['UV 视图',[
+      command('检查 UV…',showInspection,'',!!mesh),command('适应全部',fit,'Home'),command('聚焦所选',frameSelection,'F',!!vertices.size),
+      command('显示拉伸',()=>inspection.toggle('stretch'),'',!!mesh),command('显示纹素密度',()=>inspection.toggle('density'),'',!!mesh),
+      command('关闭 UV 热图',()=>inspection.toggle('off'),'',inspection.active()!=='off')
+    ]]
+  ]);
   const context=createContextActions('UV 操作',ctx.error);menus.push(context);
   toggleButton(end,'使用二维游标作为变换中心','pivot','cursorPivot');
   toggleButton(end,'吸附到像素','grid','snap');
@@ -121,17 +166,22 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   navigation.append(button('放大','plus',()=>zoomBy(1.25)),button('缩小','minimize',()=>zoomBy(.8)),
     button('适应全部','fit',fit,'Home'),button('聚焦所选','focus',frameSelection,'F'));
   const frameSidebar=createEditorSidebar({stage,id:'uv-sidebar-'+ctx.areaId,label:'UV 侧栏',tabLabel:'UV 面板',
-    entries:[[0,'图像'],[1,'工具'],[2,'视图']],settings:options,toggle:()=>toggle('panel'),
+    entries:[[0,'图像'],[1,'工具'],[2,'视图'],[3,'检查']],settings:options,toggle:()=>toggle('panel'),
     refresh,onChange:ctx.onChange});
   frameSidebar.panel.classList.add('uv-details');
-  const sidebar=createUVSidebar({pages:frameSidebar.pages,options,cursor,button,make,toggle,toggles,apply,atlas,fit,frameSelection,actual,
+  const inspection=createUVInspection({stage,body:frameSidebar.pages.get(3).body,make,project,signal,refresh,focus,onChange:ctx.onChange,
+    read:()=>({mesh,options,busy:pending||!!transform||!!drag}),
+    request:()=>bridge.editMesh(project.origin(),{preview:true,uvMaterial:material(),uvInspect:true}),
+    selectFaces:ids=>{mode=2;setSelection(ids);ctx.onChange();}
+  });
+  const sidebar=createUVSidebar({pages:frameSidebar.pages,options,cursor,button,make,toggle,toggles,apply,atlas,arrange,marking,fit,frameSelection,actual,
     update:()=>{refresh();ctx.onChange();}
   });
   function schedule(){
     if(frame||signal.aborted)return;
     frame=requestAnimationFrame(()=>{
       frame=0;
-      drawUVOverlay(overlay,view(),mesh,mode,selected,vertices,options,drag?.box,cursor,tool);
+      drawUVOverlay(overlay,view(),mesh,mode,selected,vertices,options,drag?.box,cursor,tool,inspection.draw);
     });
   }
   function refresh(){
@@ -141,6 +191,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     stage.dataset.uvTool=tool;
     canvas.style.opacity=options.image?options.opacity/100:0;
     frameSidebar.sync(options.panel);rail.hidden=!options.tools;
+    inspection.sync();
     navigation.lastChild.disabled=!vertices.size;
     notice.textContent=pending?'正在更新 UV…':message;notice.hidden=!notice.textContent;
     const single=mesh&&selected.size===1?mesh.nodes[vertices.values().next().value]:null;
@@ -193,7 +244,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   function sync(){
     const doc=project.document,name=material();
     const key=JSON.stringify([doc?.id,doc?.source.reviewSource,name]);
-    if(key===sourceKey){if(!drag&&!transform)readScene();return;}
+    if(key===sourceKey){if(!drag&&!transform)readScene();inspection.sync();return;}
     if(transform)cancel();
     sourceKey=key;const ticket=++generation;
     const prior=pending?restore:null;
@@ -227,19 +278,38 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     focus();
     const edit=uvTransform(mesh,vertices),pivot=options.cursorPivot?cursor:edit.center;
     const start=point??[pivot[0]+.15,pivot[1]];
-    transform={kind,edit,pivot,start,valid:true,origin:project.origin(),axis:''};
-    message='移动鼠标调整 · X / Y 限制轴向 · 单击确认 · Esc 取消';refresh();
+    transform={kind,edit,pivot,start,valid:true,origin:project.origin(),axis:'',entry:'',pixels:!!options.pixelUnits};
+    message='移动鼠标或输入数值 · '+(kind==='rotate'?'角度':kind==='move'?'X / Y 限轴 · P 切换像素':'X / Y 限轴')+' · Enter 确认 · Esc 取消';refresh();
   }
   function preview(point,event){
-    const {kind,start,pivot,edit,axis}=transform;
+    const {kind,start,pivot,edit,axis,entry,pixels}=transform;
     let dx=point[0]-start[0],dy=point[1]-start[1],a=0,sx=1,sy=1;
-    if(kind==='move'){
+    if(entry){
+      const amount=Number(entry),label=axis==='y'?'V':axis==='x'||kind==='move'?'U':'UV';
+      if(!Number.isFinite(amount)||kind==='scale'&&!amount){
+        edit.restore();transform.valid=false;
+        message=entry+' · '+(!Number.isFinite(amount)?'继续输入数值':'缩放不能为零');refresh();return;
+      }
+      dx=dy=0;
+      if(kind==='move'){
+        const distance=pixels?amount/4096:amount;
+        if(axis==='y')dy=-distance;else dx=distance;
+        message='移动 '+label+'  '+entry+(pixels?' px':' UV')+' · P 切换单位';
+      }else if(kind==='rotate'){
+        a=-amount*Math.PI/180;
+        message='旋转 '+entry+'°';
+      }else{
+        if(axis!=='y')sx=amount;if(axis!=='x')sy=amount;
+        message='缩放 '+label+'  '+entry+'×';
+      }
+    }else if(kind==='move'){
       if(event.shiftKey){dx*=.1;dy*=.1;}
       if(options.snap||event.ctrlKey){
         dx=Math.round(dx*4096)/4096;dy=Math.round(dy*4096)/4096;
       }
       if(axis==='x')dy=0;if(axis==='y')dx=0;
-      message='ΔU '+dx.toFixed(4)+'    ΔV '+(-dy).toFixed(4);
+      const distance=value=>pixels?(value*4096).toFixed(1)+' px':value.toFixed(4);
+      message='ΔU '+distance(dx)+'    ΔV '+distance(-dy);
     }else{
       const x=start[0]-pivot[0],y=start[1]-pivot[1];
       if(kind==='rotate'){
@@ -256,12 +326,13 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       dx=dy=0;
     }
     transform.valid=edit.preview([dx,dy],a,sx,sy,pivot);
-    if(!transform.valid)message='已超出 0–1 贴图范围 · 移回画布或 Esc 取消';
+    if(!transform.valid)message=(entry?message+' · ':'')+'超出贴图范围 · 调整数值或 Esc 取消';
     refresh();
   }
-  async function commit(){
+  async function commit(rethrow=false){
     if(!transform)return;
     const {edit,origin,valid}=transform;
+    if(!valid&&transform.entry)return;
     if(!valid){cancel();message='已取消 · UV 超出 0–1 贴图范围';refresh();return;}
     transform=null;drag=null;message='';
     const changes=edit.changes();
@@ -269,9 +340,10 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     const original=mesh;
     restore={ids:[...selected],mode,name:material()};pending=true;refresh();
     try{
-      await bridge.editMesh(origin,{operation:{type:'uvEdit',material:material(),changes}});
+      await bridge.editMesh(origin,{operation:{type:'uvEdit',material:material(),changes,keepPaint:!!options.keepPaint}});
     }catch(error){
       if(original===mesh){edit.restore();message=error.message;}
+      if(rethrow)throw error;
     }finally{pending=false;restore=null;if(!signal.aborted)refresh();}
   }
   function apply(offset,angle=0,sx=1,sy=sx,centered=false){
@@ -279,6 +351,44 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     if(!transform)return;
     transform.valid=transform.edit.preview(offset,angle,sx,sy,centered?transform.edit.center:transform.pivot);
     void commit();
+  }
+  function arrange(){
+    if(!mesh||!vertices.size||pending||transform||drag||bridge.busy())return;
+    if(!options.overlay)toggle('overlay');
+    const original=mesh,origin=project.origin(),edit=uvTransform(mesh,vertices);
+    const groups=mode===3?[...selected].map(i=>mesh.groups[3][i]):[...vertices].map(i=>[i]);
+    if(mode!==3&&mode!==0&&mode!==1){ctx.error(Error('请切换为岛、顶点或边选择模式'));return;}
+    const bounds=groups.map(ids=>{
+      const {center:[x,y],width:w,height:h}=uvBounds(mesh.points,ids);
+      return [[x-w/2,x+w/2],[y-h/2,y+h/2]];
+    });
+    const area=([i,j,k])=>{
+      const [a,b]=mesh.points[i],[c,d]=mesh.points[j],[x,y]=mesh.points[k];
+      return (c-a)*(y-b)-(x-a)*(d-b);
+    };
+    const related=mesh.triangles.filter(t=>t.ids.some(i=>vertices.has(i))&&Math.abs(area(t.ids))>1e-12);
+    const restore=()=>{if(mesh===original){edit.restore();schedule();}};
+    showArrangeDialog({host:stage,uv:true,kind:mode===3?'UV 岛':'顶点',bounds,active:groups.length-1,cursor,snap:options.snap,
+      signal,focus,restore,preview(axis,moves){
+        if(mesh!==original||origin.revision!==project.document?.revision)throw Error('UV 数据已改变，请重新选择');
+        edit.restore();
+        const moved=new Map();
+        for(const [k,ids] of groups.entries())for(const id of ids){
+          if(moved.has(id)){
+            if(moved.get(id)!==moves[k])throw Error('所选 UV 岛共用顶点，请分别调整');
+            continue;
+          }
+          const value=mesh.points[id][axis]+moves[k];
+          if(value< -1e-8||value>1+1e-8)throw Error('超出贴图范围，请调整参照或间距');
+          mesh.points[id][axis]=value;moved.set(id,moves[k]);
+        }
+        if(related.some(t=>Math.abs(area(t.ids))<1e-12))throw Error('会将面压成直线，请减少选中的顶点');
+        schedule();
+      },commit(){
+        transform={edit,origin,valid:true};
+        return commit(true);
+      }
+    });
   }
   const onCanvas=e=>e.target===stage||e.target===canvas;
   function local(e){
@@ -355,9 +465,21 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   function keydown(event){
     const key=event.key.toLowerCase(),mod=event.ctrlKey||event.metaKey;
     if(transform){
-      if(key==='escape')cancel();
+      if(key==='escape'||mod&&key==='z')cancel();
       else if(key==='enter')void commit();
-      else if(key==='x'||key==='y')transform.axis=transform.axis===key?'':key;
+      else if(!mod&&!event.altKey){
+        const {kind,entry}=transform;
+        if(kind!=='rotate'&&['x','y','u','v'].includes(key)){
+          const axis=key==='x'||key==='u'?'x':'y';
+          transform.axis=transform.axis===axis?'':axis;
+        }else if(kind==='move'&&key==='p')transform.pixels=!transform.pixels;
+        else if(key==='backspace')transform.entry=entry.slice(0,-1);
+        else if(key==='-')transform.entry=entry.startsWith('-')?entry.slice(1):'-'+entry;
+        else if((key==='.'||key===',')&&!entry.includes('.'))transform.entry=entry+'.';
+        else if(/^[0-9]$/.test(key)&&entry.length<14)transform.entry=entry+key;
+        else return true;
+        preview(pointer??transform.start,event);
+      }
       return true;
     }
     if((mod&&key==='p')||(!mod&&key==='u')){
@@ -365,6 +487,12 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       return true;
     }
     if(mod&&key!=='i'&&key!=='l')return false;
+    if(!mod&&event.shiftKey&&key==='w'){if(!event.repeat)arrange();return true;}
+    const nudge={arrowleft:[-1,0],arrowright:[1,0],arrowup:[0,-1],arrowdown:[0,1]}[key];
+    if(nudge&&vertices.size&&!mod&&!event.altKey){
+      if(!event.repeat&&!pending)apply(nudge.map(n=>n*(event.shiftKey?10:1)/4096));
+      return true;
+    }
     if(key==='home')fit();
     else if(key==='f'||event.code==='NumpadDecimal')frameSelection();
     else if(key==='t')toggle('tools');

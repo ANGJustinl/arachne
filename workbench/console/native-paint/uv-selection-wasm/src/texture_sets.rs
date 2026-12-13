@@ -95,7 +95,7 @@ pub(super) fn edit(primary: &str, command: &Value) -> Result<Value> {
         Some("stroke") if command["target"] != "mask" || command["uv"] != true => {
             return Err("请选择纹理集的 UV 蒙版")
         }
-        Some("add" | "update" | "stroke" | "remove" | "shader" | "base") => {}
+        Some("add" | "update" | "updateMark" | "stroke" | "remove" | "shader" | "base") => {}
         _ => return Err(EDIT),
     }
     Ok(json!(name == primary))
@@ -179,7 +179,7 @@ pub(super) fn validate_stored(primary: Option<&str>, sets: Option<Vec<StoredSet>
         }
         if !set.keys.is_some_and(|keys| {
             keys.iter()
-                .all(|key| matches!(key.as_str(), "base" | "layers" | "materialGraph"))
+                .all(|key| matches!(key.as_str(), "base" | "baseChannels" | "layers" | "materialGraph"))
         }) {
             return Err(ATTRIBUTES);
         }

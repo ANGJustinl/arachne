@@ -15,6 +15,8 @@ const SEGMENTS: u16 = 48;
 const RINGS: u16 = 24;
 const FULL_CHART: [f64; 4] = [0.0, 0.0, 1.0, 1.0];
 const CORNERS: [[f64; 2]; 4] = [[0.0, 1.0], [1.0, 1.0], [0.0, 0.0], [1.0, 0.0]];
+#[path = "primitive_shapes.rs"]
+mod shapes;
 
 #[derive(Default)]
 struct Mesh {
@@ -81,7 +83,7 @@ fn plane() -> Mesh {
     mesh
 }
 
-fn cube() -> Mesh {
+fn cube(metric: bool) -> Mesh {
     let mut mesh = Mesh::default();
     let faces = [
         ([2, 1, 0], [-1.0, -1.0, 1.0]),
@@ -107,9 +109,13 @@ fn cube() -> Mesh {
             face * 6..face * 6 + 6,
             [
                 (face % 3) as f64 / 3.0,
-                (face / 3) as f64 / 2.0,
+                if metric {
+                    1.0 / 6.0 + (face / 3) as f64 / 3.0
+                } else {
+                    (face / 3) as f64 / 2.0
+                },
                 1.0 / 3.0,
-                0.5,
+                if metric { 1.0 / 3.0 } else { 0.5 },
             ],
         );
     }
@@ -166,7 +172,7 @@ fn sphere() -> Mesh {
     mesh
 }
 
-fn cylinder() -> Mesh {
+fn cylinder(metric: bool) -> Mesh {
     let mut mesh = Mesh::default();
     for height in [1.0, -1.0] {
         for i in 0..=SEGMENTS {
@@ -181,7 +187,20 @@ fn cylinder() -> Mesh {
     for i in 0..SEGMENTS {
         mesh.quad([i, i + SEGMENTS + 1, i + SEGMENTS + 2, i + 1], i);
     }
-    mesh.map_chart(0..mesh.indices.len(), [0.0, 0.0, 1.0, 0.56]);
+    // Unroll the actual chords, not the circumference of an ideal circle.
+    let n = f64::from(SEGMENTS);
+    let scale = 0.96 / (1.6 * n * (PI / n).sin());
+    let strip = 2. * scale + 0.04;
+    let width = 1.6 * scale + 0.04;
+    let start_y = (1. - strip - width) / 2.;
+    mesh.map_chart(
+        0..mesh.indices.len(),
+        if metric {
+            [0., start_y, 1., strip]
+        } else {
+            [0.0, 0.0, 1.0, 0.56]
+        },
+    );
     for (cap, height) in [1.0, -1.0].into_iter().enumerate() {
         let start = mesh.indices.len();
         let center = mesh.positions.len() as u16;
@@ -209,7 +228,16 @@ fn cylinder() -> Mesh {
         }
         mesh.map_chart(
             start..mesh.indices.len(),
-            [cap as f64 * 0.5, 0.56, 0.5, 0.44],
+            if metric {
+                [
+                    0.5 + (cap as f64 - 1.) * width,
+                    start_y + strip,
+                    width,
+                    width,
+                ]
+            } else {
+                [cap as f64 * 0.5, 0.56, 0.5, 0.44]
+            },
         );
     }
     mesh
@@ -221,11 +249,33 @@ pub fn write_primitive_glb(
     name: &str,
     output: &mut impl Write,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    // Unversioned addPrimitive steps have to replay their original UVs.
+    write_template(kind, name, false, output)
+}
+
+pub fn write_editor_primitive_glb(
+    kind: &str,
+    name: &str,
+    output: &mut impl Write,
+) -> Result<(), Box<dyn std::error::Error>> {
+    write_template(kind, name, true, output)
+}
+
+fn write_template(
+    kind: &str,
+    name: &str,
+    metric: bool,
+    output: &mut impl Write,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mesh = match kind {
         "plane" => plane(),
-        "cube" => cube(),
+        "cube" => cube(metric),
         "sphere" => sphere(),
-        "cylinder" => cylinder(),
+        "cylinder" => cylinder(metric),
+        "cone" => shapes::cone(),
+        "circle" => shapes::circle(),
+        "torus" => shapes::torus(),
+        "icosphere" => shapes::icosphere(),
         _ => return Err("不支持的模型模板".into()),
     };
     let mut seen = HashMap::new();

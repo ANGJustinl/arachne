@@ -1,7 +1,7 @@
 // The worker reads only the active material. Keep glTF's top-left convention
 // throughout the round trip. The editor converts V for display and input.
 import {rows,writer,triangles,worldMatrix} from './mesh-glb.mjs';
-import {uvMeshTopology,uvAtlas} from './public/uv-selection-geometry.mjs';
+import {uvMeshTopology,uvAtlas,inspectUV} from './public/uv-selection-geometry.mjs';
 import {Vector3} from 'three';
 import {deflateSync} from 'node:zlib';
 
@@ -38,6 +38,20 @@ export function readUVLayout(file,name){
   })};
 }
 
+function toScene(file,node,positions){
+  const world=worldMatrix(file.doc,node),v=new Vector3();
+  for(const row of positions)v.fromArray(row).applyMatrix4(world).toArray(row);
+  return positions;
+}
+export function analyzeUVLayout(file,name){
+  return inspectUV(parts(file,name).map(({node,part})=>{
+    const positions=toScene(file,node,rows(file,part.attributes.POSITION,'VEC3'));
+    const uv=rows(file,part.attributes.TEXCOORD_0,'VEC2');
+    const indices=part.indices==null?positions.map((_,i)=>i):rows(file,part.indices,'SCALAR').flat();
+    return {positions,indices,uv};
+  }));
+}
+
 export function planUVEdit(file,{material,changes}){
   const targets=new Map(parts(file,material).map(item=>[item.node+':'+item.primitive,item.part]));
   if(!Array.isArray(changes)||!changes.length)throw Error('请选择要调整的 UV');
@@ -59,20 +73,20 @@ export function planUVEdit(file,{material,changes}){
 
 // Generate and preview exactly the same layout as the final write. No
 // client-supplied triangle indices or projected coordinates are trusted.
-export function planUVAtlas(file,{material,method,angle,rotate,margin},preview=false){
-  if(!['unwrap','pack'].includes(method)||typeof rotate!=='boolean'||!Number.isSafeInteger(margin)||margin<1||margin>128||
+export function planUVAtlas(file,{material,method,angle,rotate,margin,selection,normalize=false,keepSize=false,correct=false},preview=false){
+  if(!['unwrap','pack'].includes(method)||[rotate,normalize,keepSize,correct].some(v=>typeof v!=='boolean')||!Number.isSafeInteger(margin)||margin<1||margin>128||
     (method==='unwrap'&&!Number.isFinite(angle)))throw Error('UV 布局参数无效');
   const targets=parts(file,material);
-  const input=targets.map(({node,part})=>{
+  if(selection!==undefined&&(!Array.isArray(selection)||selection.length!==targets.length||
+    !selection.some(ids=>ids?.length)||selection.some(ids=>!Array.isArray(ids)||ids.some(i=>!Number.isSafeInteger(i)||i<0))))
+    throw Error('UV 岛选区无效');
+  const input=targets.map(({node,part},i)=>{
     const {positions,indices,groups,uv,islands}=topology(file,part);
-    if(method==='unwrap'){
-      const world=worldMatrix(file.doc,node),v=new Vector3();
-      for(const row of positions)v.fromArray(row).applyMatrix4(world).toArray(row);
-    }
-    return {positions,indices,groups,uv,islands};
+    if(method==='unwrap'||normalize||correct)toScene(file,node,positions);
+    return {positions,indices,groups,uv,islands,selected:selection?.[i],seams:part.extras?.arachneSeams};
   });
-  const {coords,count,area}=uvAtlas({parts:input,margin,rotate,angle:method==='unwrap'?angle:null});
-  if(preview)return {coords,count,area};
+  const {coords,count,area,fixed,adjusted}=uvAtlas({parts:input,margin,rotate,angle:method==='unwrap'?angle:null,normalize,keepSize,correct});
+  if(preview)return {coords,count,area,...fixed&&{fixed},...adjusted&&{adjusted}};
   return targets.map(({node,primitive},i)=>{
     const {indices,uv}=input[i],values=uv.flat(),extra=[],seams=new Map();
     const offsets=coords[i].map(([u,v],k)=>{
@@ -88,12 +102,28 @@ export function planUVAtlas(file,{material,method,angle,rotate,margin},preview=f
       indices[k]=copies.get(key);
       return [k,...uv[row],...point];
     });
-    return {node,primitive,values,offsets,indices,extra};
+    return {node,primitive,values,offsets,indices,extra,unchanged:selection?.[i].length===0};
   });
 }
 
 // Triangle order is unchanged by projection, even across a split vertex.
 // Store the original corners, not a baked copy of the texture at each edit.
+export function editCorrespondence(file,material,edits){
+  // Include unchanged triangles in draw order so repeated local edits can
+  // share the same transfer record as a full pack or unwrap.
+  const changes=new Map(edits.map(e=>[e.node+':'+e.primitive,e]));
+  return uvCorrespondence(parts(file,material).map(({node,primitive,part})=>{
+    const change=changes.get(node+':'+primitive);
+    const points=rows(file,part.attributes.TEXCOORD_0,'VEC2');
+    const indices=part.indices==null?points.map((_,i)=>i):rows(file,part.indices,'SCALAR').flat();
+    const offsets=indices.map((row,i)=>{
+      const [u,v]=points[row];
+      return change?[i,u,v,change.values[2*row],change.values[2*row+1]]:[i,u,v,u,v];
+    });
+    return {offsets};
+  }));
+}
+
 export function uvCorrespondence(edits){
   const count=edits.reduce((n,e)=>n+e.offsets.length,0);
   const encode=field=>{
@@ -141,7 +171,8 @@ function splitSeams(file,out,part,extra,indices,count){
 
 export function writeUVLayout(file,edits){
   const {doc,bin}=file,out=writer(doc,bin);
-  for(const {node,primitive,values,indices,extra=[]} of edits){
+  for(const {node,primitive,values,indices,extra=[],unchanged} of edits){
+    if(unchanged)continue;
     const object=doc.nodes[node];
     if(doc.nodes.some(other=>other!==object&&other.mesh===object.mesh))
       object.mesh=doc.meshes.push(structuredClone(doc.meshes[object.mesh]))-1;

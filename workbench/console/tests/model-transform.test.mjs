@@ -20,6 +20,23 @@ test('modal move follows screen plane, with Shift precision and Ctrl increments'
   assert.equal(s.describe().tool,'translate');
 });
 
+test('geometry snapping respects axes, base changes, temporary bypass and typed dimensions',()=>{
+  const s=make('translate',{snap:{enabled:true,target:'vertex',translate:.25}});
+  try{
+    assert.equal(s.target,'vertex');
+    move(s,637,489);near(atOrigin(s),[.37,.11,0]);
+    s.rebase();near(atOrigin(s),[0,0,0]);
+    s.snap(new THREE.Vector3(.387,.165,-.021));near(atOrigin(s),[.387,.165,-.021]);
+    key(s,'x');near(atOrigin(s),[.387,0,0]);
+    key(s,'x');near(atOrigin(s),[0,0,-.021]);
+    key(s,'x');key(s,'Z',{shiftKey:true});near(atOrigin(s),[.387,0,-.021]);
+    s.modifiers({ctrlKey:true});assert.equal(s.target,null);near(atOrigin(s),[0,0,0]);
+    s.modifiers({});s.snap(new THREE.Vector3(1,2,3));
+    for(const c of '25mm')key(s,c);
+    assert.equal(s.target,null);near(atOrigin(s),[.025,0,0]);
+  }finally{s.dispose();}
+});
+
 test('axis cycles chosen frame, alternate local frame, then unconstrained without changing defaults',()=>{
   const s=make();key(s,'x');key(s,'2');near(atOrigin(s),[2,0,0]);assert.equal(s.describe().orientation,'global');
   key(s,'x');near(atOrigin(s),[0,0,-2]);assert.equal(s.describe().orientation,'local');
@@ -134,4 +151,24 @@ test('edit pivots weight source aliases once and keep local welds scoped to thei
     weld:()=>assert.fail('unselected vertices must not require welds'),meshId:3,ownerId:15
   };
   assert.deepEqual(modelEditPivotGeometry([{mesh:separated,indices:[0,12]}],describe,false),[6,3,0]);
+});
+
+test('model transform accepts local unit suffixes on individual components and explicit sizes bypass snap',()=>{
+  const m=make('translate',{snap:{enabled:true,translate:1}});
+  for(const k of ['2','5','m','m','Tab','2','c'])key(m,k);
+  assert.equal(m.result(),null);
+  for(const k of ['m','Tab','-','3','m'])key(m,k);
+  near(atOrigin(m),[.025,-3,-.02]);
+  const s=make('scale');for(const k of '125%')key(s,k);
+  near(new THREE.Vector3(1,2,0).applyMatrix4(s.result()),[1.25,2.5,0]);
+  const r=make('rotate');for(const k of 'z1rad')key(r,k);
+  near(new THREE.Vector3(1,0,0).applyMatrix4(r.result()),[Math.cos(1),0,-Math.sin(1)]);
+});
+
+test('persistent step is relative and Ctrl temporarily inverts the chosen setting',()=>{
+  const m=make('translate',{snap:{enabled:true,translate:.25}});
+  move(m,653,473);near(atOrigin(m),[.5,.25,0]);
+  move(m,653,473,{ctrlKey:true});near(atOrigin(m),[.53,.27,0]);
+  move(m,653,473,{shiftKey:true});near(atOrigin(m),[.05,.025,0]);
+  key(m,'x');key(m,'1');key(m,'c');key(m,'m');near(atOrigin(m),[.01,0,0]);
 });

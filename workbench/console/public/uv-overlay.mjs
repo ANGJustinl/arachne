@@ -1,7 +1,7 @@
 import {uvBounds} from './uv-topology.mjs';
 
 // Draw the UVs at screen resolution, independent of material preview quality.
-export function drawUVOverlay(canvas,{width,height,size,left,top},mesh,mode,selected,vertices,options,box,cursor,tool){
+export function drawUVOverlay(canvas,{width,height,size,left,top},mesh,mode,selected,vertices,options,box,cursor,tool,drawInspection){
   const ratio=Math.min(devicePixelRatio||1,2),g=canvas.getContext('2d');
   if(canvas.width!==Math.round(width*ratio))canvas.width=Math.round(width*ratio);
   if(canvas.height!==Math.round(height*ratio))canvas.height=Math.round(height*ratio);
@@ -34,6 +34,7 @@ export function drawUVOverlay(canvas,{width,height,size,left,top},mesh,mode,sele
   if(mesh&&options.overlay){
     const {points,edges,triangles}=mesh;
     g.save();g.translate(left,top);g.scale(size,size);g.lineJoin='round';
+    drawInspection?.(g);
     if(selected.size&&mode>=2){
       g.fillStyle='#ff922d58';g.beginPath();
       for(const {ids,face,island} of triangles)if(selected.has(mode===2?face:island)){

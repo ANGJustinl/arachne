@@ -1,5 +1,6 @@
 import {createSearchPicker,filterSearch,searchTerms} from './search-picker.mjs';
 import {compositionKey} from './text-input.mjs';
+import {currentEditorCommands} from './editor-commands.mjs';
 
 const commands=[
   {target:'new',name:'新建工程',group:'文件',keys:'create project'},
@@ -36,31 +37,41 @@ export function setupCommandPicker({canOpen}){
   const input=document.getElementById('command-search');
   const trigger=document.getElementById('open-command-picker');
   const list=document.getElementById('command-results');
-  const entries=commands.map((command,index)=>({
+  const general=commands.map((command,index)=>({
     ...command,
     index,
     control:command.area?document.querySelector('[data-area-mode="'+command.area+'"]'):document.getElementById(command.target),
     search:[command.name,command.group,command.keys].join(' ')
   }));
+  let entries=general;
   const picker=createSearchPicker({
     input,list,message:document.getElementById('command-results-message'),onSelect:invoke
   });
-  const enabled=entry=>entry?.control&&!entry.control.disabled&&!entry.control.hidden;
+  const enabled=entry=>entry?.invoke?true:entry?.control&&!entry.control.disabled&&!entry.control.hidden;
 
   function invoke(value){
     const entry=entries[Number(value)];
     if(!enabled(entry))return;
     dialog.close();
-    entry.control.click();
+    if(entry.invoke)entry.invoke();else entry.control.click();
   }
 
   function render(){
     const terms=searchTerms(input.value);
     const matches=filterSearch(entries.filter(enabled),terms,entry=>entry.search);
+    if(terms.length){
+      const rank=entry=>{
+        const name=entry.name.replace(/…$/,'').toLocaleLowerCase();
+        if(terms.length===1&&name===terms[0])return 0;
+        if(terms.every(word=>name.includes(word)))return name.startsWith(terms[0])?1:2;
+        return 3;
+      };
+      matches.sort((a,b)=>rank(a)-rank(b));
+    }
     picker.setItems(matches.map(entry=>{
       const name=document.createElement('span'),group=document.createElement('span');
       name.className='picker-row-name';name.textContent=entry.name;
-      group.className='picker-row-detail';group.textContent=entry.group;
+      group.className='picker-row-detail';group.textContent=[entry.group,entry.shortcut].filter(Boolean).join('  ·  ');
       return {value:String(entry.index),content:[name,group]};
     }),'没有匹配的命令');
   }
@@ -69,11 +80,14 @@ export function setupCommandPicker({canOpen}){
     if(!canOpen())return false;
     const menu=document.querySelector('.paint-menu[open]');
     if(menu){menu.open=false;menu.querySelector('summary')?.focus();}
+    const local=currentEditorCommands().map((item,i)=>({...item,index:general.length+i}));
+    entries=general.concat(local);
     input.value='';render();dialog.showModal();input.focus();
     return true;
   }
 
   trigger.onclick=show;
+  dialog.addEventListener('close',()=>{if(!dialog.open)entries=general;});
   input.oninput=render;
   document.getElementById('close-command-picker').onclick=()=>dialog.close();
   document.addEventListener('keydown',event=>{

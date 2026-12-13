@@ -5,9 +5,9 @@ import {modelTemplates} from './public/model-templates.mjs';
 
 const execute=promisify(execFile);
 
-export async function primitiveGlb(kind){
+export async function primitiveGlb(kind,metric=true){
   if(!Object.hasOwn(modelTemplates,kind))throw Error('不支持的模型模板');
-  const {stdout}=await execute(paintToolsExecutable(),['primitive-glb',kind,modelTemplates[kind]],{
+  const {stdout}=await execute(paintToolsExecutable(),['primitive-glb',kind,modelTemplates[kind],...metric?['--metric-uv']:[]],{
     encoding:'buffer',windowsHide:true,timeout:20000,maxBuffer:512*1024
   });
   return stdout;

@@ -30,6 +30,13 @@
 .uv-details{cursor:default}
 .uv-details strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;margin:3px 0 6px}
 .uv-panel-text{color:#bbb;margin:4px 0 6px;overflow-wrap:anywhere}
+.uv-details .uv-mirror [aria-pressed=true]{color:white;background:var(--chrome-accent)}
+.uv-details .uv-issue{width:100%;display:flex;justify-content:space-between;align-items:center;margin:3px 0}
+.uv-details .uv-issue span{font-variant-numeric:tabular-nums}
+.uv-details .uv-issue:enabled span{color:#ffc683}
+.uv-inspection-legend:not([hidden]){position:absolute;z-index:2;bottom:10px;left:10px;display:flex;align-items:center;
+  gap:6px;background:#191919e6;color:#efefef;border-radius:5px;font-size:11px;padding:5px 9px;pointer-events:none}
+.uv-inspection-legend i{display:block;width:clamp(36px,7vw,120px);height:6px;border-radius:4px}
 .uv-details details>label:not(.model-view-check){margin:2px 0;gap:8px}
 .uv-details details>label>span:first-child{flex-basis:40%}
 .uv-details .workspace-range-field{--paint-control-height:20px}
@@ -42,10 +49,10 @@
 @container(max-width:540px){.uv-coordinates{display:none}}
 @container(max-height:230px){.uv-stage .uv-tool-buttons button{min-height:25px;width:25px}}
 .uv-count{max-width:35%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.paint-form-dialog.uv-atlas-dialog{width:min(600px,95vw);background:#292929;border:0;box-shadow:0 12px 40px #0006}
+.paint-form-dialog.uv-atlas-dialog{width:min(674px,95vw);background:#292929;border:0;box-shadow:0 12px 40px #0006;max-height:94vh;overflow:auto}
 .uv-atlas-dialog header{display:flex;align-items:center;padding:10px 14px;background:#212121}
 .uv-atlas-dialog header span{font-size:12px;color:#aaa}
-.uv-atlas-body{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:16px;padding:14px}
+.uv-atlas-body{display:grid;grid-template-columns:minmax(0,1fr) 226px;gap:16px;padding:14px}
 .uv-atlas-body canvas{width:100%;height:auto;align-self:center;background:#191919;border-radius:4px}
 .uv-atlas-body section{display:flex;flex-direction:column;min-width:0;gap:10px;font-size:13px}
 .uv-atlas-body strong{overflow-wrap:anywhere;font-size:14px}

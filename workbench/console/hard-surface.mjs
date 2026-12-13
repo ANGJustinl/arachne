@@ -4,13 +4,14 @@ import {paintToolsExecutable} from './paint-tools.mjs';
 import {createHash} from 'node:crypto';
 import {unpack,writer,loadPart,encodeMesh,worldMatrix,triangles,occupiedUv} from './mesh-glb.mjs';
 import {deletionStep,deleteMeshParts} from './mesh-delete.mjs';
+import {assemblyTypes,assemblyStep,assembleMesh} from './mesh-assembly.mjs';
 import {editMesh} from './mesh-operators.mjs';
 import {combinePrimitives,subtractMesh} from './mesh-boolean.mjs';
 import {primitiveGlb} from './primitive-model.mjs';
 
-import {prepareScenePrimitives,appendScenePrimitive} from './mesh-primitives.mjs';
+import {prepareScenePrimitives,appendScenePrimitive,primitiveKey} from './mesh-primitives.mjs';
 import {modelTemplates} from './public/model-templates.mjs';
-import {applyUVFrame,planUVEdit,planUVAtlas,writeUVLayout,uvCorrespondence} from './mesh-uv.mjs';
+import {applyUVFrame,planUVEdit,planUVAtlas,writeUVLayout,uvCorrespondence,editCorrespondence} from './mesh-uv.mjs';
 
 const key='arachneHardSurface';
 const types=new Set(['extrude','inset','bevel','loop','mirror','array','difference','weld']);
@@ -41,6 +42,10 @@ export function meshHistory(bytes){return recipe(unpack(bytes))?.steps??[];}
 function changeSteps(previous,request,nextNode){
   const steps=structuredClone(previous),{operation,index}=request;
   if(index==null&&steps.length>=100)throw Error('操作已达 100 步');
+  if(assemblyTypes.has(operation?.type)){
+    steps.push(assemblyStep(request,nextNode));
+    return steps;
+  }
   if(['deleteObjects','deleteElements'].includes(operation?.type)){
     steps.push(deletionStep(request,nextNode));
     return steps;
@@ -50,7 +55,7 @@ function changeSteps(previous,request,nextNode){
     const {shape,position=[0,0,0],node}=operation;
     if(typeof shape!=='string'||!Object.hasOwn(modelTemplates,shape)||!Array.isArray(position)||position.length!==3||!position.every(Number.isFinite))throw Error('几何体类型或位置无效');
     if(node!=null&&(!Number.isSafeInteger(node)||node<0||node>=nextNode))throw Error('添加网格的目标物体无效');
-    steps.push(node==null?{type:'addPrimitive',node:nextNode,shape,position}:{type:'addPrimitive',editObject:true,node,shape,position});
+    steps.push({type:'addPrimitive',node:node??nextNode,...node!=null&&{editObject:true},shape,position,uvLayout:3});
     return steps;
   }
   if(!operation||!types.has(operation.type)||!Number.isSafeInteger(operation.node)||operation.node<0)throw Error('建模操作或物体无效');
@@ -75,6 +80,9 @@ function changeSteps(previous,request,nextNode){
     const stable=type==='inset'||type==='loop'||type==='extrude'&&Math.sign(mm)===Math.sign(old.mm);
     const unstable=new Set(stable?[]:[node]),changed=new Set([node]);
     for(const later of steps.slice(index+1)){
+      if(assemblyTypes.has(later.type)&&later.nodes.some(id=>unstable.has(id))&&
+        !['parentObjects','unparentObjects'].includes(later.type))
+        throw Error('后续物体操作使用了此网格，请先撤销相关操作');
       if(unstable.has(later.node)&&(later.edge||later.triangles||later.vertices||later.parts))
         throw Error('后续步骤引用了可能改变的网格选区，请先调整该步骤');
       if(later.type==='difference'&&(changed.has(later.cutter)||changed.has(later.node))){
@@ -141,6 +149,7 @@ function weldMesh(mesh,op,countOnly){
     const mapped=(mesh.sharpEdges??[]).map(edge=>edge.map(id=>targets.get(id)??id).sort((a,b)=>a-b));
     mesh.sharpEdges=mapped.concat(plan.sharp);
   }
+  if(mesh.seams)mesh.seams=mesh.seams.map(edge=>edge.map(id=>targets.get(id)??id).sort((a,b)=>a-b));
   for(const [id,indices] of plan.faces){
     if(!indices.length){mesh.faces.delete(id);continue;}
     const before=mesh.faces.get(id),after=indices.map(i=>{
@@ -165,7 +174,8 @@ export async function evaluateMesh(bytes,request,bakedBytes){
   if(atlas&&request.preview)return planUVAtlas(target,request.operation,true);
   if(uvEdit&&(request.index!=null||request.beforeModifiers||request.preview))throw Error('UV 调整只能用于当前网格');
   const edits=atlas?planUVAtlas(target,request.operation):uvEdit?planUVEdit(current,request.operation):null;
-  const transfer=atlas?uvCorrespondence(edits):undefined;
+  const transfer=atlas?uvCorrespondence(edits):uvEdit&&request.operation.keepPaint===true?
+    editCorrespondence(current,request.operation.material,edits):undefined;
   if(uvEdit&&!previous)return {bytes:writeUVLayout(target,edits),transfer};
   const steps=uvEdit?previous.steps:changeSteps(previous?.steps??[],request,current.doc.nodes.length);
   const file=previous?.base??current,{doc}=file,baseMetadata=Buffer.from(JSON.stringify(doc));
@@ -177,7 +187,7 @@ export async function evaluateMesh(bytes,request,bakedBytes){
     if(!op.triangles&&!op.edge)throw Error('仅面和边编辑可放在修改器前');
     insert=steps.findIndex(s=>s.node===op.node&&['array','mirror'].includes(s.type));
     if(insert>=0){
-      if(steps.slice(insert,-1).some(s=>s.node===op.node&&!['array','mirror'].includes(s.type))||
+      if(steps.slice(insert,-1).some(s=>(s.node===op.node||s.nodes?.includes(op.node))&&!['array','mirror'].includes(s.type))||
         frames.some(f=>f.at>insert&&f.changes.some(c=>c.node===op.node))||bakedBytes)
         throw Error('修改器后已有几何编辑或变换，无法把当前选区映射到原件');
       steps.pop();steps.splice(insert,0,op);
@@ -219,11 +229,13 @@ export async function evaluateMesh(bytes,request,bakedBytes){
     if(!changed.has(k)){
       const first=steps.find(op=>{
         if(op.type==='difference'&&op.cutter===node)return true;
+        if(assemblyTypes.has(op.type))return op.nodes.includes(node)&&!['duplicateObjects','parentObjects','unparentObjects'].includes(op.type);
         if(op.node!==node)return false;
         if(op.type==='deleteElements')return op.parts.some(p=>p.primitive===i);
         return op.primitive===i||['mirror','array','difference'].includes(op.type);
       });
-      changed.set(k,{node,i,mesh:loadPart(file,node,i,['weld','deleteElements'].includes(first?.type),first?.type==='deleteElements')});
+      const assembly=assemblyTypes.has(first?.type);
+      changed.set(k,{node,i,mesh:loadPart(file,node,i,assembly||['weld','deleteElements'].includes(first?.type),assembly||first?.type==='deleteElements')});
     }
     return changed.get(k).mesh;
   }
@@ -273,11 +285,19 @@ export async function evaluateMesh(bytes,request,bakedBytes){
       }
     }
   }
-  let selectedFaces,selectedVertices,selection,mergedCount;
+  let selectedFaces,selectedVertices,selection,mergedCount,copies,materialCopies;
   const editableTemplates=new Map();
   const requestedStep=request.index??steps.length-1;
   for(const [step,op] of steps.entries()){
     applyFrames(step);
+    if(assemblyTypes.has(op.type)){
+      const result=assembleMesh(op,{file,doc,changed,hidden,part,primitiveCount,indexSelection,transform,reserveAtlas});
+      if(step===steps.length-1){
+        selection=result.selection;
+        if(!uvEdit&&request.index==null){copies=result.copies;materialCopies=result.materialCopies;}
+      }
+      continue;
+    }
     if(op.type==='addPrimitive'&&op.editObject==null){
       op.nodeName=appendScenePrimitive(doc,templates,op);
       if(step===steps.length-1)selection={node:op.node,object:true};
@@ -285,8 +305,9 @@ export async function evaluateMesh(bytes,request,bakedBytes){
     }
     if(op.type==='addPrimitive'){
       const label=modelTemplates[op.shape];
-      if(!editableTemplates.has(op.shape))editableTemplates.set(op.shape,unpack(await primitiveGlb(op.shape)));
-      const mesh=loadPart(editableTemplates.get(op.shape),0,0,false,true);
+      const templateKey=primitiveKey(op);
+      if(!editableTemplates.has(templateKey))editableTemplates.set(templateKey,unpack(await primitiveGlb(op.shape,op.uvLayout===3)));
+      const mesh=loadPart(editableTemplates.get(templateKey),0,0,false,true);
       // Scene cursors use Blender Z-up coordinates; registered GLBs use Y-up.
       const [x,y,z]=op.position,offset=new Vector3(x,z,-y);
       const unique=(items,base)=>{
@@ -310,7 +331,7 @@ export async function evaluateMesh(bytes,request,bakedBytes){
       }
       op.nodeName=doc.nodes[op.node].name;
       const mats=doc.materials??=[];
-      const material=editableTemplates.get(op.shape).doc.materials[0],name=unique(mats,label+'材质');
+      const material=editableTemplates.get(templateKey).doc.materials[0],name=unique(mats,label+'材质');
       mesh.material=mats.push({...material,name,extras:{...material.extras,sourceMaterial:name}})-1;
       indexSelection(mesh);
       changed.set(op.node+':'+op.primitive,{node:op.node,i:op.primitive,mesh});
@@ -444,5 +465,5 @@ export async function evaluateMesh(bytes,request,bakedBytes){
   for(const node of doc.nodes)if(node.children)node.children=node.children.filter(n=>!hidden.has(n));
   doc.asset.extras={...doc.asset.extras,[key]:{version:2,base:out.append(baseMetadata),binLength:baseBinLength,steps,frames}};
   const bytesOut=out.finish((doc,parts)=>{doc.asset.extras[key].digest=sceneDigest(doc,parts);});
-  return {bytes:bytesOut,faceCount,mergedCount,steps,selection,visibleParts,transfer};
+  return {bytes:bytesOut,faceCount,mergedCount,steps,selection,visibleParts,transfer,copies,materialCopies};
 }

@@ -30,7 +30,7 @@ export function writer(doc,original){
     }
     return doc.accessors.push(accessor)-1;
   }
-  return {append,attribute,finish(seal){
+  return {append,attribute,binary(){doc.buffers[0].byteLength=length;return Buffer.concat(parts,length);},finish(seal){
     doc.buffers[0].byteLength=length;
     seal?.(doc,parts);
     const json=Buffer.from(JSON.stringify(doc)),n=(json.length+3)&~3,m=(length+3)&~3;
@@ -144,11 +144,12 @@ export function loadPart(file,node,primitive=0,useAccessorIds=false,planarTempla
     }
     return [id,face];
   }));
-  const sharpEdges=part.extras?.arachneSharpEdges?.map(pair=>{
-    if(!Array.isArray(pair)||pair.length!==2||pair.some(i=>!Number.isSafeInteger(i)||!corners[i]))throw Error('网格锐边索引无效');
+  const markedEdges=edges=>edges?.map(pair=>{
+    if(!Array.isArray(pair)||pair.length!==2||pair.some(i=>!Number.isSafeInteger(i)||!corners[i]))throw Error('网格标记边索引无效');
     return pair.map(i=>corners[i].id).sort((a,b)=>a-b);
   });
-  return {faces,triFaces,sharpEdges,renderIds:corners.map(c=>c.id),nextVertex:corners.length,nextFace:indices.length,material:part.material};
+  const sharpEdges=markedEdges(part.extras?.arachneSharpEdges),seams=markedEdges(part.extras?.arachneSeams);
+  return {faces,triFaces,sharpEdges,seams,renderIds:corners.map(c=>c.id),nextVertex:corners.length,nextFace:indices.length,material:part.material};
 }
 export function encodeMesh(mesh,out){
   const p=[],n=[],uv=[],ids=[],groups=[],first=new Map(),indices=[];
@@ -163,12 +164,13 @@ export function encodeMesh(mesh,out){
   }
   if(!p.length||p.length>3000000)throw Error('几何结果为空或超过一百万个渲染顶点');
   const extras={arachneFaceGroups:groups};
-  if(mesh.sharpEdges){
-    const marked=new Set(mesh.sharpEdges.map(([a,b])=>edgeKey(a,b)));
-    extras.arachneSharpEdges=[];
+  for(const [name,edges] of [['arachneSharpEdges',mesh.sharpEdges],['arachneSeams',mesh.seams]]){
+    if(!edges)continue;
+    const marked=new Set(edges.map(([a,b])=>edgeKey(a,b)));
+    extras[name]=[];
     for(const face of mesh.faces.values())face.forEach((c,i)=>{
       const d=face[(i+1)%face.length];
-      if(marked.delete(edgeKey(c.id,d.id)))extras.arachneSharpEdges.push([first.get(c.id),first.get(d.id)]);
+      if(marked.delete(edgeKey(c.id,d.id)))extras[name].push([first.get(c.id),first.get(d.id)]);
     });
   }
   return {attributes:{POSITION:out.attribute(p,'VEC3',5126,{arachneVertexGroups:ids}),NORMAL:out.attribute(n,'VEC3',5126),

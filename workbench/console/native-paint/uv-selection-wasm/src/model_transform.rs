@@ -1,7 +1,7 @@
 //! Modal transform state for a frozen viewport camera and pivot.
 
 use crate::{
-    mesh_vectors::Point,
+    mesh_vectors::{dot, Point},
     model_gesture::{
         model_world_axis, numeric_model_delta, rotate_model_about_axis, start_model_pointer,
         track_model_rotation, update_model_pointer, ModelPointer, ModelView,
@@ -37,6 +37,8 @@ pub struct ModelTransform {
     multiple: bool,
     shift: bool,
     ctrl: bool,
+    increment: f64,
+    snap_delta: Option<Point>,
     values: Option<Point>,
     error: &'static str,
 }
@@ -62,6 +64,28 @@ impl ModelTransform {
         let mut direction = [0.0; 3];
         model_world_axis(&mut direction, &self.frame(), axis);
         direction
+    }
+
+    fn suffixes(&self) -> &'static [(&'static str, f64)] {
+        match self.action {
+            0 => &[("mm", 0.001), ("cm", 0.01), ("m", 1.)],
+            1 => &[("deg", 1.), ("°", 1.), ("rad", 180. / std::f64::consts::PI)],
+            _ => &[("%", 0.01)],
+        }
+    }
+
+    fn number(&self, text: &str) -> Result<f64, &'static str> {
+        let (number, factor) = self
+            .suffixes()
+            .iter()
+            .find_map(|&(suffix, scale)| text.strip_suffix(suffix).map(|raw| (raw, scale)))
+            .unwrap_or((text, 1.));
+        number
+            .parse::<f64>()
+            .ok()
+            .map(|value| value * factor)
+            .filter(|v| v.is_finite())
+            .ok_or("继续输入数值和单位，或 Esc 取消")
     }
 
     fn key(&mut self, key: &[u8], shift: bool) -> bool {
@@ -115,11 +139,34 @@ impl ModelTransform {
             [key @ (b'0'..=b'9' | b'.' | b',')] => {
                 let next = if *key == b',' { '.' } else { char::from(*key) };
                 let value = self.typed[self.component].get_or_insert_with(String::new);
-                if value.len() < 16 && (next != '.' || !value.contains('.')) {
+                if value.len() < 16
+                    && (next != '.' || !value.contains('.'))
+                    && !value.ends_with(|c: char| c.is_alphabetic() || matches!(c, '%' | '°'))
+                {
                     value.push(next);
                 }
             }
-            _ => return false,
+            _ => {
+                let Ok(input) = std::str::from_utf8(key) else {
+                    return false;
+                };
+                if input.chars().count() != 1 {
+                    return false;
+                }
+                let Some(text) = self.typed[self.component].as_deref() else {
+                    return false;
+                };
+                let split = text
+                    .find(|c: char| c.is_alphabetic() || matches!(c, '%' | '°'))
+                    .unwrap_or(text.len());
+                let unit = format!("{}{}", &text[split..], input);
+                if text[..split].parse::<f64>().is_err()
+                    || !self.suffixes().iter().any(|(s, _)| s.starts_with(&unit))
+                {
+                    return false;
+                }
+                self.typed[self.component].as_mut().unwrap().push_str(input);
+            }
         }
         true
     }
@@ -133,11 +180,7 @@ impl ModelTransform {
         if entries.iter().any(Option::is_some) {
             let mut numbers = entries.iter().map(|entry| match entry.as_deref() {
                 None | Some("") => Ok(neutral),
-                Some(text) => text
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|value| value.is_finite())
-                    .ok_or("继续输入数值，或 Esc 取消"),
+                Some(text) => self.number(text),
             });
             let mut typed = [neutral; 3];
             for value in &mut typed[..count] {
@@ -160,6 +203,12 @@ impl ModelTransform {
             } else {
                 values[self.components().next().unwrap()] = number;
             }
+        } else if let Some(delta) = self.snap_delta {
+            // Translate from a picked base to a surface target in the same
+            // frozen frame as typed movement. Respect plane and axis locks.
+            for axis in self.components() {
+                values[axis] = dot(self.world_axis(axis), delta);
+            }
         } else {
             self.pointer.orientation = frame;
             update_model_pointer(
@@ -171,6 +220,7 @@ impl ModelTransform {
                 self.exclude,
                 self.shift,
                 self.ctrl,
+                self.increment,
                 self.perspective,
             );
         }
@@ -256,6 +306,8 @@ pub extern "C" fn open_model_transform(
         multiple: false,
         shift: false,
         ctrl: false,
+        snap_delta: None,
+        increment: if action == 1 { 5. } else { 0.1 },
         values: None,
         error: "",
     }))
@@ -276,6 +328,32 @@ pub extern "C" fn move_model_transform(
         state.pointer.turned = state.tracking[1];
     }
     model_transform_modifiers(state, shift, ctrl);
+}
+
+#[no_mangle]
+pub extern "C" fn model_transform_rebase(state: &mut ModelTransform) {
+    if state.action == 0 {
+        state.pointer.start = state.pointer.current;
+        state.snap_delta = None;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn model_transform_snap_delta(
+    state: &mut ModelTransform,
+    dx: f64,
+    dy: f64,
+    dz: f64,
+) {
+    let delta = [dx, dy, dz];
+    state.snap_delta = (state.action == 0 && delta.iter().all(|v| v.is_finite())).then_some(delta);
+}
+
+#[no_mangle]
+pub extern "C" fn model_transform_increment(state: &mut ModelTransform, step: f64) {
+    if step.is_finite() && (1e-6..=1e5).contains(&step) {
+        state.increment = step;
+    }
 }
 
 #[no_mangle]

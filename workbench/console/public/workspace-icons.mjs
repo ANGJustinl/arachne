@@ -12,6 +12,7 @@ const boxSelection = (result, guide = '') => `<svg class="chrome-icon" viewBox="
 const twoBoxes = 'M1 1h9v9H1z M6 6h9v9H6z';
 
 export const workspaceIcons = {
+  marking:svg('<path d="M2 4h12l4 4v8H6l-4-4Z"/><path d="m6 12 2-4m1 4 2-4m1 4 2-4" stroke-width="1.8"/>'),
   objectMode: svg('<path d="M2.5 7V2.5H7m6 0h4.5V7m0 6v4.5H13m-6 0H2.5V13" stroke-width="1.8"/><rect x="5" y="5" width="10" height="10" rx=".6" fill="currentColor" stroke="none"/>'),
   editMode: svg('<path d="M4 4h12v12H4z" stroke-width="1.8"/><path d="M2 2h4v4H2zm12 0h4v4h-4zm0 12h4v4h-4zM2 14h4v4H2z" fill="currentColor" stroke="none"/>'),
   vertexSelect: svg('<path d="M4 6.5 7.5 3h9v10L13 17H4zM4 6.5h9V17m0-10.5L16.5 3" opacity=".6"/><rect x="2" y="4.5" width="4.2" height="4.2" rx=".6" fill="currentColor" stroke="none"/>'),
@@ -23,6 +24,10 @@ export const workspaceIcons = {
   plane: svg('<path d="m2 13 5-7h11l-5 7Z" fill="currentColor" fill-opacity=".12"/>'),
   sphere: svg('<circle cx="10" cy="10" r="7.5"/><ellipse cx="10" cy="10" rx="3.4" ry="7.5"/><path d="M3 7q7 4 14 0M3 13q7 3 14 0"/>'),
   cylinder: svg('<ellipse cx="10" cy="5" rx="6.2" ry="2.6"/><path d="M3.8 5v10a6.2 2.6 0 0 0 12.4 0V5"/>'),
+  circle: svg('<ellipse cx="10" cy="10" rx="8" ry="5.3" transform="rotate(-18 10 10)"/><path d="M6.8 11.1l6.4-2.2"/>'),
+  cone: svg('<ellipse cx="10" cy="15" rx="7" ry="2.6"/><path d="M3 15L10 2l7 13M10 2v10.4"/>'),
+  torus: svg('<g transform="rotate(-23 10 10)"><ellipse cx="10" cy="10" rx="8.3" ry="5.8"/><ellipse cx="10" cy="9.4" rx="4.4" ry="2.3"/><path d="M2 9q1 3 3.9 1.2m8.2 0Q17 12 18 9"/></g>'),
+  icosphere: svg('<path d="M10 1.7l7 4v8.5l-7 4.1-7-4.1V5.7zM10 1.7L6 9l4 5 4-5zM3 5.7L6 9l-3 5.2 7-.2 7 .2L14 9l3-3.3M6 9h8m-4 5v4.3"/>'),
   vertex: svg('<rect x="3" y="3" width="14" height="14" rx="1" opacity=".5"/><circle cx="3.5" cy="3.5" r="2" fill="currentColor"/>'),
   edge: svg('<rect x="3" y="3" width="14" height="14" rx="1" opacity=".5"/><path d="M3 3h14" stroke-width="3"/>'),
   face: svg('<rect x="3" y="3" width="14" height="14" rx="1" fill="currentColor" fill-opacity=".45"/>'),
@@ -53,6 +58,8 @@ export const workspaceIcons = {
   importImage: svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1.3"/><path d="m3 14 4-4 3 3 3-2 4 4"/><circle cx="13.5" cy="7" r="1.2"/>'),
   folder: svg('<path d="M3 15V5h5l2 2h7v8Z"/>'),
   folderThumb: '<svg class="chrome-icon folder-thumb-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true" focusable="false"><path class="folder-back" d="M2.5 5.3A1.7 1.7 0 0 1 4.2 3.6h3.55c.46 0 .9.19 1.22.52l1.06 1.13h5.77a1.7 1.7 0 0 1 1.7 1.7v1.55h-15V5.3Z" fill="#6b7a8c"/><rect class="folder-front" x="2.5" y="6.8" width="15" height="9.6" rx="1.7" fill="#9fb0c4"/><path d="M4.1 7.55h11.8" stroke="#ffffff" stroke-opacity=".35" stroke-width=".9" stroke-linecap="round"/><path d="M3.4 15.65h13.2" stroke="#000000" stroke-opacity=".22" stroke-width=".9" stroke-linecap="round"/></svg>',
+  magnet: svg('<path d="M3.5 4h4v7a2.5 2.5 0 0 0 5 0V4h4v7a6.5 6.5 0 0 1-13 0zM4 8h3m6 0h3"/>'),
+  snapCheck: svg('<path d="M3 10l4.5 4.5L17 5"/>'),
   chevron: svg('<path d="m8 5 5 5-5 5"/>'),
   grip: svg('<path d="M7 5h.1M13 5h.1M7 10h.1M13 10h.1M7 15h.1M13 15h.1" stroke-width="2.3"/>'),
   moveUp: svg('<path d="M10 16V4m-5 5 5-5 5 5"/>'),

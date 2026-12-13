@@ -1,16 +1,16 @@
 mod icc_profiles;
-mod native_runtime;
 mod local_workbench;
-mod model_build_request;
-mod multipart_upload;
-mod owned_worker;
+mod mesh_delete;
 mod mesh_intersect;
 mod mesh_weld;
-mod mesh_delete;
-mod release_supervisor;
-mod render_inputs;
+mod model_build_request;
+mod multipart_upload;
+mod native_runtime;
 mod oidn;
+mod owned_worker;
+mod release_supervisor;
 mod release_zip;
+mod render_inputs;
 mod service_lock;
 mod upload_body;
 
@@ -33,12 +33,20 @@ fn watch_owner() {
 fn main() -> ExitCode {
     let args: Vec<_> = args_os().skip(1).collect();
     let worker = match args.as_slice() {
-        [command, log, topology @ ..] if command == "run-viewport-topology" && topology.len() == 3 =>
-            Some(owned_worker::run_native_viewport_topology(Path::new(log), topology)),
-        [command, executable, arguments @ ..] if command == "run-owned" =>
-            Some(owned_worker::run(None, executable, arguments).map_err(Into::into)),
-        [command, lock, executable, arguments @ ..] if command == "run-owned-geometry" =>
-            Some(owned_worker::run(Some(Path::new(lock)), executable, arguments).map_err(Into::into)),
+        [command, log, topology @ ..]
+            if command == "run-viewport-topology" && topology.len() == 3 =>
+        {
+            Some(owned_worker::run_native_viewport_topology(
+                Path::new(log),
+                topology,
+            ))
+        }
+        [command, executable, arguments @ ..] if command == "run-owned" => {
+            Some(owned_worker::run(None, executable, arguments).map_err(Into::into))
+        }
+        [command, lock, executable, arguments @ ..] if command == "run-owned-geometry" => Some(
+            owned_worker::run(Some(Path::new(lock)), executable, arguments).map_err(Into::into),
+        ),
         _ => None,
     };
     if let Some(result) = worker {
@@ -62,6 +70,7 @@ fn main() -> ExitCode {
         }
         [command] if command == "mesh-intersect" => mesh_intersect::run(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
         [command] if command == "mesh-delete" => mesh_delete::run(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
+        [command] if command == "mesh-assembly" => arachne_paint::object_edit::run(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
         [command] if command == "mesh-weld" => mesh_weld::run(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
         [command] if command == "verify-files" => file_checks::verify(io::stdin().lock(), io::stdout().lock()),
         [command] if command == "prepare-path-trace-input" =>
@@ -247,6 +256,19 @@ fn main() -> ExitCode {
             let axes = arachne_paint::ProofViews::text_axes(&request)?;
             serde_json::to_writer(io::stdout().lock(), &axes).map_err(Into::into)
         })(),
+        [command] if command == "uv-panels" => (|| {
+            let request: serde_json::Value = serde_json::from_reader(io::stdin().lock())?;
+            let slot = request["slot"].as_str().ok_or("缺少材质槽")?;
+            let regions: Vec<[f64; 4]> = serde_json::from_value(request["regions"].clone())?;
+            let limit: usize = serde_json::from_value(request["limit"].clone())?;
+            let view = arachne_paint::ProofViews::open(&request)?;
+            let mut measures = view.panels(slot, &regions, limit)?;
+            if let Some(axis)=request["mirror"].as_str(){
+                if regions.len()!=1{return Err("请选一块平面做镜像".into());}
+                measures["opposite"]=view.opposite(slot,&measures["regions"][0],axis)?;
+            }
+            serde_json::to_writer(io::stdout().lock(), &measures).map_err(Into::into)
+        })(),
         [command] if command == "uv-pick" =>
             arachne_paint::serve_uv_picks(io::stdin().lock(), io::BufWriter::new(io::stdout().lock())),
         [command, cache, material, hash @ ..] if command == "uv-guide" && hash.len() <= 1 => {
@@ -261,6 +283,11 @@ fn main() -> ExitCode {
             arachne_paint::stage_release_demo(Path::new(directory), Path::new(workspace), updated.to_str().unwrap_or_default(), io::stdout().lock()),
         [command, directory, data] if command == "install-release-demo" =>
             arachne_paint::install_release_demo(Path::new(directory), Path::new(data), io::stdout().lock()),
+        [command, kind, name, mode] if command == "primitive-glb" && mode == "--metric-uv" => {
+            let mut output = io::BufWriter::new(io::stdout().lock());
+            arachne_paint::write_editor_primitive_glb(kind.to_str().unwrap_or_default(), name.to_str().unwrap_or_default(), &mut output)
+                .and_then(|()| output.flush().map_err(Into::into))
+        }
         [command, kind, name] if command == "primitive-glb" => {
             let mut output = io::BufWriter::new(io::stdout().lock());
             arachne_paint::write_primitive_glb(kind.to_str().unwrap_or_default(), name.to_str().unwrap_or_default(), &mut output)

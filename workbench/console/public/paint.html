@@ -27,6 +27,9 @@
 <link rel="stylesheet" href="/uv-editor.css">
 <link rel="stylesheet" href="/windows-titlebar.css">
 <link rel="stylesheet" href="/paint-welcome.css">
+<link rel="stylesheet" href="/marking-dialog.css">
+<link rel="stylesheet" href="/arrange-dialog.css">
+<link rel="stylesheet" href="/assign-material.css">
 <script type="module" src="/windows-titlebar.mjs"></script>
 <link rel="icon" href="/arachne-icon.png" type="image/png">
 <script type="importmap">{"imports":{"three":"/vendor/three/build/three.module.js","three/addons/":"/vendor/three/examples/jsm/","three/examples/jsm/":"/vendor/three/examples/jsm/","three-gpu-pathtracer":"/vendor/three-gpu-pathtracer/build/index.module.js","three-mesh-bvh":"/vendor/three-mesh-bvh/build/index.module.js"}}</script>
@@ -162,6 +165,7 @@
       <button id="uv-eraser-tool" data-drawing-only type="button" title="橡皮擦 · E · Shift 拖动直线" aria-label="橡皮擦" aria-pressed="false">◇</button>
     </div>
     <button id="fill" title="新建填充层" aria-label="新建填充层">▧</button>
+    <button id="marking" title="新建精密标识" type="button" aria-label="新建精密标识" aria-haspopup="dialog"></button>
     <button id="paint-layer" title="新建材质绘制层" aria-label="新建材质绘制层">＋</button>
     <button id="decal" data-material-only title="在机体上放置贴花" aria-label="新建贴花层">▣</button>
     <button id="projection" data-material-only title="编辑历史顶视贴花" aria-label="编辑历史顶视贴花" aria-pressed="false">✥</button>

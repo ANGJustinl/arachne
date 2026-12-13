@@ -208,6 +208,13 @@ export function createObjectPropertyEditor({host,project,state={},onChange,error
   surface.open=true;surface.append(surfaceTitle,surfaceBody);root.insertBefore(surface,transform);
   const slot=el('select');slot.setAttribute('aria-label','物体材质槽');row(surfaceBody,'材质',slot);
   const singleSlot=row(surfaceBody,'材质',el('span','render-settings-readout'));
+  const assign=el('button','','指定材质…');assign.type='button';
+  assign.onclick=async()=>{
+    const scene=project.scene,target=getTarget();
+    if(!scene?.assignMaterial||scene.activeId!==target?.id)return;
+    try{await scene.assignMaterial(slot.value);}catch(error){message.textContent=error.message;}
+  };
+  surfaceBody.append(assign);
   const paintControls=el('div'),sourceControls=el('div');
   const paintLayer=row(paintControls,'当前图层',el('span','render-settings-readout'));
   const editLayer=el('button','','查看图层属性');editLayer.type='button';editLayer.onclick=openPaintLayers;
@@ -257,6 +264,8 @@ export function createObjectPropertyEditor({host,project,state={},onChange,error
     }
     const slots=current?.materials||[];
     surface.hidden=!slots.length;
+    assign.disabled=!scene?.assignMaterial||scene.activeId!==target?.id;
+    assign.title=scene?.mode==='edit'?'在面选择模式下为所选面指定材质':'给所选物体指定材质或创建独立副本';
     if(slots.length){
       const names=slots.map(item=>item.name);
       if(JSON.stringify(names)!==JSON.stringify([...slot.options].map(option=>option.value))){

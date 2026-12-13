@@ -924,3 +924,7 @@ input[type=checkbox]:not(#project-autosave):disabled{opacity:.4;cursor:default}
 
 .custom-select-menu .custom-select-group[hidden]{display:none}
 [data-render-phase][data-render-holdout]{background:repeating-conic-gradient(#424242 0% 25%,#2a2a2a 0% 50%) 0 0/16px 16px !important}
+
+#workspace .model-snapping:not([hidden]){display:inline-flex;align-items:center;gap:1px;flex:none}
+#workspace .model-snapping .area-icon-button{padding-inline:3px}
+#workspace .model-snapping button:last-child{width:16px;--menu-trigger-padding:0;--menu-chevron-position:center}

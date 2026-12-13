@@ -43,6 +43,7 @@ import {checkSourceMaterials,editSourceMaterial,checkProjector,processPreviewReq
   validateMaterialStackProperties,materialStackSchema,applyMaterialLayers,validateStrokeStorage,processTextureSets,processMaterialDelivery,
   processPaintFingerprint} from './public/uv-selection-geometry.mjs';
 import {layerLockOwner,materialMaskFields} from './public/paint-layer-tree.mjs';
+import {markingLayer} from './public/marking-layer.mjs';
 import {applyMaterialLayerArrangement,editMaterialProperties,planMaterialLayers} from './public/material-layer-plan.mjs';
 import {imageSelectionFields,uvShapePayload} from './public/uv-selection-region.mjs';
 import {isStrokeBlock,strokeStorageEntry} from './public/stroke-blocks.mjs';
@@ -181,8 +182,8 @@ function applyTextureSet(doc,operation,compact,seeds,registered,created){
   const scoped=scopedTextureSet(doc,name);
   applySlotEdit(scoped);
   if(scoped.paint.layers.length||scoped.paint.materialGraph){
-    const {base,layers,materialGraph}=scoped.paint;
-    doc.paint.textureSets[name]={base,layers,...(materialGraph?{materialGraph}:{})};
+    const {base,baseChannels,layers,materialGraph}=scoped.paint;
+    doc.paint.textureSets[name]={base,layers,...(baseChannels?{baseChannels}:{}),...(materialGraph?{materialGraph}:{})};
   }
   else{
     delete doc.paint.textureSets[name];
@@ -318,6 +319,27 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       p.layers=applyMaterialLayerArrangement(p.layers,plan);
       continue;
     }
+    if(op==='updateMark'){
+      fields(o,['op','id','stroke','convert','patch']);
+      const item=p.layers.find(layer=>layer.id===id);
+      const target=markingLayer(item,p,next.source.material);
+      if(!target)throw Error('请选择精密标识或仅含一个实心 UV 选区的填充层');
+      requireUnlocked(p.layers,item);
+      if(target.blocked)throw Error(target.blocked);
+      if(target.convert!==(o.convert===true))throw Error('替换原有 UV 选区需要明确选择「转换为标识」');
+      if(!o.stroke?.marking)throw Error('缺少精密标识参数');
+      validatePaintStroke(o.stroke,true);
+      if(patch!==undefined){
+        fields(patch,['name','values']);
+        const changes={...patch};
+        if(patch.values!==undefined)changes.values={...item.values,...fields(patch.values,['color','metallic','roughness'])};
+        const edit=editMaterialProperties('materialUpdate',p.layers,{targetId:id},changes,item);
+        Object.assign(item,edit.fields);
+      }
+      item.maskStrokes[0]=o.stroke;
+      created?.push(item);
+      continue;
+    }
     if(op==='remove'){
       const plan=planMaterialLayers('materialRemove',p.layers,{targetId:id});
       p.layers=applyMaterialLayerArrangement(p.layers,plan);
@@ -387,6 +409,7 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       continue;
     }
     if(op==='stroke'){
+      if(o.stroke?.marking)throw Error('精密标识需要独立填充层');
       const {index,field,mask}=planMaterialLayers('materialStroke',p.layers,{targetId:id,selection:o.target});
       validatePaintStroke(o.stroke,mask);
       (p.layers[index][field]??=[]).push(o.stroke);
@@ -407,6 +430,19 @@ export function applyPlacedMaterial(doc,materialId,placement){
 }
 // Only new UV text and explicit re-fits adopt the current surface metric.
 // Content edits keep the saved transform, including on older projects.
+export async function measurePanels(doc,{revision,slot=doc.source.material,regions=[],limit=0,mirror}){
+  if(revision!==doc.revision)throw revisionError(doc);
+  if(doc.source.format!=='glb')throw Error('测量印刷面需要 GLB 模型');
+  if(typeof slot!=='string'||!slot||!Array.isArray(regions)||regions.length>128||
+    !Number.isInteger(limit)||!ranged(limit,0,512)||regions.some(r=>!Array.isArray(r)||r.length!==4||!r.every(unit)))
+    throw Error('请指定有效的标识区域与材质槽');
+  if(mirror!==undefined&&(regions.length!==1||!['x','y','z'].includes(mirror)))throw Error('请选择一块平面和镜像轴');
+  const output=await runPaintToolJson(['uv-panels'],'无法测量模型表面',{
+    input:{source:doc.source,modeling:doc.modeling,slot,regions,limit,mirror}
+  });
+  return JSON.parse(output);
+}
+
 async function textAxes(doc,places){
   if(!places.length||doc.source?.format!=='glb')return [];
   const points=places.map(place=>{
@@ -436,7 +472,7 @@ async function drawWithLabels(doc,{revision,operations},preview){
   async function prepare(index){
     for(;index<operations.length;index++){
       const item=operations[index];
-      if(item.op==='textureSet'&&item.name===doc.source.material&&item.edit?.op==='addMasked'){
+      if(item.op==='textureSet'&&item.name===doc.source.material&&['addMasked','updateMark'].includes(item.edit?.op)){
         edits.push(item);
         continue;
       }
@@ -580,10 +616,11 @@ function liveDraftOperations(doc,operation,operations,imageDocumentId){
   const hasBatch=operations!==undefined;
   if(!operation&&!hasBatch)return [];
   const item=operation?.op==='update'?doc.paint.layers.find(layer=>layer.id===operation.id):null;
+  const header=o=>({...strokeHeader(o),kind:o?.kind,hasMarking:!!o?.stroke?.marking});
   processPreviewRequest({check:'drafts',documentId:imageDocumentId,inDocument:imageDocumentId!==undefined,hasBatch,
-    operation:operation?{...strokeHeader(operation),kind:operation.kind,library:operation.library,
+    operation:operation?{...header(operation),library:operation.library,
       keys:Object.keys(operation.patch||{})}:undefined,
-    batch:Array.isArray(operations)&&operations.length<=imageStrokeQueueLimit?operations.map(strokeHeader):null,
+    batch:Array.isArray(operations)&&operations.length<=imageStrokeQueueLimit?operations.map(header):null,
     layer:item?{kind:item.kind,projected:!!item.projector,uv:item.space==='uv'}:null,
     registeredMaterial:operation?.op==='library'&&Object.hasOwn(doc.paint.materials??{},operation.id),
     channels:operation?.op==='base'||operation?.op==='baseChannels'?channels:undefined});

@@ -98,7 +98,7 @@ export async function editProjectMesh(doc,request){
     const signal=AbortSignal.timeout(WORKER_TIMEOUT);
     const {file}=await registeredViewportModel(doc,{signal});
     const readUV=request.preview&&typeof request.uvMaterial==='string';
-    const baked=doc.modeling?.steps?.length&&!request.history&&!readUV?await writeModelGlb(doc,{revision:doc.revision},dir,signal):null;
+    const baked=doc.modeling?.steps?.length&&!request.history&&(!readUV||request.uvInspect===true)?await writeModelGlb(doc,{revision:doc.revision},dir,signal):null;
     const output=dir&&!request.preview&&!request.history?path.join(dir,'edited.glb'):null;
     const result=await runMeshJob({file,request,output,baked});
     if(readUV||request.preview&&request.operation?.type==='uvAtlas')return result;
@@ -115,7 +115,7 @@ export async function editProjectMesh(doc,request){
     if(weldStart!=null&&!result.selection)return {revision:doc.revision,mergedCount:0};
     if(weldStart!=null&&request.index!=null&&result.index!==request.index)throw Error('只能调整最后一次焊接');
     const saved=await registerMeshEdit(doc,doc.revision,output,dir,weldStart,
-      result.transfer&&{...result.transfer,material:request.operation.material});
+      result.transfer&&{...result.transfer,material:request.operation.material},result.copies,result.materialCopies);
     return {...saved,meshSelection:result.selection,mergedCount:result.mergedCount,meshStepIndex:result.index};
   }finally{if(dir)await fs.rm(dir,{recursive:true,force:true});}
 }

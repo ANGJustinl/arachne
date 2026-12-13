@@ -1,9 +1,15 @@
 //! Preserve glyph proportions on a locally orthogonal, non-uniform UV map.
 //! Return a relative scale only: the caller fits the raster inside its original box.
-use crate::mesh_vectors::{difference, dot, Triangle};
+use crate::mesh_vectors::{difference, dot, Point, Triangle};
 use crate::registration_surface::Surface;
 
-fn stretch(uv: [[f64; 2]; 3], xyz: Triangle, [u, v]: [f64; 2]) -> Option<f64> {
+// Derivatives in model space per unit of U and V. Text samples one point,
+// panel measurements use the same basis across the whole clipped surface.
+pub(crate) fn basis(
+    uv: [[f64; 2]; 3],
+    xyz: Triangle,
+    sample: Option<[f64; 2]>,
+) -> Option<[Point; 2]> {
     let [[x, y], b, c] = uv;
     let (du, dv) = (b[0] - x, b[1] - y);
     let (eu, ev) = (c[0] - x, c[1] - y);
@@ -11,16 +17,22 @@ fn stretch(uv: [[f64; 2]; 3], xyz: Triangle, [u, v]: [f64; 2]) -> Option<f64> {
     if det.abs() < 1e-14 {
         return None;
     }
-    let p = ((u - x) * ev - (v - y) * eu) / det;
-    let q = ((v - y) * du - (u - x) * dv) / det;
-    if p < -1e-8 || q < -1e-8 || p + q > 1.00000001 {
-        return None;
+    if let Some([u, v]) = sample {
+        let p = ((u - x) * ev - (v - y) * eu) / det;
+        let q = ((v - y) * du - (u - x) * dv) / det;
+        if p < -1e-8 || q < -1e-8 || p + q > 1.00000001 {
+            return None;
+        }
     }
     let a = difference(xyz[1], xyz[0]);
     let b = difference(xyz[2], xyz[0]);
-    // Both derivatives have the same determinant denominator, which cancels.
-    let tu = std::array::from_fn(|i| a[i] * ev - b[i] * dv);
-    let tv = std::array::from_fn(|i| b[i] * du - a[i] * eu);
+    let tu = std::array::from_fn(|i| (a[i] * ev - b[i] * dv) / det);
+    let tv = std::array::from_fn(|i| (b[i] * du - a[i] * eu) / det);
+    Some([tu, tv])
+}
+
+fn stretch(uv: [[f64; 2]; 3], xyz: Triangle, sample: [f64; 2]) -> Option<f64> {
+    let [tu, tv] = basis(uv, xyz, Some(sample))?;
     let (lu, lv) = (dot(tu, tu).sqrt(), dot(tv, tv).sqrt());
     // Two scale factors cannot undo severe shear.
     if lu == 0. || lv == 0. || dot(tu, tv).abs() > 0.15 * lu * lv {

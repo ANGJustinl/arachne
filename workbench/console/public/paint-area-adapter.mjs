@@ -22,7 +22,7 @@ export function setupPaintAreas(hooks){
   const layerActions=$('drawing-layer-actions');
   const channelControl=$('layer-channel').closest('.custom-select')||$('layer-channel');
   layerActions.prepend(channelControl);
-  for(const id of ['paint-layer','fill','add-folder'])layerActions.append($(id));
+  for(const id of ['paint-layer','fill','marking','add-folder'])layerActions.append($(id));
   chromeButton($('add-folder'),'folder','新建文件夹');
   $('add-folder').title='新建文件夹 · ⌘G';
   $('apply-asset').textContent='应用到材质图层';
@@ -203,6 +203,7 @@ export function setupPaintAreas(hooks){
     clearLayerIsolation:hooks.clearLayerIsolation,
     retryPreview:async()=>{const doc=project.document;if(doc.modeling?.steps?.length)await write(()=>hooks.api('/api/projects/'+doc.id+'/paint/model-prepare',{revision:doc.revision}));activePreview().retryDetail();},
     applyLibraryFill:hooks.applyLibraryFill,fillDestination:hooks.fillDestination,prepareSmartApply:hooks.prepareSmartApply,materialLayerOperation:hooks.materialLayerOperation,canAddMaterialLayer:hooks.canAddMaterialLayer,
+    openMarking:hooks.openMarking,
     placeSourceMark:(origin,name,image,projector)=>write(()=>hooks.api('/api/projects/'+origin.id+'/paint/source-mark',{revision:origin.revision,name,image,projector})),
     validateSurface:async(hit,origin)=>{const r=await fetch('/api/projects/'+origin.id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:origin.revision,pickUv:[hit.u,hit.v]})});if(!r.ok)throw Error('工程表面已变化，请重新放置贴花');const [code]=new Uint8Array(await r.arrayBuffer());if(code!==0)throw Error('此落点属于保护区、共享 UV 或不可写区域');},
     saveModel:(modeling,origin)=>write(()=>hooks.api('/api/projects/'+origin.id+'/paint/model',{revision:origin.revision,modeling})),

@@ -1,12 +1,12 @@
 //! Model transform deltas and viewport guide clipping.
 
+use super::model_bounds::expand;
 use crate::{
     draft::round_for_drag,
     mesh_vectors::{difference, dot, Point},
     model_edit_selection::VertexKey,
     model_matrix::{multiply, rotation, solve, Matrix, IDENTITY},
 };
-use super::model_bounds::expand;
 use std::{
     collections::HashSet,
     slice::{from_raw_parts, from_raw_parts_mut},
@@ -350,10 +350,16 @@ pub unsafe extern "C" fn open_model_vertex_drag(
     let original = unsafe { from_raw_parts(input, rows) }.to_vec();
     let preview = original.clone();
     let mut selected: Vec<_> = unsafe { from_raw_parts(indices, count) }
-        .iter().map(|&index| (index - first) as usize).collect();
+        .iter()
+        .map(|&index| (index - first) as usize)
+        .collect();
     selected.sort_unstable();
     selected.dedup();
-    Box::new(ModelVertexDrag { original, preview, selected })
+    Box::new(ModelVertexDrag {
+        original,
+        preview,
+        selected,
+    })
 }
 
 fn write_vertex_drag<const AFFINE: bool>(
@@ -507,6 +513,7 @@ pub(super) fn update_model_pointer(
     exclude: bool,
     shift: bool,
     ctrl: bool,
+    increment: f64,
     perspective: bool,
 ) {
     let frame = rotation(pointer.orientation);
@@ -518,11 +525,12 @@ pub(super) fn update_model_pointer(
         if !ctrl {
             return value;
         }
-        let step = match (action, shift) {
-            (1, true) => 1.0,
-            (1, false) => 5.0,
-            (_, true) => 0.01,
-            _ => 0.1,
+        let step = if !shift {
+            increment
+        } else if action == 1 {
+            increment.min(1.)
+        } else {
+            increment * 0.1
         };
         round_for_drag(value / step) * step
     };

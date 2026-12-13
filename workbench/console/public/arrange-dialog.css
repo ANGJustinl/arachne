@@ -1,0 +1,30 @@
+dialog.arrange-dialog{
+  position:fixed;inset:auto;margin:0;padding:13px;width:min(321px,calc(100vw - 16px));
+  max-height:calc(100dvh - 16px);border:0;border-radius:8px;background:#292929;
+  color:#e2e2e2;font:12px var(--ui-font);box-shadow:0 10px 45px #0009,0 2px 6px #0006;
+}
+.arrange-dialog::backdrop{background:#0909091f}
+.arrange-dialog [hidden]{display:none!important}
+.arrange-dialog form{display:flex;flex-direction:column;gap:9px;margin:0}
+.arrange-dialog :is(.arrange-title,.arrange-actions,.arrange-row,.arrange-options,.arrange-actions label){display:flex;align-items:center;gap:6px}
+.arrange-dialog .arrange-title strong{font-size:14px;font-weight:600}
+.arrange-title span{color:#aaa;flex:1}
+.arrange-dialog .arrange-title button{width:21px;height:21px;padding:0;background:none}
+.arrange-dialog .arrange-title svg{width:15px}
+.arrange-dialog b{font-weight:400;flex:0 0 39px;padding-left:2px;color:#c8c8c8}
+.arrange-dialog .arrange-options{flex:1;gap:2px}
+.arrange-dialog button,.arrange-dialog input[type=number]{
+  background:#3a3a3a;border:none;border-radius:4px;color:#ddd;
+  padding:3px 8px;height:27px;font-size:12px;box-shadow:none;outline:none
+}
+.arrange-dialog button:hover:enabled,.arrange-dialog button:focus-visible{background:#505050}
+.arrange-dialog button:disabled{opacity:.45}
+.arrange-dialog .arrange-options button{flex:1;padding:0 3px}
+.arrange-dialog :is(button.primary,button[aria-pressed=true]):enabled{background:var(--chrome-accent);color:white}
+.arrange-dialog :is(button.primary,button[aria-pressed=true]):hover:enabled{background:var(--chrome-accent-hover)}
+.arrange-dialog .arrange-actions button{width:65px}
+.arrange-dialog .arrange-actions label{margin-right:auto;color:#ccc}
+.arrange-dialog .arrange-row :is(.custom-select,input,.workspace-range){flex:1;min-width:0}
+.arrange-dialog .custom-select-button{width:100%;justify-content:space-between}
+.arrange-dialog output{display:block;min-height:19px;color:#b3c7e6;line-height:1.45}
+.arrange-dialog output.is-error{color:#ffb080}

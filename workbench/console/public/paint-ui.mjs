@@ -60,6 +60,8 @@ import {enhanceSelectMenu,setSelectValue,syncSelectMenu} from './paint-select.mj
 import {scrubNumber} from './studio-fields.mjs';
 import {channelMenuIcon,decorateWorkspaceButtons,workspaceIcons} from './workspace-icons.mjs';
 import {layerParent,layerChildren,layerIsVisible,layerLockOwner,materialLayerRows,paintAnchorSources,hasMaterialMask as hasLayerMask} from './paint-layer-tree.mjs';
+import {showMarkingDialog} from './marking-dialog.mjs';
+import {markingLayer,markKinds} from './marking-layer.mjs';
 import {libraryFill,materialDragType} from './smart-material-placement.mjs';
 import {createMaterialLayerDrag,materialLayerDrop} from './material-layer-drag.mjs';
 import {navigationCommand,laptopViewCommand,setNavigationPreferences,projectionCamera} from './viewport-navigation.mjs';
@@ -116,7 +118,7 @@ const canvasAssetSizes=new Map();
 let approvedPreviewId=null,approvedRenderSettings=null,propertyDraft=null,pendingBackupId=null;
 let collapsedFolders=new Set(),revealedDrop=null;
 const areaButtons=[...document.querySelectorAll('[data-area-mode]')];
-const addLayerControls=['fill','paint-layer','add-folder','decal','uv-text-tool'].map($);
+const addLayerControls=['fill','paint-layer','marking','add-folder','decal','uv-text-tool'].map($);
 const lockOwner=layer=>doc&&layerLockOwner(doc.paint.layers,layer);
 const canAddLayer=()=>doc&&!lockOwner(selectedFolder());
 let layerSelectionGeneration=0,displacedLayer=null;
@@ -1056,6 +1058,7 @@ function renderProperties(form=$('properties'),scope=null){
     };
     actions.append(
       makeBtn('新建填充层','fillLayer',()=>void run(()=>addAndSelect(materialLayerOperation('fill')))),
+      makeBtn('精密标识…','marking',()=>openMarking()),
       makeBtn('新建绘制层','brush',()=>void run(async()=>{
         const docId=doc.id,existing=new Set(doc.paint.layers.map(item=>item.id));
         const result=await addAndSelect(materialLayerOperation('paint'));
@@ -1165,6 +1168,18 @@ function renderProperties(form=$('properties'),scope=null){
     type:maskTarget?'蒙版':({fill:'填充',paint:'绘制',decal:'投影',group:'文件夹'}[l?.kind]||'填充'),
     icon:maskTarget?'mask':({paint:'brush',decal:'image',group:'fillLayer'}[l?.kind]||'fillLayer'),
     scope:undefined});
+  const marking=markingLayer(l,doc.paint,doc.source.material);
+  if(marking){
+    const info=marking.request?.mark;
+    const button=localButton('',()=>{checkTarget();openMarking({layer:l});});
+    button.className='marking-edit-action';
+    button.disabled=!!lockOwner(l)||!!marking.blocked;
+    button.innerHTML=workspaceIcons.marking;
+    button.append(element('span',info?'编辑精密标识…':'转换为精密标识…'));
+    if(info)button.append(element('small',markKinds[info.kind]));
+    if(marking.blocked)button.title=marking.blocked;
+    form.append(button);
+  }
   function addMaskProperties(){
     const mask=propertySection(form,maskTarget?'mask-edit':'mask','蒙版',{open:maskTarget,hint:hasLayerMask(l)?'已添加':undefined});
     if(l.mask&&doc.paint.assets[l.mask]){
@@ -2235,6 +2250,7 @@ function openMaterialLayerMenu(event,id,rename=startLayerRename,view=layerPlacem
     const createLayer=kind=>selectNewLayers([materialLayerOperation(kind)],view);
     materialLayerMenu.open(event,'新建材质图层',[
       edit('新建填充层','fillLayer',()=>createLayer('fill'),canAdd),
+      {label:'新建精密标识…',icon:'marking',enabled:canAdd,run:guard(()=>openMarking())},
       edit('新建材质绘制层','brush',async()=>{
         const docId=doc.id,existing=new Set(doc.paint.layers.map(l=>l.id));
         const result=await createLayer('paint');
@@ -2264,6 +2280,9 @@ function openMaterialLayerMenu(event,id,rename=startLayerRename,view=layerPlacem
     edit('隐藏所选图层','hidden',()=>command(ids.map(id=>({op:'update',id,patch:{visible:false}}))),items.some(layer=>layer.visible)),
     edit('显示所选图层','eye',()=>command(ids.map(id=>({op:'update',id,patch:{visible:true}}))),items.some(layer=>!layer.visible))];
   if(single){
+    const target=markingLayer(single,doc.paint,doc.source.material);
+    if(target)actions.unshift(name(target.convert?'转换为精密标识…':'编辑精密标识…','marking',
+      ()=>openMarking({layer:single}),editable&&!target.blocked));
     actions.push(name(isolatedLayerId===single.id?'退出图层独显':'独显图层','eye',()=>toggleLayerIsolation(single),true,menuShortcut('Alt+点击眼睛')));
     const owner=lockOwner(single),inheritedLock=!!owner&&owner!==single;
     actions.push(edit(single.locked?'解锁图层':'锁定图层',single.locked?'unlock':'lock',
@@ -3032,6 +3051,20 @@ async function applyLibraryFill(id){
   if(saved&&doc.id===before.id&&selected&&!before.paint.layers.some(layer=>layer.id===selected))reveal(selected,parentId);
   return saved;
 }
+function openMarking({layer,regions,slot}={}){
+  if(!doc||!areaSystem||busy||savingImageStroke)return;
+  const project=areaSystem.project;
+  if(project.document?.id!==doc.id||project.document.revision!==doc.revision)return;
+  slot??=doc.source.material;
+  const primary=slot===doc.source.material,stack=primary?doc.paint:doc.paint.textureSets?.[slot];
+  const folder=primary&&!layer?fillDestination('创建标识'):{};
+  const owner=layer&&layerLockOwner(stack.layers,layer);
+  if(owner||folder.locked){$('status').textContent=owner?'「'+owner.name+'」已锁定':folder.description;return;}
+  try{
+    showMarkingDialog({project,slot,layer,regions,api,parentId:folder.parentId,
+      foreground:paintColors.pair('paint').foreground,onSaved:captureLayerReveal()});
+  }catch(error){$('status').textContent=error.message;}
+}
 function materialLayerOperation(kind){
   const target=kind==='fill'?libraryUI.visibleTarget():null;
   const operation={op:'add',kind,parentId:selectedParent()};
@@ -3064,6 +3097,7 @@ async function selectNewLayers(operations,view){
 function groupSelection(){return addAndSelect({op:'group',ids:[...selection]});}
 function duplicateSelection(){return addAndSelect(...[...selection].map(id=>({op:'duplicate',id})));}
 $('add-folder').onclick=()=>run(()=>addAndSelect(materialLayerOperation('group')));
+$('marking').onclick=()=>openMarking();
 $('fill').onclick=()=>run(()=>addAndSelect(materialLayerOperation('fill')));
 $('paint-layer').onclick=()=>run(async()=>{
   const id=doc.id,existing=new Set(doc.paint.layers.map(layer=>layer.id));
@@ -4229,7 +4263,7 @@ decorateWorkspaceButtons(document,{
   '#uv-transform-tool':'transform','#uv-text-tool':'text','#surface-orbit':'hand',
   '#uv-zoom-tool':'search',
   '#surface-paint':'brush','#surface-sample':'eyedropper','#surface-mask':'mask',
-  '#uv-eraser-tool':'eraser','#fill':'fillLayer','#paint-layer':'brush','#asset-view':'image',
+  '#uv-eraser-tool':'eraser','#fill':'fillLayer','#marking':'marking','#paint-layer':'brush','#asset-view':'image',
   '#add-layer-effect':'wand','#add-layer-mask':'mask','#delete-material-layer':'trash',
   '#uv-locate':'focus','#uv-pin-clear':'close','#toggle-layer-search':'search'
 });
@@ -4258,7 +4292,7 @@ areaSystem=setupPaintAreas({read:()=>doc,initial:workArea,restoreActive:preferen
   draft:op=>liveView.update(op),preferences:()=>preferences,
   selectLayer:id=>{setSelection(id?[id]:[]);render();},layerId:()=>selected,
   applyLibraryFill,fillDestination,prepareSmartApply,travelWithLayerSelection,layerPlacementView,mountLayerList,layerSelection:()=>[...selection],openMaterialLayerMenu,bindMaterialLayerDrag:materialLayerDrag.bind,bindMaterialStackEnd:materialLayerDrag.bindStackEnd,
-  selectMaterialLayer:selectMaterialLayerById,selectSurfaceTarget,materialLayerOperation,canAddMaterialLayer:canAddLayer,
+  selectMaterialLayer:selectMaterialLayerById,selectSurfaceTarget,materialLayerOperation,openMarking,canAddMaterialLayer:canAddLayer,
   selectResource:t=>libraryUI.select(t.library,t.id),resource:()=>libraryUI.target(),
   mountLibraryView:libraryUI.mountView,libraryView:libraryUI.getView,
   foreground:()=>paintColors.pair('paint').foreground,setForeground:color=>changePaintColors(()=>paintColors.set('paint','foreground',color),'paint'),

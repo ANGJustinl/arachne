@@ -71,6 +71,20 @@ fn brush_tip(tip: &Value, image: bool, uv: bool, path: bool) -> Result<(), &'sta
     Ok(())
 }
 
+// Native and WebAssembly sin/cos can differ in the last decimal place.
+fn matching_geometry(saved: &Value, expected: &Value) -> bool {
+    match (saved, expected) {
+        (Value::Null, Value::Null) => true,
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| matching_geometry(x, y))
+        }
+        _ => saved
+            .as_f64()
+            .zip(expected.as_f64())
+            .is_some_and(|(a, b)| (a - b).abs() <= 1e-8),
+    }
+}
+
 fn validate(request: Request) -> Result<bool, &'static str> {
     let Request {
         stroke,
@@ -123,7 +137,23 @@ fn validate(request: Request) -> Result<bool, &'static str> {
     };
     let uv = stroke["uv"] == true;
     if stroke.get("rect").is_some() {
-        fields(&stroke, |key| common(key) || key == "rect")?;
+        fields(&stroke, |key| {
+            common(key) || key == "rect" || mask && !image && key == "marking"
+        })?;
+        if let Some(meta) = stroke.get("marking") {
+            // The normal UV polygon remains the render source, including in
+            // saved projects. Only valid layouts can be reopened for editing.
+            let plan = super::marking::layout(meta).map_err(|_| "标识参数无效")?;
+            if ["rect", "regions", "polygon"]
+                .iter()
+                .any(|&k| !matching_geometry(&stroke[k], &plan["stroke"][k]))
+                || stroke.get("feather").is_some()
+                || stroke["value"].as_f64() != Some(1.)
+                || stroke["opacity"].as_f64() != Some(1.)
+            {
+                return Err("标识蒙版与布局不一致");
+            }
+        }
         if !uv
             || clipped_shape(&stroke, "rect", image).is_none()
             || !unit(&stroke["opacity"])
@@ -204,10 +234,17 @@ pub(super) fn validate_saved_material(mut stroke: Value, mask: bool) -> Result<(
         let count = stamps.as_array().map(Vec::len);
         Some(std::mem::replace(stamps, json!(count)))
     });
-    if validate(Request { stroke, mask, image: false })? {
+    if validate(Request {
+        stroke,
+        mask,
+        image: false,
+    })? {
         let stamps = stamps.as_ref().and_then(Value::as_array).ok_or(BRUSH)?;
         for stamp in stamps {
-            let samples = stamp.as_array().filter(|stamp| stamp.len() <= 7).ok_or(BRUSH)?;
+            let samples = stamp
+                .as_array()
+                .filter(|stamp| stamp.len() <= 7)
+                .ok_or(BRUSH)?;
             let mut values = [0.0; 7];
             for (value, sample) in values.iter_mut().zip(samples) {
                 *value = sample.as_f64().ok_or(BRUSH)?;
