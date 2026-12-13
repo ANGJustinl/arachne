@@ -197,6 +197,33 @@ fn draw_tile(
     Ok(tile)
 }
 
+struct RasterText {
+    png: Vec<u8>,
+    origin: [i64; 2],
+    baseline: i64,
+}
+
+impl RasterText {
+    // Measure actual ink, not the font's advance (V and N have different bearings).
+    fn anchor(&self) -> GlyphResult<[f64; 2]> {
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&self.png)).read_info()?;
+        let (w, h) = reader.info().size();
+        let mut left = w as usize;
+        while let Some(row) = reader.next_row()? {
+            if let Some(x) = row.data().chunks_exact(4).position(|p| p[3] >= 128) {
+                left = left.min(x);
+            }
+        }
+        if left == w as usize {
+            return Err(EMPTY.into());
+        }
+        Ok([
+            left as f64 - f64::from(w) / 2.,
+            self.baseline as f64 - f64::from(h) / 2.,
+        ])
+    }
+}
+
 fn modern(
     style: Style,
     lib: &Library,
@@ -204,7 +231,7 @@ fn modern(
     fallback: &GlyphFont,
     coverage: Option<&[u32]>,
     private_font: bool,
-) -> GlyphResult<(Vec<u8>, [i64; 2])> {
+) -> GlyphResult<RasterText> {
     if private_font {
         let missing = text_flow::missing_glyphs(&style.content, coverage.unwrap_or_default());
         if !missing.is_empty() {
@@ -330,10 +357,14 @@ fn modern(
         gradient.as_ref(),
     )
     .ok_or(EMPTY)??;
-    Ok((png, [-canvas.left, -canvas.top]))
+    Ok(RasterText {
+        png,
+        origin: [-canvas.left, -canvas.top],
+        baseline: ascent as i64 - canvas.top,
+    })
 }
 
-fn legacy(style: Style, lib: &Library, font: &GlyphFont) -> GlyphResult<(Vec<u8>, [i64; 2])> {
+fn legacy(style: Style, lib: &Library, font: &GlyphFont) -> GlyphResult<RasterText> {
     let size = f64::from(style.font_size);
     let mut runs: Vec<_> = style
         .content
@@ -408,7 +439,11 @@ fn legacy(style: Style, lib: &Library, font: &GlyphFont) -> GlyphResult<(Vec<u8>
         }
         Ok(())
     })?;
-    Ok((png, origin))
+    Ok(RasterText {
+        png,
+        origin,
+        baseline: -canvas.top,
+    })
 }
 
 pub fn prepare_text_asset(
@@ -416,7 +451,8 @@ pub fn prepare_text_asset(
     fallback: &Path,
     primary: &Path,
     previous: Option<(&Path, &str)>,
-) -> GlyphResult<Option<([i64; 2], crate::asset_png::Asset)>> {
+    anchor_style: Option<&Path>,
+) -> GlyphResult<Option<serde_json::Value>> {
     // The caller supplies a previous asset only for unchanged editable text.
     if let Some((file, expected)) = previous {
         match crate::file_hash::file_sha256(file) {
@@ -428,11 +464,24 @@ pub fn prepare_text_asset(
     }
     let folder = config.parent().ok_or("文字贴图暂存路径无效")?;
     let output = folder.join("text.png");
-    let origin = write_text_asset(config, fallback, primary, &output)?;
+    let raster = render_text(config, fallback, primary)?;
+    let anchors = if let Some(old) = anchor_style {
+        Some([
+            render_text(old, fallback, primary)?.anchor()?,
+            raster.anchor()?,
+        ])
+    } else {
+        None
+    };
+    fs::write(&output, &raster.png)?;
     if fs::metadata(&output)?.len() > 24 * 1024 * 1024 {
         return Err("素材须为完整的 PNG，且不超过 24 MiB 和 8192 像素宽高".into());
     }
-    Ok(Some((origin, crate::asset_png::stage_project_png(&output, folder)?)))
+    let mut result = serde_json::json!({"origin":raster.origin,"asset":crate::asset_png::stage_project_png(&output, folder)?});
+    if let Some(anchors) = anchors {
+        result["anchors"] = serde_json::json!(anchors);
+    }
+    Ok(Some(result))
 }
 
 pub fn write_text_asset(
@@ -441,6 +490,12 @@ pub fn write_text_asset(
     primary: &Path,
     output: &Path,
 ) -> GlyphResult<[i64; 2]> {
+    let raster = render_text(config, fallback, primary)?;
+    fs::write(output, raster.png)?;
+    Ok(raster.origin)
+}
+
+fn render_text(config: &Path, fallback: &Path, primary: &Path) -> GlyphResult<RasterText> {
     let style: Style = serde_json::from_slice(&fs::read(config)?)?;
     if !(16..=512).contains(&style.font_size)
         || style.content.trim().is_empty()
@@ -474,10 +529,10 @@ pub fn write_text_asset(
         style.font_size,
         &[f64::from(fallback_weight)],
     )?;
-    let (bytes, origin) = if old {
-        legacy(style, &lib, &fallback_face)?
+    if old {
+        legacy(style, &lib, &fallback_face)
     } else if primary == fallback {
-        modern(style, &lib, &fallback_face, &fallback_face, None, false)?
+        modern(style, &lib, &fallback_face, &fallback_face, None, false)
     } else {
         let bytes = fs::read(primary)?;
         let (coverage, axes) = layout_font(&bytes, &style.content, f64::from(style.weight))?;
@@ -486,8 +541,6 @@ pub fn write_text_asset(
             .file_name()
             .and_then(|name| name.to_str())
             .is_some_and(|name| name.starts_with("font-"));
-        modern(style, &lib, &font, &fallback_face, Some(&coverage), private)?
-    };
-    fs::write(output, bytes)?;
-    Ok(origin)
+        modern(style, &lib, &font, &fallback_face, Some(&coverage), private)
+    }
 }

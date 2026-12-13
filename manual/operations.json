@@ -127,6 +127,39 @@
         "unpaintedSlots",
         "preview"
       ]
+    },
+    {
+      "id": "findText",
+      "development": true,
+      "command": "arachne --project PROJECT_ID material layers --slot Porcelain --kind text --contains A12 --region 0.63,0.24,0.76,0.39 --fields id,color,bounds --brief",
+      "requires": [
+        "M-01 working copy after fitText"
+      ],
+      "verify": [
+        "layers[].id",
+        "layers[].color",
+        "layers[].bounds",
+        "remainingLayers"
+      ]
+    },
+    {
+      "id": "checkPaint",
+      "development": true,
+      "command": "arachne --project PROJECT_ID check --baseline BASE_ID --regions regions.json --size 2048 --color \"#60D9C5\" --count panel=1 --text panel=A12 --json",
+      "requires": [
+        "M-01 working copy after uvDraw and fitText",
+        "BASE_ID is a separately opened unpainted copy",
+        "regions.json from the CLI guide"
+      ],
+      "verify": [
+        "passed",
+        "protectedPixelsChanged",
+        "maxDelta",
+        "checks.panel"
+      ],
+      "onFailure": [
+        "Exit 6 includes a report on stdout. Review each failed check before editing."
+      ]
     }
   ]
 }

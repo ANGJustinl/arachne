@@ -222,14 +222,18 @@ fn main() -> ExitCode {
             arachne_paint::write_desktop_ico(Path::new(png), Path::new(ico)),
         [command, style, fallback, primary, previous @ ..] if command == "prepare-text-asset"
             && matches!(previous.len(), 0 | 2) => {
-            let previous = match previous {
-                [file, digest] => Some((Path::new(file), digest.to_str().unwrap_or_default())),
+            let anchor = match previous {
+                [flag, path] if flag == "--anchor" => Some(Path::new(path)),
                 _ => None,
             };
-            arachne_paint::prepare_text_asset(Path::new(style), Path::new(fallback), Path::new(primary), previous)
+            let previous = match previous {
+                [file, digest] if anchor.is_none() => Some((Path::new(file), digest.to_str().unwrap_or_default())),
+                _ => None,
+            };
+            arachne_paint::prepare_text_asset(Path::new(style), Path::new(fallback), Path::new(primary), previous, anchor)
                 .and_then(|prepared| {
                     let result = match prepared {
-                        Some((origin, asset)) => serde_json::json!({"origin":origin,"asset":asset}),
+                        Some(result) => result,
                         None => serde_json::json!({"reusePrevious":true}),
                     };
                     serde_json::to_writer(io::stdout().lock(), &result).map_err(Into::into)

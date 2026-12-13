@@ -53,8 +53,8 @@ pub enum Text {
 字距 tracking 为 -64..256，行距 leading 为 0..1024，box 可用 {"width":256,"height":128} 指定段落框（各 16..4096 px）。不支持独立拉伸 X/Y。"##
 )]
 pub struct TextSet {
-    /// 按实际字图等比居中放入 UV 框（左,上,右,下），新建涂装文字专用
-    #[arg(long,conflicts_with_all=["x","y","placement_json","layer_id","document_id"])]
+    /// 按实际字图等比居中放入 UV 框（左,上,右,下），支持新建或重排已有未旋转的 UV 文字
+    #[arg(long,conflicts_with_all=["x","y","placement_json","document_id"])]
     fit: Option<String>,
     /// sRGB #RRGGBB
     #[arg(long)]
@@ -306,6 +306,7 @@ pub fn run_text(
         && args.font.is_none()
         && args.font_size.is_none()
         && args.weight.is_none()
+        && !(args.layer_id.is_some() && args.fit.is_some())
     {
         return Err(Error::new("usage", "请提供 --text 或 --text-json").into());
     }
@@ -383,6 +384,7 @@ pub fn run_text(
         }
         body.insert("placement".into(), json!({"x":x,"y":y}));
     }
+    let creating = args.layer_id.is_none() && args.document_id.is_none();
     if let Some(layer_id) = args.layer_id {
         body.insert("layerId".into(), json!(layer_id));
     }
@@ -390,6 +392,9 @@ pub fn run_text(
         body.insert("documentId".into(), json!(document_id));
     }
     let session = registered_scene::PaintSession::open(project, configured, args.if_revision)?;
+    if creating {
+        session.ensure_capacity(None, 1)?;
+    }
     body.insert("patchStyle".into(), Value::Bool(true));
     let result = session.submit("text", body)?;
     Ok(json!({

@@ -254,6 +254,7 @@ impl PaintSession {
     }
 
     pub fn fill(&self, slot: &str, patch: Value) -> Result<Value> {
+        self.ensure_capacity(Some(slot), 1)?;
         if let PaintService::Offline { data, .. } = &self.service {
             let source = offline_snapshot(data, &self.id)?;
             if let Some((document, layer)) = arachne_paint::append_registered_fill(
@@ -274,7 +275,7 @@ impl PaintSession {
         self.submit("commands", body)
     }
 
-    fn document(&self) -> Result<Value> {
+    pub(super) fn document(&self) -> Result<Value> {
         let doc: Value = match &self.service {
             PaintService::Desktop(client) => client.request(&format!("/api/projects/{}",self.id), None)?,
             PaintService::Offline { data, .. } => serde_json::from_str(offline_snapshot(data,&self.id)?.get())?,
@@ -289,14 +290,22 @@ impl PaintSession {
         arachne_paint::ProofViews::open(&self.document()?)
     }
 
-    pub fn layer_count(&self, slot: &str) -> Result<usize> {
+    pub fn ensure_capacity(&self, slot: Option<&str>, needed: usize) -> Result<()> {
         let doc = self.document()?;
+        let slot = slot.or_else(|| doc["source"]["material"].as_str()).ok_or("缺少主材质名称")?;
         let stack = if doc["source"]["material"] == slot {
             &doc["paint"]
         } else {
             &doc["paint"]["textureSets"][slot]
         };
-        Ok(stack["layers"].as_array().map_or(0, Vec::len))
+        let count = stack["layers"].as_array().map_or(0, Vec::len);
+        let available = arachne_paint::LAYER_LIMIT.saturating_sub(count);
+        if needed > available {
+            return Err(super::Error::new("usage", format!(
+                "槽 {slot} 已有 {count} 层，还可添加 {available} 层，本批需要 {needed} 层"
+            )).into());
+        }
+        Ok(())
     }
 
     // Consume a frame before requesting the next. The desktop checks this

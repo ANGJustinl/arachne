@@ -1,5 +1,6 @@
 //! Shell entry point. Ownership and project transactions are shared with the GUI.
 mod archive_parts;
+mod check;
 mod coatings;
 mod draw;
 #[allow(dead_code)]
@@ -7,6 +8,7 @@ mod draw;
 mod local_workbench;
 mod media_cli;
 mod project_history;
+mod query;
 mod registered_scene;
 mod render_cli;
 mod scene;
@@ -38,6 +40,7 @@ const ROOT_HELP: &str = r#"{about}
   arachne draw --project ID --slot Shell --from shapes.json  （局部色块/条带/路径/粗糙度，格式见 draw --help）
   arachne text set --project ID --text A12 --fit 0.2,0.3,0.5,0.4 --font plexMono --color '#ffffff'
   arachne material preview --project ID --slot Shell --crop 0.2,0.3,0.5,0.4 --size 4096 --output detail.png
+  arachne check --project ID --baseline ORIGINAL_ID --regions regions.json
   arachne view --project ID --views left,right,hero --output views.png
   arachne project save --project ID --output result.arcd
 坐标均为左上原点 0..1，框为左,上,右,下。material fill 覆盖整个槽，局部请用 draw。每槽最多 64 层。
@@ -71,6 +74,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// 按交付分辨率验收越界、受保护通道、色块数和文字位置
+    Check(check::Check),
     /// UV 矢量绘制：矩形、条带、多边形、路径，可独立改色，支持批量
     Draw(draw::Draw),
     /// 离线多视角 GLB 涂装预览（固定光照，非路径追踪）
@@ -147,11 +152,15 @@ enum Material {
         /// 按图层全名筛选
         #[arg(long)]
         layer: Option<String>,
+        #[command(flatten)]
+        query: query::Query,
     },
     /// 列出物体、各物体使用的材质槽及图层数量
     Slots,
     /// 查询一个槽内的图层、通道与蒙版
     Layers {
+        #[command(flatten)]
+        query: query::Query,
         #[arg(long)]
         slot: String,
     },
@@ -380,7 +389,9 @@ fn run(cli: Cli) -> Result<Value, Error> {
         .data_dir
         .or_else(|| env::var_os("ARACHNE_DATA_DIR").map(PathBuf::from));
     let project = cli.project.as_deref();
+    let mut filter = None;
     let request = match cli.command {
+        Command::Check(c) => return check::run(project, configured, c).map_err(scene_error),
         Command::View(c) => return coatings::view(project, configured, c).map_err(scene_error),
         Command::Draw(c) => return draw::run(project, configured, c).map_err(scene_error),
         Command::Mesh { request } => {
@@ -430,14 +441,21 @@ fn run(cli: Cli) -> Result<Value, Error> {
             object,
             slot,
             layer,
-        }) => Request::Inspect {
-            name,
-            object,
-            slot,
-            layer,
-        },
+            query,
+        }) => {
+            filter = Some(query);
+            Request::Inspect {
+                name,
+                object,
+                slot,
+                layer,
+            }
+        }
         Command::Material(Material::Slots) => Request::Slots,
-        Command::Material(Material::Layers { slot }) => Request::Layers { slot },
+        Command::Material(Material::Layers { slot, query }) => {
+            filter = Some(query);
+            Request::Layers { slot }
+        }
         Command::Material(Material::Set(Set {
             name,
             expect_roughness,
@@ -477,7 +495,11 @@ fn run(cli: Cli) -> Result<Value, Error> {
         result["dataDir"] = json!(absolute);
         return Ok(result);
     }
-    run_material(&data, &id, request)
+    let mut result = run_material(&data, &id, request)?;
+    if let Some(q) = filter {
+        q.apply(&mut result)?;
+    }
+    Ok(result)
 }
 
 fn run_material(data: &Path, id: &str, request: Request) -> Result<Value, Error> {
@@ -656,23 +678,36 @@ fn output(value: &Value, json_output: bool) {
     }
 }
 
-fn brief(mut value: Value) -> Value {
+fn brief(mut value: Value, projected: bool) -> Value {
     fn trim(row: &mut Value, keys: &[&str]) {
         if let Some(fields) = row.as_object_mut() {
             fields.retain(|k, _| keys.contains(&k.as_str()));
         }
     }
-    fn layers(v: &mut Value) {
+    fn layers(v: &mut Value, projected: bool) {
+        if projected {
+            return;
+        }
         if let Some(rows) = v.get_mut("layers").and_then(Value::as_array_mut) {
             for row in rows {
-                trim(row, &["id", "name", "kind", "visible", "locked"]);
+                if row["type"] == "text" {
+                    trim(
+                        row,
+                        &[
+                            "id", "name", "kind", "type", "visible", "locked", "color", "x", "y",
+                            "bounds",
+                        ],
+                    );
+                } else {
+                    trim(row, &["id", "name", "kind", "visible", "locked"]);
+                }
             }
         }
     }
-    layers(&mut value);
+    layers(&mut value, projected);
     if let Some(rows) = value.get_mut("slots").and_then(Value::as_array_mut) {
         for row in rows {
-            layers(row);
+            layers(row, projected);
             if let Some(n) = row["layerCount"].as_u64() {
                 row["remainingLayers"] =
                     json!((arachne_paint::LAYER_LIMIT as u64).saturating_sub(n));
@@ -711,12 +746,22 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let checking = matches!(&cli.command, Command::Check(_));
+    let projected = matches!(&cli.command, Command::Material(Material::Layers{query,..}|Material::Inspect{query,..}) if !query.fields.is_empty());
     let short = cli.brief;
     match run(cli) {
         Ok(value) => {
-            let value = if short { brief(value) } else { value };
-            output(&value, json_output);
-            ExitCode::SUCCESS
+            let value = if short {
+                brief(value, projected)
+            } else {
+                value
+            };
+            output(&value, json_output || projected || checking);
+            if checking && value["passed"] == false {
+                ExitCode::from(6)
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(err) => {
             if json_output {

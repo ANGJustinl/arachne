@@ -78,7 +78,7 @@ impl Error {
     }
 }
 
-fn describe(layer: &Value, layers: &[Value], paintable: bool) -> Value {
+fn describe(layer: &Value, layers: &[Value], paintable: bool, assets:&Value) -> Value {
     let mut item = json!({});
     for key in [
         "id",
@@ -97,6 +97,19 @@ fn describe(layer: &Value, layers: &[Value], paintable: bool) -> Value {
             item[key] = value.clone();
         }
     }
+    item["type"]=layer["kind"].clone();
+    if layer["kind"]=="decal" {
+        for key in ["x","y","scale","rotation","space"] {
+            if let Some(v)=layer.get(key){item[key]=v.clone();}
+        }
+    }
+    if let Some(rect)=crate::layer_geometry::bounds(layer,assets){item["bounds"]=json!(rect);}
+    if layer["text"].is_object(){
+        item["type"]=json!("text");
+        item["text"]=layer["text"].clone();
+        item["values"]["color"]=layer["text"]["color"].clone();
+    }
+    if let Some(color)=item["values"]["color"].as_str(){item["color"]=json!(color);}
     for field in ["color", "metallic", "roughness"] {
         item["editability"][field] = match verify_edit(layers, layer, field, paintable) {
             Ok(()) => json!({"editable":true}),
@@ -357,12 +370,12 @@ pub fn execute(
                 continue;
             }
             let layers = slot_layers(name);
-            let mut entry = json!({"name":name,"primary":name==primary,"paintable":paintable(name),"layerCount":layers.len()});
+            let mut entry = json!({"name":name,"primary":name==primary,"paintable":paintable(name),"layerCount":layers.len(),"remainingLayers":crate::LAYER_LIMIT.saturating_sub(layers.len())});
             if matches!(request, Request::Inspect { .. }) {
                 let selected: Vec<_> = layers
                     .iter()
                     .filter(|l| layer_filter.is_none() || l["name"].as_str() == layer_filter)
-                    .map(|l| describe(l, layers, paintable(name)))
+                    .map(|l| describe(l, layers, paintable(name), &doc["paint"]["assets"]))
                     .collect();
                 if selected.is_empty() && layer_filter.is_some() {
                     continue;
@@ -403,7 +416,7 @@ pub fn execute(
     }
     if let Request::Layers { slot } = &request {
         return Ok(
-            json!({"project":id,"revision":revision,"slot":slot,"writeBlocker":write_blocker,"layers":slot_layers(slot).iter().map(|l|describe(l,slot_layers(slot),paintable(slot))).collect::<Vec<_>>()}),
+            json!({"project":id,"revision":revision,"slot":slot,"writeBlocker":write_blocker,"layerCount":slot_layers(slot).len(),"remainingLayers":crate::LAYER_LIMIT.saturating_sub(slot_layers(slot).len()),"layers":slot_layers(slot).iter().map(|l|describe(l,slot_layers(slot),paintable(slot),&doc["paint"]["assets"])).collect::<Vec<_>>()}),
         );
     }
     let Request::Set {

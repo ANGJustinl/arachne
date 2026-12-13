@@ -68,3 +68,23 @@ Crop a 4K texture and check the left, right and three-quarter views below. Use n
 {{crop}}
 
 {{proof}}
+
+## Find text and check delivery maps
+
+Use UV regions to distinguish identically named labels. Combine `--kind text`, a layer name substring with `--contains`, an intersecting box with `--region`, and selected fields with `--fields`. The same options work with `material inspect`. The layer `bounds` include transparent padding. A region filter skips layers with unknown bounds.
+
+{{findText}}
+
+Use `text set --layer-id LAYER_ID --text V53` to change a code. For unrotated single-line UV text with the same font and weight, the CLI keeps the visible left edge and baseline and shrinks longer lines. Add `--fit left,top,right,bottom` to recenter and resize. You can also refit without changing the text. Existing labels remain editable at the 64-layer limit.
+
+Open a second, unpainted M-01 copy and substitute its ID for `BASE_ID`. Save this as `regions.json` to check the single stripe and A12 example above.
+
+```json
+{"material":"Porcelain","regions":{"panel":[0.63,0.24,0.76,0.39]}}
+```
+
+{{checkPaint}}
+
+The command downsamples a 4K map to 2K by default. Use `--size 4096` for full resolution. Changes are allowed in all listed regions unless restricted with `--only panel`. Color and material channels outside the regions and emission everywhere allow one level of difference. Patch counts use eight-connected pixels within two levels of the supplied color, ignoring groups smaller than four pixels.
+
+`--text` checks one upright editable layer and visible pixels close to its text color. Use solid, high-contrast labels. When a baseline label exists, the left edge, bottom and height must stay within two pixels at 2K or four at 4K. Failed checks still print a report and return exit code 6.

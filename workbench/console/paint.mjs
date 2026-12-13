@@ -953,7 +953,7 @@ export async function importPaintFont(doc,request){
     return {document,id};
   });
 }
-function withRenderedText(doc,style,consume,{signal,previous}={}){
+function withRenderedText(doc,style,consume,{signal,previous,anchor}={}){
   return withPaintAssetStage(doc,async stage=>{
     const input=path.join(stage,'text.json');
     await fsp.writeFile(input,JSON.stringify(style));
@@ -963,6 +963,11 @@ function withRenderedText(doc,style,consume,{signal,previous}={}){
     try{
       const reuse=sha256(previous?.id)
         ?[path.join(projectDir(doc.id),'assets','paint-'+previous.id+'.png'),previous.id]:[];
+      if(anchor){
+        const prior=path.join(stage,'prior.json');
+        await fsp.writeFile(prior,JSON.stringify(anchor));
+        reuse.push('--anchor',prior);
+      }
       const {stdout}=await renderTextFile(paintToolsExecutable(),['prepare-text-asset',
         input,path.join(ROOT,'public',textFonts.sourceHan.paths[0]),primary,...reuse],
       {windowsHide:true,timeout:10_000,maxBuffer:256*1024,signal});
@@ -973,7 +978,7 @@ function withRenderedText(doc,style,consume,{signal,previous}={}){
     }
     if(prepared.reusePrevious)return consume(null);
     const png=stagedPaintAsset(doc,stage,prepared.asset,textLayerName(style)+'.png');
-    return consume(png,path.join(stage,'prepared','paint-'+prepared.asset.id+'.png'),prepared.origin);
+    return consume(png,path.join(stage,'prepared','paint-'+prepared.asset.id+'.png'),prepared.origin,prepared.anchors);
   });
 }
 function replaceTextLayer(doc,layer,style,entry,assetField,origin){
@@ -1036,16 +1041,22 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
   requireUnlocked(layers,target);
   const style=checkedText(patchStyle===true?{...(target?.text??textDefaults),...text}:text,textFontRegistry(doc));
   const place=placement===undefined?null:fields(placement,inImage?['x','y','index','parentId','anchor']:['x','y','parentId','fit']);
-  if((target&&place)||(!target&&(!place||!unit(place.x)||!unit(place.y)||place.anchor!==undefined&&place.anchor!=='start')))throw Error('文字放置位置无效');
+  if((target&&place&&(!place.fit||inImage||target.space!=='uv'||target.rotation||place.parentId!==undefined))||
+     (!target&&!place)||(place&&(!unit(place.x)||!unit(place.y)||place.anchor!==undefined&&place.anchor!=='start')))throw Error('文字放置位置无效');
   if(place?.fit!==undefined&&(!Array.isArray(place.fit)||place.fit.length!==2||!place.fit.every(n=>unit(n)&&n>0)))throw Error('文字适配宽高须在 (0,1]');
-  const unchanged=target&&isDeepStrictEqual(target.text,style);
+  const unchanged=target&&!place&&isDeepStrictEqual(target.text,style);
+  const anchor=patchStyle===true&&target&&!place&&!inImage&&target.space==='uv'&&!target.rotation&&
+    target.text.content!==style.content&&target.text.font===style.font&&target.text.weight===style.weight&&
+    [style,target.text].every(t=>!t.box&&!t.content.includes('\n'))?target.text:null;
   const previous=unchanged?asset(doc,target[assetField]):null;
-  return withRenderedText(doc,style,(png,_file,origin)=>{
+  return withRenderedText(doc,style,(png,_file,origin,anchors)=>{
     const current=read(doc.id);
     if(current.revision!==revision)throw revisionError(current);
     if(!png)return {document:current,asset:previous,layerId};
     const name=textLayerName(style),{entry}=png;
     const {width,height}=entry,edge=Math.max(width,height);
+    const fitted=place?.fit&&Math.min(place.fit[0]*edge/width,place.fit[1]*edge/height);
+    if(fitted!==undefined&&fitted<.01)throw Error('文字框太小，无法保持比例，请扩大适配区域');
     if(unchanged&&target[assetField]===entry.id){
       ensurePaintAsset(current,png);
       return {document:current,asset:entry,layerId};
@@ -1055,7 +1066,21 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
       const currentLayers=inImage?p.paint.imageDocuments[documentId].layers:p.paint.layers;
       const existingLayer=target&&currentLayers.find(item=>item.id===layerId);
       if(existingLayer){
+        const old=asset(p,existingLayer[assetField]);
+        const unitBefore=existingLayer.scale/Math.max(old.width,old.height);
         replaceTextLayer(p,existingLayer,style,entry,assetField,origin);
+        if(fitted!==undefined){
+          Object.assign(existingLayer,{x:place.x,y:place.y,scale:fitted});
+        }else if(anchor){
+          if(!anchors)throw Error('请更新文字工具后重试');
+          const [before,after]=anchors;
+          // Keep the original type size for short edits. Shrink longer lines to the old width.
+          const scale=unitBefore*edge*Math.min(1,old.width/width);
+          if(scale<.01||scale>4)throw Error('请用 --fit 指定更合适的文字框');
+          existingLayer.scale=scale;
+          existingLayer.x+=before[0]*unitBefore-after[0]*scale/edge;
+          existingLayer.y+=before[1]*unitBefore-after[1]*scale/edge;
+        }
       }else if(inImage){
         selected=crypto.randomUUID();
         const [left,top]=style.box?paragraphOrigin(style):origin??[0,0];
@@ -1069,7 +1094,7 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
       }else{
         const known=new Set(p.paint.layers.map(item=>item.id));
         applyOperations(p,[{op:'add',kind:'decal',parentId:place.parentId,patch:{
-          image:entry.id,name,space:'uv',x:place.x,y:place.y,scale:place.fit?Math.min(place.fit[0]*edge/width,place.fit[1]*edge/height):Math.max(.01,edge/4096)
+          image:entry.id,name,space:'uv',x:place.x,y:place.y,scale:fitted??Math.max(.01,edge/4096)
         }}]);
         const layer=p.paint.layers.find(item=>!known.has(item.id));
         layer.text=style;
@@ -1078,7 +1103,7 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
       validate(p);
     });
     return {...result,layerId:selected};
-  },{previous});
+  },{previous,anchor});
 }
 
 const documentPaintChecks=doc=>[...registeredChecks(doc),...Object.keys(doc.paint.assets).map(id=>

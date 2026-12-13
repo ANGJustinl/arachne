@@ -157,6 +157,35 @@ test('M-01 offline UV fills, fitted text, local proofs, multi-view and grouped u
   call('project','redo');
   const label=call('text','set','--text','A12','--fit','0.65,0.28,0.72,0.30','--font','plexMono','--color','#ffffff');
   assert.ok(label.layerId);
+  const select=['--kind','text','--contains','A12','--region',region.join(','),'--fields','id,color,bounds','--brief'];
+  const textRows=call('material','layers',...slot,...select);
+  assert.equal(textRows.remainingLayers,before.remainingLayers-5);
+  assert.equal(textRows.layers.length,1);
+  const [row]=textRows.layers;
+  assert.deepEqual(Object.keys(row).sort(),['bounds','color','id']);
+  assert.equal(row.id,label.layerId);
+  assert.equal(row.color.toLowerCase(),'#ffffff');
+  assert.deepEqual(call('material','inspect',...slot,...select).slots[0].layers,textRows.layers);
+  assert.equal(call('material','layers',...slot,'--kind','text','--region','0,0,0.1,0.1').layers.length,0);
+  assert.equal(invoke(['material','layers','--project',project,...slot,'--fields','badField']).status,2);
+  const change=(...args)=>call('text','set','--layer-id',label.layerId,...args);
+  change('--text','N-081234567');
+  change('--fit','0.65,0.28,0.72,0.30');
+  const adjusted=call('material','layers',...slot,'--kind','text').layers.find(l=>l.id===label.layerId);
+  assert.equal(adjusted.text.content,'N-081234567');
+  assert.ok(adjusted.bounds[0]>=0.65-1e-8&&adjusted.bounds[2]<=0.72+1e-8);
+  assert.ok(adjusted.bounds[1]>=0.28-1e-8&&adjusted.bounds[3]<=0.30+1e-8);
+  call('project','undo','--steps','2');
+  const areas=path.join(dir,'areas.json');
+  await fs.writeFile(areas,JSON.stringify({material:'Porcelain',regions:{panel:[0.63,0.24,0.76,0.39]}}));
+  const baseline=ok('project','open',source).project;
+  const check=['check','--baseline',baseline,'--regions',areas,'--text','panel=A12','--color',color];
+  const report=call(...check,'--count','panel=3');
+  assert.equal(report.passed,true);
+  assert.equal(report.protectedPixelsChanged,0);
+  const fail=invoke(['--project',project,...check,'--count','panel=2']);
+  assert.equal(fail.status,6,fail.stderr);
+  assert.equal(JSON.parse(fail.stdout).checks.panel.patches.passed,false);
   const proof=path.join(dir,'crop.png');
   const crop=call('material','preview',...slot,'--crop','0.625,0.25,0.75,0.375','--size','4096','--output',proof);
   assert.deepEqual(crop.size,[512,512]);
@@ -177,4 +206,12 @@ test('M-01 offline UV fills, fitted text, local proofs, multi-view and grouped u
   assert.equal(layers.length,before.layerCount+5);
   assert.ok(layers.some(x=>x.id===label.layerId));
   for(const {id} of result.drawn)assert.ok(layers.some(x=>x.id===id&&x.kind==='fill'));
+  await fs.writeFile(file,JSON.stringify(Array(list().remainingLayers).fill(batch[0])));
+  ok(...args);
+  for(const action of [['text','set','--text','extra'],['material','fill',...slot,'--layer','extra','--color',color]]){
+    const full=invoke(['--project',project,...action]);
+    assert.equal(full.status,2);
+    assert.match(JSON.parse(full.stderr).message,/还可添加 0/);
+  }
+  assert.equal(change('--text','V53').layerId,label.layerId);
 });

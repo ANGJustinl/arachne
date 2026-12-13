@@ -232,19 +232,7 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
         boxes.push(rect);
     }
     let session = PaintSession::open(project, data, args.if_revision)?;
-    let count = session.layer_count(&args.slot)?;
-    let available = arachne_paint::LAYER_LIMIT.saturating_sub(count);
-    if operations.len() > available {
-        return Err(Error::new(
-            "usage",
-            format!(
-                "槽 {} 已有 {count} 层，还可添加 {available} 层，本批需要 {} 层",
-                args.slot,
-                operations.len()
-            ),
-        )
-        .into());
-    }
+    session.ensure_capacity(Some(&args.slot), operations.len())?;
     let result = session.submit(
         "commands",
         serde_json::Map::from_iter([("operations".into(), Value::Array(operations))]),
