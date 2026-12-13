@@ -34,6 +34,7 @@ pub(super) const FOLDER_FIELDS: &[&str] = &[
 ];
 const EDITABLE_LAYER_FIELDS: &[&str] = &[
     "anchorPoint",
+    "layerEffects",
     "channelOpacity",
     "channelBlend",
     "channels",
@@ -115,7 +116,7 @@ pub extern "C" fn material_mask_present(
 }
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    json!({
+    let mut schema = json!({
         "maskFields": MASK_FIELDS,
         "folderFields": FOLDER_FIELDS,
         "layerFields": FOLDER_FIELDS.iter().chain(EDITABLE_LAYER_FIELDS).collect::<Vec<_>>(),
@@ -123,7 +124,9 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
         "maskLimit": EFFECT_LIMIT,
         "maskLabels": {
             "invert":"反相", "levels":"色阶", "height":"位置渐变", "facing":"表面朝向",
-            "edgeWear":"边缘磨损", "surfaceNoise":"表面噪声", "anchor":"引用锚点"
+            "edgeWear":"边缘磨损", "surfaceNoise":"表面噪声", "anchor":"引用锚点",
+            "blur":"模糊", "sharpen":"锐化", "dilate":"膨胀", "erode":"腐蚀", "outline":"提取轮廓",
+            "chipping":"斑驳掉漆", "rust":"锈蚀", "oil":"油污", "dust":"积灰"
         },
         "maskBlends":[["replace","替换"],["multiply","相乘"],["add","相加"],["subtract","相减"],["max","取大"],["min","取小"]],
         "maskGenerators":{
@@ -150,7 +153,39 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             ["add","相加"],["subtract","相减"],["darken","取较小值"],["lighten","取较大值"],["difference","差值"]
         ],
         "normalBlends":[["normal","替换"],["normalCombine","叠加法线细节"]]
-    })
+    });
+    let radius = json!({"key":"radius","label":"半径 (1K 像素)","value":3,"min":1,"max":12,"step":1,"integer":true,"dragSpeed":0.2});
+    let generators = &mut schema["maskGenerators"];
+    for kind in ["blur","dilate","erode","outline"] {
+        generators[kind] = json!([radius]);
+    }
+    generators["sharpen"] = json!([radius,
+        {"key":"amount","label":"锐化强度","value":1,"min":0,"max":4,"step":"any"}]);
+    let seed = generators["surfaceNoise"][3].clone();
+    let angle = generators["edgeWear"][1].clone();
+    let width = generators["edgeWear"][2].clone();
+    for (kind, scale, threshold, bias, label) in [
+        ("chipping", 80, 0.57, 0.72, "凸边偏好"),
+        ("rust", 32, 0.52, 0.65, "缝隙偏好"),
+        ("oil", 16, 0.58, 0.8, "垂直流痕"),
+        ("dust", 24, 0.4, 0.9, "朝向影响"),
+    ] {
+        let mut fields = vec![
+            json!({"key":"scale","label":"纹理密度","value":scale,"min":1,"max":256,"step":"any","dragSpeed":0.5}),
+            json!({"key":"threshold","label":"分布阈值","value":threshold,"min":0,"max":1,"step":"any"}),
+            json!({"key":"softness","label":"过渡宽度","value":0.28,"min":0.01,"max":1,"step":"any"}),
+            json!({"key":"bias","label":label,"value":bias,"min":0,"max":1,"step":"any"}),
+        ];
+        if matches!(kind, "chipping" | "rust") {
+            fields.extend([angle.clone(), width.clone()]);
+        }
+        if matches!(kind, "dust" | "oil") {
+            fields.push(json!({"key":"axis","label":"向上方向","value":"z","choices":[["z","+Z"],["-z","−Z"],["y","+Y"],["-y","−Y"],["x","+X"],["-x","−X"]]}));
+        }
+        fields.push(seed.clone());
+        generators[kind] = Value::Array(fields);
+    }
+    schema
 });
 
 pub(super) fn schema() -> &'static Value {
@@ -359,9 +394,18 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
     }
     if layer
         .get("anchorPoint")
-        .is_some_and(|anchor| kind != "paint" || !anchor.is_boolean())
+        .is_some_and(|anchor| !matches!(kind, "paint" | "decal" | "fill") || !anchor.is_boolean())
     {
-        return Err("只有材质绘制层可发布涂装锚点".into());
+        return Err("只有绘制层、贴花层和填充层可发布涂装锚点".into());
+    }
+    if let Some(effects) = layer.get("layerEffects") {
+        check_mask_effects(effects)?;
+        if kind == "group" || effects.as_array().unwrap().iter().any(|e| {
+            !matches!(e["kind"].as_str(), Some("blur" | "sharpen" | "dilate" | "erode"))
+                || e["blend"] != "replace"
+        }) {
+            return Err("图层颜色仅支持模糊、锐化、膨胀和腐蚀滤镜".into());
+        }
     }
     if let Some(effects) = layer.get("maskEffects") {
         check_mask_effects(effects)?;

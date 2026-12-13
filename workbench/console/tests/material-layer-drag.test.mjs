@@ -108,6 +108,29 @@ test('project validation accepts scoped anchors and triplanar fills with the pub
  assert.throws(()=>validateProjectPaint(doc),/所选通道不支持/);
 });
 
+test('color filters and weathering masks validate independently and accept lower fill or decal sources',()=>{
+ const base={color:'#283343',metallic:.1,roughness:.6};
+ const common={visible:true,opacity:1,values:base,channels:{color:true,metallic:false,roughness:true}};
+ const source={...common,id:'number',name:'编号',kind:'fill',anchorPoint:true,
+   layerEffects:['blur','sharpen','dilate','erode'].map(newMaskEffect)};
+ const top={...common,id:'wear',name:'磨损',kind:'fill',maskEffects:[
+   {...newMaskEffect('anchor'),source:source.id,channel:'coverage',blend:'replace'},
+   ...['outline','chipping','rust','oil','dust'].map(newMaskEffect)]};
+ const layers=[source,top],doc={source:{material:'Primary'},paint:{base,layers,assets:{}}};
+ assert.deepEqual(validateProjectPaint(doc),[0,1]);
+ assert.deepEqual(paintAnchorSources(layers,top),[source]);
+ source.kind='decal';
+ assert.deepEqual(paintAnchorSources(layers,top),[source]);
+ source.kind='fill';
+ source.layerEffects[0].radius=1.5;
+ assert.throws(()=>validateProjectPaint(doc),/参数无效/);
+ source.layerEffects=[newMaskEffect('dust')];
+ assert.throws(()=>validateProjectPaint(doc),/图层颜色/);
+ source.layerEffects=[];
+ top.maskEffects.at(-1).bias=1.1;
+ assert.throws(()=>validateProjectPaint(doc),/参数无效/);
+});
+
 test('saved material masks, groups and UV edits preserve undo, reopen and preview pixels',t=>{
  const data=fs.mkdtempSync(path.join(os.tmpdir(),'arachne-material-mask-edit-'));
  t.after(()=>fs.rmSync(data,{recursive:true,force:true}));
@@ -115,6 +138,7 @@ test('saved material masks, groups and UV edits preserve undo, reopen and previe
   import assert from 'node:assert/strict';
   import path from 'node:path';
   import {editPaint,livePaintInput} from './paint.mjs';
+  import {newMaskEffect} from './public/paint-mask-effects.mjs';
   import {livePaint,stopLivePaint} from './paint-live.mjs';
   import {preparePaintGeometry} from './project-model.mjs';
   import {validateSavedMaterialSelection} from './public/uv-selection-geometry.mjs';
@@ -218,6 +242,24 @@ test('saved material masks, groups and UV edits preserve undo, reopen and previe
    doc=travel(doc.id,doc.revision,'redo');
    doc=read(doc.id);
    assert.deepEqual(await frame(),cleared);
+   edit({op:'add',kind:'fill',patch:{name:'丝印',maskBase:0,maskEnabled:true,anchorPoint:true}});
+   const label=doc.paint.layers.at(-1).id;
+   edit({op:'stroke',id:label,target:'mask',stroke:{uv:true,rect:[.2,.12,.52,.9],opacity:1,value:1}});
+   const ref={...newMaskEffect('anchor'),source:label,channel:'coverage',blend:'replace'};
+   edit({op:'add',kind:'fill',patch:{name:'磨损',maskEffects:[ref]}});
+   const inspectMask=doc.paint.layers.at(-1).id;
+   const inspect=()=>livePaint({...livePaintInput(doc,{revision:doc.revision,inspectMask,
+     resolution:256,format:'pbr8'}),source:surface,surfaceSources});
+   const sharp=await inspect(),blur={...newMaskEffect('blur'),radius:12};
+   edit({op:'update',id:label,patch:{layerEffects:[blur]}});
+   const soft=await inspect();
+   assert.ok(!sharp.equals(soft));
+   edit({op:'update',id:label,patch:{layerEffects:[]}},
+        {op:'update',id:inspectMask,patch:{maskEffects:[ref,blur]}});
+   assert.deepEqual(await inspect(),soft);
+   doc=travel(doc.id,doc.revision,'undo');
+   doc=read(doc.id);
+   assert.deepEqual(await inspect(),soft);
   }finally{stopLivePaint();}
  `;
  const result=spawnSync(process.execPath,['--input-type=module','-e',program],{

@@ -81,14 +81,16 @@ impl Operation {
                     ("fill", _, _) => &[
                         "opacity",
                         "values",
+                        "layerEffects",
                         "maskEffects",
                         "tiling",
                         "fillProjection",
                     ],
-                    ("decal", true, _) => &["opacity", "values", "maskEffects", "projector"],
+                    ("decal", true, _) => &["opacity", "values", "layerEffects", "maskEffects", "projector"],
                     ("decal", false, true) => &[
                         "opacity",
                         "values",
+                        "layerEffects",
                         "maskEffects",
                         "x",
                         "y",
@@ -99,13 +101,14 @@ impl Operation {
                     ("decal", false, false) => &[
                         "opacity",
                         "values",
+                        "layerEffects",
                         "maskEffects",
                         "x",
                         "y",
                         "scale",
                         "rotation",
                     ],
-                    _ => &["opacity", "values", "maskEffects"],
+                    _ => &["opacity", "values", "layerEffects", "maskEffects"],
                 };
                 keys_allowed(allowed)
             }),

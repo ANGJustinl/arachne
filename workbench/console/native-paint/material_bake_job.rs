@@ -41,6 +41,7 @@ use std::sync::{Arc, Mutex};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+mod color_filters;
 mod direct_coverage;
 mod offline_preview;
 pub use offline_preview::{preview_cached_material, OfflinePreviews};
@@ -176,6 +177,7 @@ impl Tiling {
 struct Layer {
     layout: uv_transfer::Binding,
     id: String,
+    color_filters: Option<color_filters::Filters>,
     anchor_channels: u8,
     input_only: bool,
     inspection: bool,
@@ -573,6 +575,7 @@ impl Layer {
         tile: &TileCoordinates<'_>,
         graph_work: &mut [WorkingPixel],
         written: &mut [u8],
+        fills: &[Fill],
         settings: &ProjectionSettings,
         scene: &ProjectionScene,
     ) -> Result<()> {
@@ -594,13 +597,11 @@ impl Layer {
             written[id as usize] |= u8::from(weight > 0.0);
         }
         let include = |fill: &Fill| self.graph.is_some() || fill.has_map();
-        let mut channels: Vec<_> = self
-            .channels
+        let mut channels: Vec<_> = fills
             .iter()
             .map(|fill| include(fill).then(|| ProjectedChannel::new(fill, ids.len(), self.graph.is_some())))
             .collect();
-        let normals = self
-            .channels
+        let normals = fills
             .iter()
             .any(|fill| include(fill) && matches!(fill.constant, ValueInput::Normal(_)));
         let mesh = scene.mesh.as_ref().expect("triplanar fills have a mesh");
@@ -634,13 +635,13 @@ impl Layer {
                     samples.uv.iter().map(|&[u, v]| [u, 1.0 - v]).collect(),
                 )
             };
-            for (channel, fill) in channels.iter_mut().zip(&self.channels) {
+            for (channel, fill) in channels.iter_mut().zip(fills) {
                 if let Some(channel) = channel {
                     channel.add(fill, &projected, axis, &samples, graph, &image_uv)?;
                 }
             }
         }
-        for (channel, fill) in channels.into_iter().zip(&self.channels) {
+        for (channel, fill) in channels.into_iter().zip(fills) {
             if let Some(channel) = channel {
                 channel.apply(fill, result, &ids, &weights, &uv)?;
             } else {
@@ -650,7 +651,7 @@ impl Layer {
         Ok(())
     }
 
-    fn apply(
+    fn apply_raw(
         &self,
         result: &mut [WorkingPixel],
         tile: &TileCoordinates<'_>,
@@ -672,19 +673,71 @@ impl Layer {
         if self.inspection {
             return self.inspect(tile, tile.ids, None, result);
         }
+        if self.anchor_channels != 0 {
+            if let Some(color) = self.channels.iter().find(|f| f.index == 0) {
+                let mut anchor = PaintAnchors::default();
+                let coverage = self.anchor_channels & 1 != 0;
+                let luminance = self.anchor_channels & 2 != 0;
+                let transparent = coverage && color.document.is_some() && self.graph.is_none();
+                if coverage && !transparent {
+                    anchor.coverage = Some(self.weights(tile, tile.ids)?.into_iter()
+                        .map(|w| (w * color.blend.opacity) as f32).collect());
+                }
+                if luminance || transparent {
+                    // Isolate source color from the backdrop and its blend mode.
+                    let isolated = Fill {
+                        index: 0, constant: color.constant,
+                        texture: color.texture.clone(), document: color.document.clone(),
+                        blend: FillBlend::new(0, color.blend.opacity, "normal", None)?,
+                    };
+                    let mut sample = |base| -> Result<Vec<WorkingPixel>> {
+                        let mut pixels = vec![[base; 14]; result.len()];
+                        self.apply_fill(&mut pixels, tile, graph_work, &mut vec![0; result.len()],
+                            std::slice::from_ref(&isolated))?;
+                        Ok(pixels)
+                    };
+                    let black = sample(0.)?;
+                    if transparent {
+                        // The difference between white and black gives residual
+                        // transparency, including the document's per-texel alpha.
+                        anchor.coverage = Some(black.iter().zip(sample(1.)?)
+                            .map(|(p,w)| (1. - (w[0] - p[0])).clamp(0.,1.)).collect());
+                    }
+                    if luminance {
+                        anchor.luminance = Some(black.iter().map(|p|
+                            crate::transfer::linear_luminance64([p[0] as f64, p[1] as f64, p[2] as f64]) as f32
+                        ).collect());
+                    }
+                }
+                tile.anchors.borrow_mut().insert(self.id.clone(), anchor);
+            }
+        }
+        if self.input_only { return Ok(()); }
+        self.apply_fill(result, tile, graph_work, written, &self.channels)
+    }
+
+    fn apply_fill(
+        &self,
+        result: &mut [WorkingPixel],
+        tile: &TileCoordinates<'_>,
+        graph_work: &mut [WorkingPixel],
+        written: &mut [u8],
+        fills: &[Fill],
+    ) -> Result<()> {
         if let Some(settings) = &self.projection {
             return self.apply_projected(
                 result,
                 tile,
                 graph_work,
                 written,
+                fills,
                 settings,
                 tile.surface
                     .expect("triplanar layer has a registered surface"),
             );
         }
         let transferred = self.layout.image.as_ref()
-            .filter(|_| self.graph.is_some() || self.channels.iter().any(Fill::has_map))
+            .filter(|_| self.graph.is_some() || fills.iter().any(Fill::has_map))
             .map(|map| (0..tile.uv.len()).map(|i|map.uv(tile.start+i).unwrap_or([0.;2])).collect::<Vec<_>>());
         let uv = transferred.as_deref().unwrap_or(tile.uv);
         let ids = tile.ids;
@@ -710,7 +763,7 @@ impl Layer {
                 tile.surface.and_then(|scene| scene.atlas.positions()),
                 graph_work,
             )?;
-            for fill in &self.channels {
+            for fill in fills {
                 match fill.constant {
                     ValueInput::Scalar(_) => fill.apply_ink_with_overlay::<1>(
                         result,
@@ -738,7 +791,7 @@ impl Layer {
         });
         let repeat = mapped.is_some();
         let uv = mapped.as_deref().unwrap_or(uv);
-        for fill in &self.channels {
+        for fill in fills {
             let blend = &fill.blend;
             if let Some(document) = &fill.document {
                 match fill.constant {
@@ -901,7 +954,7 @@ impl Stack {
             .layers
             .iter()
             .flatten()
-            .any(|layer| layer.mask_plan.generated());
+            .any(|layer| layer.mask_plan.generated() || layer.color_filters.is_some());
         let current_spatial = self.layers.iter().flatten().any(|layer| {
             matches!(&layer.mask_strokes, Some(MaskStrokes::Authored(strokes))
                 if strokes.iter().any(|stroke| stroke.needs_mesh(current_binding)))
@@ -1338,11 +1391,16 @@ impl Stack {
                     paint: paint_layer.is_some(),
                 });
             }
+            let color_filters = if let Some(fill) = channels.iter_mut().find(|f| f.index == 0) {
+                color_filters::Filters::prepare(&entry["layerEffects"], fill, plan.anchors, input_only)?
+            } else { None };
+            spatial |= color_filters.is_some();
             layers.push(Some(Layer {
                 layout: uv_transfer::Binding::default(),
                 id,
-                anchor_channels: plan.anchors,
-                input_only,
+                anchor_channels: if color_filters.is_some() { 1 } else { plan.anchors },
+                input_only: input_only && color_filters.is_none(),
+                color_filters,
                 inspection,
                 groups,
                 opacity,
@@ -1386,7 +1444,7 @@ impl Stack {
         let mut available: Vec<GroupFrame> = Vec::new();
         for target in self.fills.iter().map(Some).chain(std::iter::once(None)) {
             let layer = target.and_then(|index| self.layers[*index].as_ref());
-            if let Some(layer) = layer.filter(|layer| layer.input_only) {
+            if let Some(layer) = layer.filter(|l| l.input_only || l.color_filters.as_ref().is_some_and(|f| f.input_only)) {
                 layer.apply(result, tile, graph_work, written)?;
                 continue;
             }
@@ -1465,8 +1523,23 @@ impl Stack {
                 written: vec![0; if surface.is_some() { side * side } else { 0 }],
             });
         }
-        const TILE: usize = 32768;
+        // Overlap adjacent tiles by the longest active chain of neighborhood
+        // filters, including filters inherited through lower-layer anchors.
+        let mut depths = HashMap::new();
+        let mut halo = 0;
+        for layer in self.layers.iter().flatten() {
+            let rows = layer.mask_plan.halo(side, &depths)
+                + layer.color_filters.as_ref().map_or(0, |f| f.plan.halo(side, &depths));
+            depths.insert(layer.id.as_str(), rows);
+            halo = halo.max(rows);
+        }
         let total = side * side;
+        let margin = side * halo;
+        let tile_size = if halo == 0 { 32768 } else {
+            side * 32768usize.div_ceil(side).max((2 * halo).min(64))
+        };
+        let capacity = total.min(tile_size + 2 * margin);
+        let worker_limit = (1_048_576 / capacity).clamp(1, 8);
         let mut pixels = vec![[0; STRIDE]; total];
         let needs_graph = self.graph.is_some()
             || self
@@ -1477,9 +1550,9 @@ impl Stack {
         let mut graph_source = (capture_graph && self.graph.is_some()).then(|| vec![[0; 14]; total]);
         let mut written = vec![0; if surface.is_some() { total } else { 0 }];
         let edge = (side - 1) as f64;
-        let tile_count = total.div_ceil(TILE);
+        let tile_count = total.div_ceil(tile_size);
         let workers = if tile_count > 1 {
-            std::thread::available_parallelism().map_or(1, |n| n.get().min(tile_count).min(8))
+            std::thread::available_parallelism().map_or(1, |n| n.get().min(tile_count).min(worker_limit))
         } else {
             1
         };
@@ -1488,36 +1561,44 @@ impl Stack {
                          mut written_band: Option<&mut [u8]>,
                          mut graph_band: Option<&mut [[u8; 14]]>|
          -> Result<()> {
-            let mut working = vec![[0.0; 14]; TILE];
-            let mut graph_work = vec![[0.0; 14]; if needs_graph { TILE } else { 0 }];
-            let ids: Vec<_> = (0..TILE as isize).collect();
-            let mut texels = Vec::with_capacity(if needs_graph { TILE } else { 0 });
-            let mut uv = Vec::with_capacity(TILE);
-            for (local_tile, out) in out_band.chunks_mut(TILE).enumerate() {
-                let local_start = local_tile * TILE;
-                let start = band_start + local_start;
+            let mut working = vec![[0.0; 14]; capacity];
+            let mut graph_work = vec![[0.0; 14]; if needs_graph { capacity } else { 0 }];
+            let ids: Vec<_> = (0..capacity as isize).collect();
+            let mut texels = Vec::with_capacity(if needs_graph { capacity } else { 0 });
+            let mut uv = Vec::with_capacity(capacity);
+            let mut marks = vec![0u8; if margin > 0 && written_band.is_some() { capacity } else { 0 }];
+            for (local_tile, out) in out_band.chunks_mut(tile_size).enumerate() {
+                let local_start = local_tile * tile_size;
+                let first = band_start + local_start;
+                let start = first.saturating_sub(margin);
+                let count = total.min(first + out.len() + margin) - start;
+                let core = first - start..first - start + out.len();
                 uv.clear();
-                uv.extend((start..start + out.len()).map(|index| {
+                uv.extend((start..start + count).map(|index| {
                     [
                         (index % side) as f64 / edge,
                         1.0 - (index / side) as f64 / edge,
                     ]
                 }));
-                let result = &mut working[..out.len()];
-                let graph_work = &mut graph_work[..if needs_graph { out.len() } else { 0 }];
+                let result = &mut working[..count];
+                let graph_work = &mut graph_work[..if needs_graph { count } else { 0 }];
                 if needs_graph {
                     texels.clear();
-                    texels.extend(start as i64..(start + out.len()) as i64);
+                    texels.extend(start as i64..(start + count) as i64);
                 }
-                let tile_written: &mut [u8] = match written_band.as_deref_mut() {
-                    Some(slice) => &mut slice[local_start..local_start + out.len()],
-                    None => &mut [],
+                let tile_written = if margin == 0 {
+                    written_band.as_deref_mut().map_or(&mut [][..], |slice| {
+                        &mut slice[local_start..local_start + out.len()]
+                    })
+                } else if marks.is_empty() { &mut [][..] } else {
+                    marks[..count].fill(0);
+                    &mut marks[..count]
                 };
                 self.tile(
                     &TileCoordinates {
                         side,
                         uv: &uv,
-                        ids: &ids[..out.len()],
+                        ids: &ids[..count],
                         texels: &texels,
                         surface,
                         start,
@@ -1528,14 +1609,19 @@ impl Stack {
                     graph_work,
                     tile_written,
                 )?;
+                if margin > 0 {
+                    if let Some(dst) = written_band.as_deref_mut() {
+                        dst[local_start..local_start + out.len()].copy_from_slice(&marks[core.clone()]);
+                    }
+                }
                 if let Some(graph) = &self.graph {
                     if let Some(source) = graph_band.as_deref_mut() {
-                        pack_bake_pixels(result, &mut source[local_start..local_start + out.len()], false);
+                        pack_bake_pixels(&result[core.clone()], &mut source[local_start..local_start + out.len()], false);
                     }
                     graph.evaluate(result, &texels, side, None, surface.and_then(|scene| scene.atlas.positions()), graph_work)?;
-                    pack_material_pixels(graph_work, out, true);
+                    pack_material_pixels(&graph_work[core], out, true);
                 } else {
-                    pack_material_pixels(result, out, true);
+                    pack_material_pixels(&result[core], out, true);
                 }
             }
             Ok(())
@@ -1544,7 +1630,7 @@ impl Stack {
             bake_band(0, &mut pixels, (!written.is_empty()).then_some(written.as_mut_slice()), graph_source.as_deref_mut())?;
         } else {
             let tiles_per = tile_count.div_ceil(workers);
-            let band_len = tiles_per * TILE;
+            let band_len = tiles_per * tile_size;
             let mut out_iter = pixels.chunks_mut(band_len);
             let mut written_iter = (!written.is_empty()).then(|| written.chunks_mut(band_len));
             let mut graph_iter = graph_source.as_deref_mut().map(|g| g.chunks_mut(band_len));
@@ -1603,6 +1689,7 @@ pub fn bake_material_fills_input(input: impl std::io::Read, directory: &Path) ->
         layer["fillProjection"]["mode"] == "triplanar"
             || layer["kind"] == "decal"
             || layer["kind"] == "paint"
+            || layer["layerEffects"].as_array().is_some_and(|effects| !effects.is_empty())
             || layer["maskEffects"]
                 .as_array()
                 .is_some_and(|effects| !effects.is_empty())
@@ -1643,7 +1730,7 @@ pub fn bake_material_fills_input(input: impl std::io::Read, directory: &Path) ->
             .layers
             .iter()
             .flatten()
-            .any(|layer| layer.mask_plan.generated());
+            .any(|layer| layer.mask_plan.generated() || layer.color_filters.is_some());
     let (side, pixels, masks) = if surface_scope
         || stack
             .layers

@@ -158,6 +158,7 @@ fn convert_profile(space: &str, width: usize, pixels: &mut [[u8; 4]]) -> Result<
     Ok(())
 }
 
+#[derive(Clone)]
 pub(super) struct DocumentImage {
     pixels: Arc<RasterPixels>,
     size: [usize; 2],

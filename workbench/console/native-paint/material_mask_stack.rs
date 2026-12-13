@@ -1,5 +1,7 @@
 //! Replay the authored material mask stack over one tile of registered UVs.
 
+mod spatial;
+mod weather;
 use crate::mask::{replay_material_mask, Mask};
 use crate::material_atlas::MaterialAtlas;
 use crate::material_mask::{
@@ -66,6 +68,15 @@ enum Edge {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Op {
+    Blur { radius: usize },
+    Sharpen { radius: usize, amount: f32 },
+    Dilate { radius: usize },
+    Erode { radius: usize },
+    Outline { radius: usize },
+    Chipping { angle: f32, width: f32, #[serde(flatten)] pattern: weather::Pattern },
+    Rust { angle: f32, width: f32, #[serde(flatten)] pattern: weather::Pattern },
+    Oil { axis: Direction, #[serde(flatten)] pattern: weather::Pattern },
+    Dust { axis: Direction, #[serde(flatten)] pattern: weather::Pattern },
     Invert,
     Levels {
         black: f64,
@@ -144,6 +155,41 @@ impl MaskPlan {
         })
     }
 
+    pub(crate) fn color_filters(effects: &Value) -> Result<Self, Box<dyn std::error::Error>> {
+        let mut active = 0;
+        for (i, effect) in effects.as_array().into_iter().flatten().enumerate() {
+            if i >= 12 { return Err("图层滤镜过多".into()); }
+            if effect["enabled"] == true && effect["opacity"].as_f64().unwrap_or(0.) > 0. {
+                active |= 1 << i;
+            }
+        }
+        Self::bake(1., effects, active, false)
+    }
+
+    /// Filter premultiplied linear RGB and coverage together. No backdrop or
+    /// data channel is ever sampled by this stack.
+    pub(crate) fn filter_rgba(
+        &self, ids: &[isize], count: usize, rgba: &mut [[f32; 4]],
+    ) -> Result<(), &'static str> {
+        if ids.is_empty() { return Ok(()); }
+        for effect in &self.effects {
+            for component in 0..4 {
+                let current: Vec<_> = rgba.iter().map(|p| p[component]).collect();
+                let result = spatial::filter(&effect.op, &current, ids, count)
+                    .ok_or("无效的图层滤镜坐标")?;
+                for (pixel, value) in rgba.iter_mut().zip(result) {
+                    pixel[component] += (value - pixel[component]) * effect.opacity as f32;
+                }
+            }
+            for [r,g,b,a] in rgba.iter_mut() {
+                *r = r.min(*a);
+                *g = g.min(*a);
+                *b = b.min(*a);
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn active(&self) -> bool {
         !self.effects.is_empty()
     }
@@ -155,7 +201,18 @@ impl MaskPlan {
     pub(crate) fn needs_creases(&self) -> bool {
         self.effects
             .iter()
-            .any(|effect| matches!(effect.op, Op::EdgeWear { .. }))
+            .any(|effect| matches!(effect.op, Op::EdgeWear { .. } | Op::Chipping { .. } | Op::Rust { .. }))
+    }
+
+    pub(crate) fn halo(&self, side: usize, depths: &HashMap<&str, usize>) -> usize {
+        let mut rows = 0;
+        for effect in &self.effects {
+            if let Some(depth) = effect.source.as_deref().and_then(|s| depths.get(s)) {
+                rows = rows.max(*depth);
+            }
+            rows += spatial::radius(&effect.op, side);
+        }
+        rows
     }
 
     pub(crate) fn generated(&self) -> bool {
@@ -435,7 +492,7 @@ fn produce<T>(count: usize, write: impl FnOnce(*mut MaybeUninit<T>) -> bool) -> 
     Some(output)
 }
 
-pub(crate) trait Coverage: Copy {
+pub(crate) trait Coverage: Copy + Into<f64> {
     const WIDE: bool;
     fn base(value: f32) -> Self;
     fn blend_stroke(&mut self, inverse: f32, value: f32);
@@ -494,6 +551,14 @@ fn effect_field<T: Coverage>(
     anchor: &Anchor,
 ) -> Option<Field<T>> {
     let source = match *op {
+        Op::Blur { .. } | Op::Sharpen { .. } | Op::Dilate { .. }
+        | Op::Erode { .. } | Op::Outline { .. } => {
+            Field::Single(spatial::filter(op, current, ids, scene.atlas_count)?)
+        }
+        Op::Chipping { ref pattern, .. } | Op::Rust { ref pattern, .. }
+        | Op::Oil { ref pattern, .. } | Op::Dust { ref pattern, .. } => {
+            Field::Single(pattern.generate(op, ids, scene, allowed, cache)?)
+        }
         Op::Invert => Field::Current,
         Op::Levels {
             black,

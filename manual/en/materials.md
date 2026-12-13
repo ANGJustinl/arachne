@@ -31,6 +31,16 @@ Right-click a layer folder and choose 保存为智能材质. Double-click it in 
 
 {{development}}
 
+## Link weathering to a marking
+
+1. Right-click the fill, decal or paint layer carrying the marking and add an anchor. Keep the source color channel enabled.
+2. Add a fill above it in the same folder. Set the exposed metal color and roughness. Add an anchor reference to its mask and sample the marking’s color coverage. Use luminance if the effect should vary with brightness.
+3. Extract the outline with a mask filter, then multiply it by the chipping generator. Hold `Alt` and click the mask to inspect it. Edits to the original marking update the wear.
+
+Right-click a layer to add blur, sharpen, dilate or erode to its color. Drag filters to reorder them, adjust strength or disable them in the color effects panel. To affect all enabled channels including roughness, filter the mask instead. A radius of 1 at 1K spans 4 pixels at 4K.
+
+Chipping favors convex edges and rust favors recesses. Adjust streaks for oil and surface direction for dust. Lower the threshold for more coverage or change the seed for a different pattern.
+
 ## Assign a material to one face
 
 In the modeling viewport, select a cube, press `Tab` and `3`, then click a face. Press `F3` and search for “Assign Material”. Choose an existing material or create a solid color. Only the selected faces change.

@@ -500,7 +500,7 @@ impl Tree<'_> {
             .iter()
             .copied()
             .take_while(move |&index| index < item)
-            .filter(|&index| self.layers[index].kind == "paint" && self.layers[index].anchor_point)
+            .filter(|&index| matches!(self.layers[index].kind.as_str(), "paint" | "decal" | "fill") && self.layers[index].anchor_point)
     }
 
     fn material_validate(&self) -> Value {

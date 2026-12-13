@@ -216,9 +216,36 @@ impl Decal {
         let mut weights = Vec::with_capacity(ids.len());
         for (i, (&id, &[_, _, _, alpha])) in ids.iter().zip(&ink).enumerate() {
             let weight = (layer.opacity * alpha) * mask.at(i);
-            written[id as usize] |= u8::from(weight > 0.0);
+            if !layer.input_only {
+                written[id as usize] |= u8::from(weight > 0.0);
+            }
             weights.push(weight);
         }
+        if layer.anchor_channels != 0 {
+            let opacity = layer.channels.iter().find(|f| f.index == 0)
+                .map_or(0., |f| f.blend.opacity);
+            let mut anchors = crate::material_mix::PaintAnchors {
+                coverage: (layer.anchor_channels & 1 != 0).then(|| vec![0.; tile.ids.len()]),
+                luminance: (layer.anchor_channels & 2 != 0).then(|| vec![0.; tile.ids.len()]),
+            };
+            // Decal samples are premultiplied in linear light. Use the effective
+            // color coverage exactly once, including the source's own mask.
+            for ((&id, &[r, g, b, a]), &weight) in ids.iter().zip(&ink).zip(&weights) {
+                let alpha = weight * opacity;
+                if let Some(values) = &mut anchors.coverage {
+                    values[id as usize] = alpha as f32;
+                }
+                if let Some(values) = &mut anchors.luminance {
+                    if a > 0. {
+                        values[id as usize] = (alpha * crate::transfer::linear_luminance64(
+                            [r / a, g / a, b / a],
+                        )) as f32;
+                    }
+                }
+            }
+            tile.anchors.borrow_mut().insert(layer.id.clone(), anchors);
+        }
+        if layer.input_only { return Ok(()); }
         for fill in &layer.channels {
             apply_channel(fill, uv, &ink, result, ids, &weights)?;
         }
