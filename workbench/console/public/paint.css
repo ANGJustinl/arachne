@@ -323,6 +323,7 @@ footer:empty{display:none}
 .status-stats>span:empty{display:none}
 .status-stats>span:has(~span:not(:empty):not([hidden])){border-right:1px solid #494949}
 .status-stats [data-stat=project]{max-width:22vw;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:1320px){.status-stats [data-stat=resources]{display:none}}
 .status-stats [data-stat=version]{padding-right:0;color:#aaa}
 .workbench-status #status-job{display:flex;align-items:center;gap:8px;min-width:0;flex:none;max-width:32vw;height:20px;min-height:0;padding:0 6px;font:inherit;background:#303030;border:0;border-radius:4px;color:#eee}
 .workbench-status #status-job:hover{background:var(--chrome-hover,#454545)}

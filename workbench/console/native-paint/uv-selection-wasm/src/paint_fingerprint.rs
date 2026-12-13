@@ -11,6 +11,7 @@ const BAKE_EXCLUDED: &[&str] = &[
     "objectShading",
     "sceneCollections",
     "animation",
+    "textureLayout",
     "sceneCursor",
     "renderBookmarks",
     "renderCamera",

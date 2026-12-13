@@ -1,3 +1,6 @@
+import {updateTextureUsage} from './texture-resources.mjs';
+import {textureLayout} from './texture-layout.mjs';
+import {reduceMaterial} from './uv-selection-geometry.mjs';
 import {setupWorkbenchStatus} from './workbench-status.mjs';
 import {leaseHeader,leaseLibraryHeader,chromeButton} from './area-chrome.mjs';
 import {compositionKey} from './text-input.mjs';
@@ -93,20 +96,29 @@ export function setupPaintAreas(hooks){
   });
   project.subscribe(event=>{if(['editorDomain','imageSelection'].includes(event.kind))hooks.contextChanged?.();});
   let renderEdit=null;
+  function sizedFrame(frame,owner){
+    updateTextureUsage(owner,frame?.pixels?{sources:[frame.pixels],textures:[]}:null);
+    const doc=project.document;
+    if(!doc||frame?.request.size!==4096)return frame;
+    const size=textureLayout(doc,doc.source.material).size;
+    if(size===4096)return frame;
+    return {...frame,pixels:reduceMaterial(frame.pixels,4096,size),request:{...frame.request,size}};
+  }
   function previewContext(target=null){
     const doc=project.document;if(!doc||doc.pendingTextureSet)return null;
     const prefs=hooks.preferences(),inspectMask=target?.kind==='mask'?target.id:undefined,isolatedLayer=target?.kind==='layer'?target.id:undefined;
     return {id:doc.id,revision:doc.revision,textureSet:doc.textureSetName,inspectMask,isolatedLayer,modeling:!!doc.modeling?.steps?.length,
-      detail:prefs.autoDetail&&(!!target||materialDetail),detailDelay:prefs.detailDelay,key:JSON.stringify([doc.id,doc.revision,doc.source.material,inspectMask,isolatedLayer]),
+      sizedMaterial:textureLayout(doc,doc.source.material).size===512,fastSize:512,detail:prefs.autoDetail&&textureLayout(doc,doc.source.material).size>512&&(!!target||materialDetail),detailDelay:prefs.detailDelay,key:JSON.stringify([doc.id,doc.revision,doc.source.material,inspectMask,isolatedLayer]),
       reuseKey:renderEdit?.id===doc.id&&renderEdit.to===doc.revision?JSON.stringify([doc.id,renderEdit.from,doc.source.material,inspectMask,isolatedLayer]):undefined};
   }
   const offscreen=()=>({viewport:{showLivePaint(){}},canvas:document.createElement('canvas'),guide:document.createElement('canvas'),renderCanvas:false});
   const sharedPreview=createLiveView({...offscreen(),context:previewContext,
-    onFrame:frame=>project.publishFrame(frame),onStatus:(text,error,detail)=>{if(detail)workspace.dataset.previewResolution=String(detail.size||0);project.publishPreviewStatus({...detail,error:!!error,message:detail?.message||text});}
+    onFrame:frame=>project.publishFrame(sizedFrame(frame,sharedPreview)),onStatus:(text,error,detail)=>{if(detail?.phase==='hidden')updateTextureUsage(sharedPreview,null);if(detail)workspace.dataset.previewResolution=String(detail.size||0);project.publishPreviewStatus({...detail,error:!!error,message:detail?.message||text});}
   });
   const inspectionPreview=createLiveView({...offscreen(),context:()=>inspection&&previewContext(inspection),
-    onFrame(frame){inspectionFrame=frame;project.notifyView('materialInspection');},
+    onFrame(frame){inspectionFrame=sizedFrame(frame,inspectionPreview);project.notifyView('materialInspection');},
     onStatus(text,error,detail){
+      if(detail?.phase==='hidden')updateTextureUsage(inspectionPreview,null);
       if(!inspection||!detail||detail.phase==='hidden')return;
       inspectionStatus={...detail,error:!!error,message:detail.message||text};
       project.notifyView('materialInspection');

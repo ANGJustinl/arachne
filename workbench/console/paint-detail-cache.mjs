@@ -5,7 +5,7 @@ import {paintToolsExecutable} from './paint-tools.mjs';
 // Keep compressed, completed frames only. A single decoded 4K PBR frame is
 // 240 MiB. The digest covers the full compositor input, including file hashes,
 // geometry, material slot, inspection mode and authored revision.
-export function createDetailCache({maxBytes=48*1024*1024,maxFrames=8}={}){
+export function createDetailCache({maxBytes=48*1024*1024,maxFrames=8,disk}={}){
   const frames=new Map(),pending=new Map();
   let bytes=0;
   // A viewport owns only its subscription. Stop the compositor when the
@@ -30,7 +30,14 @@ export function createDetailCache({maxBytes=48*1024*1024,maxFrames=8}={}){
   }
   async function render(key,job,config,options,compose){
     try{
-      const pixels=await compose(config,{...options,signal:job.controller.signal});
+      const signal=job.controller.signal;
+      const cached=disk?await disk.read(key):null;
+      signal.throwIfAborted();
+      if(cached)await options.verifyInputs?.(signal);
+      signal.throwIfAborted();
+      const pixels=cached||await compose(config,{...options,signal});
+      if(cached)job.disk=true;
+      else if(disk&&pending.get(key)===job)void disk.save(key,pixels);
       if(pending.get(key)===job&&pixels.length<=maxBytes&&maxFrames>0){
         while(frames.size>=maxFrames||bytes+pixels.length>maxBytes){
           const oldest=frames.keys().next().value;
@@ -71,9 +78,10 @@ export function createDetailCache({maxBytes=48*1024*1024,maxFrames=8}={}){
       void render(key,job,config,options,compose);
       const pixels=await request;
       options.signal?.throwIfAborted();
-      options.onCache?.('miss');
+      options.onCache?.(job.disk?'hit':'miss');
       return pixels;
     },
+    stats(){return {ram:bytes,disk:disk?.bytes||0};},
     clear(){pending.clear();frames.clear();bytes=0;}
   };
 }

@@ -461,6 +461,9 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
     if(op==='sceneCollections'){const updated=applySceneCollectionsCommand(p.sceneCollections,o);if(updated)p.sceneCollections=updated;else delete p.sceneCollections;continue;}
     if(isProjectRenderCommand(op)){
       applyProjectRender(p,o,registered?.visibility);
+      if(op==='textureLayout')for(const layout of Object.values(p.textureLayout||{})){
+        for(const t of layout.tiles)if(t.asset&&!asset(next,t.asset))throw Error('UDIM 贴图不存在 · '+t.number);
+      }
       continue;
     }
     if(op==='image'){

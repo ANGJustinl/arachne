@@ -120,7 +120,7 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
   }
 
   const configuredFastSize=state=>Number.isInteger(state?.fastSize)?state.fastSize:undefined;
-  const fastSize=state=>preferredLivePreviewSize(Boolean(rgba||state?.textureSet),configuredFastSize(state)??0);
+  const fastSize=state=>preferredLivePreviewSize(Boolean(rgba||state?.textureSet||state?.sizedMaterial),configuredFastSize(state)??0);
 
   function planFrame(state,edits,size,savedWindow){
     const previous=frame?.request,edit=edits.at(-1);
@@ -131,7 +131,7 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
       sameFrameKey:previous?.key===state.key,previousDraft:Boolean(previous?.operation),
       currentIntentTarget:intent?.key===state.key?intent.target:undefined,draft,
       edits:edits.map(edit=>({op:edit?.op,action:edit?.action,stamps:Boolean(edit?.stroke?.stamps),text:Boolean(edit?.textDraft)})),
-      rgba,nativeCanvas:Boolean(state.nativeCanvas),textureSet:Boolean(state.textureSet),fastSize:configuredFastSize(state),
+      rgba,nativeCanvas:Boolean(state.nativeCanvas),textureSet:Boolean(state.textureSet||state.sizedMaterial),fastSize:configuredFastSize(state),
       size,savedWindow:Boolean(savedWindow)});
   }
 

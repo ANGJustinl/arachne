@@ -12,7 +12,8 @@ type Object = Map<String, Value>;
 type Result<T> = std::result::Result<T, String>;
 
 // Command name, saved property, and command payload key.
-pub(super) const FIELDS: [(&str, &str, &str); 10] = [
+pub(super) const FIELDS: [(&str, &str, &str); 11] = [
+    ("textureLayout", "textureLayout", "layout"),
     ("animation", "animation", "clip"),
     ("sceneCursor", "sceneCursor", "position"),
     ("renderVisibility", "renderVisibility", "visibility"),
@@ -99,6 +100,7 @@ fn normalize(field: &str, value: Value, catalog: &Catalog) -> Result<Value> {
             }
         }
         "renderVisibility" => Ok(json!(render_visibility::checked(flags(&value)?)?)),
+        "textureLayout" => super::texture_pages::normalize(value),
         "animation" => Ok(json!(crate::animation::Clip::read(value)?)),
         "renderCamera" => render_bookmarks::checked_camera(&value),
         "renderAppearance" => {

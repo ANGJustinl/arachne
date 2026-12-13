@@ -1,0 +1,131 @@
+import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
+import {sizeLabel,sizes,textureLayout,tileFiles,assetPath} from './texture-layout.mjs';
+import {channels,exportTiles} from './texture-output.mjs';
+import {projectDocument} from './material-focus.mjs';
+
+export function texturePanel(root,project,bridge){
+  const panel=document.createElement('div');
+  panel.className='texture-pages';
+  panel.innerHTML=`<div class="texture-line"><label>分辨率</label><select aria-label="纹理集分辨率"></select>
+    <button type="button" aria-expanded="false">UDIM</button></div>
+    <div class="texture-config" hidden>
+      <div class="texture-grid"></div>
+      <div class="texture-line"><input aria-label="UDIM 编号" type="number" min="1001" max="1999" step="1">
+        <input aria-label="瓦片底色" type="color" value="#808080">
+        <button type="button" data-add>设置底色</button><button type="button" data-remove>移除</button></div>
+      <input type="file" accept="image/png,image/jpeg,image/webp,.tga" hidden multiple aria-label="导入 UDIM 底色贴图">
+      <div class="texture-line"><button type="button" data-import>导入 UDIM 底色</button>
+        <button type="button" data-clear>清理缓存</button></div>
+      <small>文件名示例　Shell.1001.png<br>底色按瓦片导出，其他通道共用材质栈。</small>
+    </div>
+    <div class="texture-line"><select aria-label="贴图导出通道"></select><button type="button" data-export>导出贴图</button></div>
+    <output role="status"></output>`;
+  root.prepend(panel);
+  const find=q=>panel.querySelector(q),size=find('select'),expand=find('[aria-expanded]'),body=find('.texture-config');
+  const grid=find('.texture-grid'),number=find('[type=number]'),color=find('[type=color]'),files=find('[type=file]');
+  const channel=find('[aria-label="贴图导出通道"]'),status=find('output'),output=find('[data-export]');
+  for(const n of sizes)size.add(new Option(n===512?'512 px':sizeLabel(n)+' · '+n,n));
+  for(const [id,[label]] of Object.entries(channels))channel.add(new Option(label,id));
+  [size,channel].forEach(n=>enhanceSelectMenu(n));
+  let slot,identity,renderKey,locked=false,abort,dead=false;
+  const read=()=>projectDocument(project.document);
+  const layout=()=>textureLayout(read(),slot);
+  function select(value){
+    number.value=value;
+    const tile=layout().tiles.find(t=>t.number===value);
+    if(tile?.color)color.value=tile.color;
+    for(const btn of grid.children)btn.setAttribute('aria-pressed',+btn.dataset.number===value);
+    find('[data-remove]').disabled=!tile||locked;
+    find('[data-remove]').textContent=value===1001?'还原':'移除';
+  }
+  function sync(name){
+    const doc=read();
+    panel.hidden=!doc||!name;
+    if(panel.hidden)return;
+    if(slot!==name||identity!==doc.id){
+      abort?.abort();identity=doc.id;slot=name;number.value='1001';status.textContent='';renderKey='';
+    }
+    const {size:side,tiles}=layout();
+    const key=JSON.stringify([slot,side,tiles,locked,body.hidden]);
+    if(key===renderKey)return;renderKey=key;
+    size.value=side;
+    for(const n of panel.querySelectorAll('button,select,input'))n.disabled=locked;
+    if(abort)output.disabled=false;
+    syncSelectMenu(size);syncSelectMenu(channel);
+    const items=tiles.some(t=>t.number===1001)?tiles:[{number:1001},...tiles];
+    expand.textContent='UDIM · '+items.length+(body.hidden?' ▸':' ▾');
+    if(body.hidden)return;
+    grid.replaceChildren();
+    for(const t of items){
+      const b=document.createElement('button');b.type='button';b.dataset.number=t.number;b.disabled=locked;
+      const swatch=document.createElement('span');
+      if(t.asset)swatch.style.backgroundImage='url("'+assetPath(doc.id,t.asset)+'/preview")';
+      else if(t.color)swatch.style.background=t.color;
+      else swatch.textContent='栈';
+      const index=t.number-1001;
+      b.title='U '+index%10+' · V '+Math.floor(index/10);
+      b.setAttribute('aria-label','瓦片 '+t.number);
+      b.append(swatch,String(t.number));b.onclick=()=>select(t.number);grid.append(b);
+    }
+    select(+number.value);
+  }
+  async function run(fn){
+    if(locked||bridge.busy())return;
+    locked=true;status.textContent='';sync(slot);
+    try{await fn();}catch(e){status.textContent=e.name==='AbortError'?'已取消':e.message;}
+    finally{locked=false;abort=null;output.textContent='导出贴图';if(!dead)sync(slot);}
+  }
+  async function save(next){
+    const doc=read();
+    if(!doc||doc.id!==identity)throw Error('请重新打开原工程');
+    const layout={...doc.paint.textureLayout,[slot]:next};
+    if(next.size===4096&&!next.tiles.length)delete layout[slot];
+    await project.commands([{op:'textureLayout',layout:Object.keys(layout).length?layout:null}],project.origin());
+  }
+  function replace(patches){
+    const next=layout(),byNumber=new Map(next.tiles.map(t=>[t.number,t]));
+    for(const t of patches)byNumber.set(t.number,t);
+    return save({...next,tiles:[...byNumber.values()]});
+  }
+  size.onchange=()=>{const n=+size.value;run(()=>save({...layout(),size:n}));};
+  expand.onclick=()=>{body.hidden=!body.hidden;expand.setAttribute('aria-expanded',String(!body.hidden));sync(slot);};
+  number.onchange=()=>select(+number.value);
+  find('[data-add]').onclick=()=>run(()=>{
+    const n=+number.value;
+    if(!number.value||!number.validity.valid)throw Error('请输入 1001 到 1999 的整数');
+    return replace([{number:n,color:color.value}]);
+  });
+  find('[data-remove]').onclick=()=>run(()=>{
+    const current=layout(),tiles=current.tiles.filter(t=>t.number!==+number.value);
+    number.value=1001;return save({...current,tiles});
+  });
+  find('[data-import]').onclick=()=>files.click();
+  files.onchange=()=>{
+    const picked=[...files.files];files.value='';if(!picked.length)return;
+    run(async()=>{
+      const ids=tileFiles(picked),target=slot,owner=identity;
+      if(new Set([...layout().tiles.map(t=>t.number),...ids]).size>100)throw Error('最多 100 个瓦片');
+      const uploaded=await bridge.importProjectMaps(picked,project.origin());
+      if(dead||owner!==identity||target!==slot||read()?.id!==owner)throw Error('已切换纹理集，未绑定贴图');
+      if(uploaded.length!==ids.length)throw Error('导入数量不匹配');
+      number.value=ids[0];
+      await replace(uploaded.map((file,i)=>({number:ids[i],asset:file.id})));
+    });
+  };
+  output.onclick=()=>{
+    if(abort){abort.abort();return;}
+    run(async()=>{
+      abort=new AbortController();output.disabled=false;output.textContent='取消导出';
+      await exportTiles(read(),slot,channel.value,abort.signal,text=>status.textContent=text);
+      status.textContent='导出完成';window.dispatchEvent(new Event('texture-cache-change'));
+    });
+  };
+  find('[data-clear]').onclick=()=>run(async()=>{
+    const r=await fetch('/api/texture-cache',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const result=await r.json();
+    if(!r.ok||result.disk)throw Error(result.error||'缓存未完全清理');
+    window.dispatchEvent(new Event('texture-cache-change'));
+    status.textContent='已清理预览缓存';
+  });
+  return {sync,dispose(){dead=true;abort?.abort();}};
+}

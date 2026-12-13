@@ -2648,3 +2648,21 @@ export function createExposure(width,height,blur,temporal){
     dispose(){kernel.exposure_free(handle);}
   };
 }
+
+// Keep only one small input band in WASM while reducing a packed material.
+export function reduceMaterial(pixels,side,target,rows=side){
+  const stride=pixels.length/(side*rows),scale=side/target;
+  if(rows%32||rows>side||![6,15].includes(stride)||![512,1024,2048,4096].includes(side)||![1,2,4,8].includes(scale))
+    throw Error('材质缩放尺寸无效');
+  if(scale===1)return pixels;
+  const result=new Uint8Array(target*rows/scale*stride),band=side*stride*32;
+  let at=0;
+  for(let i=0;i<pixels.length;i+=band){
+    withKernelBytes(pixels.subarray(i,i+band),ptr=>{
+      const len=kernel.reduce_pbr_band(ptr,side,32,stride,scale);
+      if(!len)throw Error('材质分块失败');
+      result.set(new Uint8Array(kernel.memory.buffer,ptr,len),at);at+=len;
+    });
+  }
+  return result;
+}

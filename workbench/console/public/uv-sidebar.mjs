@@ -1,6 +1,6 @@
 import {uvBounds} from './uv-topology.mjs';
 
-export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles,apply,atlas,arrange,marking,update,fit,frameSelection,actual}){
+export function createUVSidebar({resolution,pages,options,cursor,button,make,toggle,toggles,apply,atlas,arrange,marking,update,fit,frameSelection,actual}){
   const section=(i,title)=>{
     const root=make('details');
     root.open=!options.collapsed?.[title];
@@ -26,7 +26,7 @@ export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles
     const input=field(parent,title,{type:'checkbox'},()=>toggle(key));
     toggles.push([input,key]);
   };
-  const unit=()=>options.pixelUnits?4096:1;
+  const unit=()=>options.pixelUnits?resolution():1;
   let bounds,ready=false;
   const transform=section(0,'UV 顶点'),summary=make('div','uv-panel-text');
   transform.append(summary);
@@ -47,7 +47,7 @@ export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles
   const align=button('对齐与分布…',null,arrange,'Shift W');
   row(transform,align);check(transform,'keepPaint','移动 UV 时保持涂装');
   const info=section(0,'图像'),source=make('strong'),stats=make('div','uv-panel-text');
-  info.append(source,make('div','uv-panel-text','4096 × 4096 px'),stats);
+  const dimensions=make('div','uv-panel-text');info.append(source,dimensions,stats);
   const active=section(1,'活动工具'),name=make('strong');
   active.append(name);check(active,'snap','像素吸附');check(active,'cursorPivot','以游标为中心');check(active,'link','同步物体选择');
   const layout=section(1,'UV 布局');
@@ -90,6 +90,7 @@ export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles
     }
   }
   return ({mesh,vertices,pending,material,tool})=>{
+    dimensions.textContent=resolution()+' × '+resolution()+' px';
     ready=!!mesh&&!pending;
     bounds=vertices.size?uvBounds(mesh.points,vertices):null;
     summary.textContent=bounds?'已选 '+vertices.size+' 个顶点':'未选择 UV';

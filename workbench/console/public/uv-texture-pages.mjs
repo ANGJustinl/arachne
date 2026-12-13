@@ -1,0 +1,68 @@
+import {readTile,textureLayout} from './texture-layout.mjs';
+import {updateTextureUsage} from './texture-resources.mjs';
+
+// UV pages are disk-backed by the project's source PNGs. Keep only visible
+// intersections and quantize requests to avoid re-decoding while panning.
+export function uvTexturePages(signal,refresh){
+  const images=new Map();
+  let timer;
+  const release=entry=>{entry.controller.abort();entry.bitmap?.close();};
+  function report(){
+    updateTextureUsage(images,images.size?{sources:[],textures:[],images:[...images.values()].reduce((n,e)=>n+(e.bitmap?e.bitmap.width*e.bitmap.height*4:0),0)}:null);
+  }
+  signal.addEventListener('abort',()=>{
+    clearTimeout(timer);for(const entry of images.values())release(entry);
+    images.clear();report();
+  },{once:true});
+  async function load(){
+    timer=null;
+    for(const [key,entry] of images){
+      if(entry.bitmap||entry.loading||signal.aborted)continue;
+      entry.loading=true;
+      const {id,asset,x,y,w,h,side,controller}=entry;
+      try{
+        const blob=await readTile(id,asset,controller.signal);
+        controller.signal.throwIfAborted();
+        const bitmap=await createImageBitmap(blob,x,y,w,h,{resizeWidth:Math.min(w,side),resizeHeight:Math.min(h,side),resizeQuality:'high'});
+        if(images.get(key)!==entry)bitmap.close();
+        else{entry.bitmap=bitmap;report();refresh();}
+      }catch(e){if(!controller.signal.aborted)console.warn(e.message);}
+    }
+  }
+  return (g,doc,name,view,opacity)=>{
+    const layout=textureLayout(doc,name);
+    const {left,top,width,height,size}=view;
+    const keep=new Set();
+    let pending=false;
+    g.save();g.globalAlpha=opacity;
+    if(opacity>0&&size>0)for(const t of layout.tiles){
+      const n=t.number-1001,l=left+(n%10)*size,b=top-Math.floor(n/10)*size;
+      if(l>=width||b>=height||l+size<=0||b+size<=0)continue;
+      if(t.color){g.fillStyle=t.color;g.fillRect(l,b,size,size);}
+      else{
+        const source=doc.paint.assets[t.asset];if(!source)continue;
+        const region=(pos,extent,pixels)=>{
+          const start=Math.max(0,Math.floor(-pos/size*pixels/256)*256);
+          const end=Math.min(pixels,Math.ceil((extent-pos)/size*pixels/256)*256);
+          return [start,end-start];
+        };
+        const [x,w]=region(l,width,source.width),[y,h]=region(b,height,source.height);
+        const side=Math.min(2048,layout.size,2**Math.ceil(Math.log2(Math.max(64,size))));
+        const key=[doc.id,t.asset,x,y,w,h,side].join('/');
+        keep.add(key);
+        if(!images.has(key)){
+          images.set(key,{id:doc.id,asset:t.asset,x,y,w,h,side,controller:new AbortController()});pending=true;
+        }
+        const bmp=images.get(key).bitmap;
+        if(bmp)g.drawImage(bmp,l+x*size/source.width,b+y*size/source.height,w*size/source.width,h*size/source.height);
+      }
+      if(size>64){
+        g.fillStyle='#161719ce';g.fillRect(l+4,b+4,44,19);
+        g.fillStyle='#fff';g.font='12px system-ui';g.fillText(t.number,l+10,b+18);
+      }
+    }
+    g.restore();
+    for(const [key,entry] of images)if(!keep.has(key)){release(entry);images.delete(key);report();}
+    if(pending){clearTimeout(timer);timer=setTimeout(load,110);}
+  };
+}

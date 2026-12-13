@@ -1,3 +1,4 @@
+import {texturePanel} from './texture-panel.mjs';
 import {projectDocument,registerTextureSlots} from './material-focus.mjs';
 import {materialDragType,libraryFill} from './smart-material-placement.mjs';
 import {requestMaterial} from './material-preview-requests.mjs';
@@ -12,6 +13,7 @@ export function mountTextureSets(ctx,bridge){
   root.innerHTML='<div class="texture-set-list" role="group" aria-label="纹理集材质槽"></div><p class="texture-set-empty" role="status"></p>';
   host.append(root);
   const list=root.firstElementChild,empty=root.lastElementChild;
+  const pages=texturePanel(root,project,bridge);
   const rows=new Map(),currentLayer=new Map();
   let slot,projectId,modelKey,available,slotRequest,restore,loadError='';
   async function readSlots(doc){
@@ -96,6 +98,7 @@ export function mountTextureSets(ctx,bridge){
       if(project.selectTextureSet(slot,currentLayer.get(slot)?.id,currentLayer.get(slot)?.target,available[slot])===false)
         slot=project.document.source.material;
     }
+    pages.sync(available&&slot);
     for(const [name,{entry,row,eye}] of rows){
       row.setAttribute('aria-pressed',String(project.document.source.material===name));
       const visible=!project.textureView.hidden.has(name),action=(visible?'隐藏 ':'显示 ')+name;
@@ -109,7 +112,7 @@ export function mountTextureSets(ctx,bridge){
   }
   const unsub=project.subscribe(({kind})=>{if(kind==='project'||kind==='textureSelection'||kind==='textureView'||kind==='selection')sync();});sync();
   return {domain:'material',sync,getState:()=>({projectId,slot,layerId:currentLayer.get(slot)?.id,target:currentLayer.get(slot)?.target}),
-    dispose(){slotRequest?.abort();unsub();root.remove();}};
+    dispose(){pages.dispose();slotRequest?.abort();unsub();root.remove();}};
 }
 
 export function mountTextureLayerProperties(ctx,bridge){

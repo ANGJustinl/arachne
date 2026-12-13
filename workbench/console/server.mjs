@@ -10,7 +10,7 @@ import {modelUploadLimit,planFileUpload} from './public/uv-selection-geometry.mj
 import {stageMultipartUpload,stageRawUpload} from './file-upload.mjs';
 import {saveProjectModel,preparePaintGeometry,prepareModelGeometry,modelGeometryStatus,modelGeometryLog,stopModelGeometry} from './project-model.mjs';
 import {runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,placeSourceMark,PAINT,createPaint,initializeTemplate,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
-import {livePaint,liveUvGuide,stopLivePaint,tryCoveragePreview} from './paint-live.mjs';
+import {livePaint,liveUvGuide,stopLivePaint,tryCoveragePreview,textureCacheStats} from './paint-live.mjs';
 import {assetPreview} from './asset-preview.mjs';
 import {resolvePaintRenderSettings} from './render-options.mjs';
 import {renderSceneObjects,textureSetInventory} from './render-scene-objects.mjs';
@@ -322,6 +322,13 @@ const server=http.createServer(async(req,res)=>{
         res.writeHead(200,{'Content-Type':'application/vnd.iccprofile','Cache-Control':'no-store'});
         res.end(bytes);return;
       }
+    }
+    if(parts[1]==='texture-cache'&&parts.length===2&&['GET','POST'].includes(req.method)){
+      if(req.method==='POST'&&![local,`http://localhost:${PORT}`].includes(req.headers.origin)){
+        send(res,403,{error:'请从当前工作台清理缓存'});return;
+      }
+      if(req.method==='POST')req.resume();
+      send(res,200,await textureCacheStats(req.method==='POST'));return;
     }
     if(parts[1]==='desktop-activity'&&parts.length===2&&req.method==='GET'){
       const state=importingFiles||importingPaintArchive?'saving':hasPendingJobs()?'jobs':'ready';

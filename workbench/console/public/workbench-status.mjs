@@ -1,8 +1,9 @@
+import {monitorTextures} from './texture-resources.mjs';
 import {APP_VERSION} from './app-version.mjs';
 import {createContextActions} from './area-chrome.mjs';
 import {sameDeliveryCamera} from './paint-delivery-options.mjs';
 
-const fields={hints:'操作提示',project:'工程名称',selection:'选择统计',triangles:'三角面数',version:'版本号'};
+const fields={hints:'操作提示',project:'工程名称',selection:'选择统计',triangles:'三角面数',resources:'贴图资源占用',version:'版本号'};
 const storageKey='arachne-status-hidden-v1';
 const mouse={左键:'left',中键:'middle',右键:'right',滚轮:'wheel'};
 const navigation=[['中键','旋转'],['Shift+中键','平移'],['滚轮','缩放']];
@@ -91,6 +92,7 @@ export function setupWorkbenchStatus(workspace,project){
   });
   const set=(key,text)=>{if(nodes[key].textContent!==text)nodes[key].textContent=text;};
   set('version','v'+APP_VERSION);
+  monitorTextures(nodes.resources);
   let extras=0,triangles;
   function stats({kind}){
     if(kind!=='scene'&&kind!=='sceneElement'&&kind!=='project')return;

@@ -1,12 +1,13 @@
 import {uvBounds} from './uv-topology.mjs';
 
 // Draw the UVs at screen resolution, independent of material preview quality.
-export function drawUVOverlay(canvas,{width,height,size,left,top},mesh,mode,selected,vertices,options,box,cursor,tool,drawInspection){
+export function drawUVOverlay(canvas,{width,height,size,left,top},mesh,mode,selected,vertices,options,box,cursor,tool,drawInspection,resolution=4096,drawTiles){
   const ratio=Math.min(devicePixelRatio||1,2),g=canvas.getContext('2d');
   if(canvas.width!==Math.round(width*ratio))canvas.width=Math.round(width*ratio);
   if(canvas.height!==Math.round(height*ratio))canvas.height=Math.round(height*ratio);
   g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,width,height);
   if(!width||!height)return;
+  drawTiles?.(g);
   const X=u=>left+u*size,Y=v=>top+v*size;
   const line=(x,y,x1,y1)=>{g.moveTo(x,y);g.lineTo(x1,y1);};
   const stroke=(color,weight=1)=>{g.strokeStyle=color;g.lineWidth=weight;g.stroke();};
@@ -25,7 +26,7 @@ export function drawUVOverlay(canvas,{width,height,size,left,top},mesh,mode,sele
     g.beginPath();line(crisp(left),0,crisp(left),height);stroke('#58894f');
     g.font='11px system-ui';g.fillStyle='#bbb';
     for(let i=0;i<=1;i++){
-      const label=String(options.pixelUnits?i*4096:i);
+      const label=String(options.pixelUnits?i*resolution:i);
       if(Y(1)+16<height)g.fillText(label,crisp(X(i))+4,Y(1)+14);
       if(left>16)g.fillText(label,left-g.measureText(label).width-6,Y(1-i)-4);
     }
@@ -95,8 +96,8 @@ export function drawUVOverlay(canvas,{width,height,size,left,top},mesh,mode,sele
   }
 }
 
-export function exportUVLayout(mesh,name){
-  const canvas=document.createElement('canvas'),size=4096;
+export function exportUVLayout(mesh,name,size=4096){
+  const canvas=document.createElement('canvas');
   canvas.width=canvas.height=size;
   const g=canvas.getContext('2d');
   g.beginPath();

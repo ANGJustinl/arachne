@@ -2,6 +2,16 @@
 
 Choose a texture set, then a layer and channel. On M-01, `Porcelain` controls the shell, `Signal` the orange guards and `Photon` the illuminated rings.
 
+## Texture set resolution and UDIM
+
+In Material → Texture Sets, pick a set and choose 512, 1K, 2K or 4K. Existing projects default to 4K. UV pixel units and Export Texture (导出贴图) use this size. Layers and strokes stay editable.
+
+Expand UDIM and import base colors such as `Shell.1001.png`, `Shell.1002.png` and `Shell.1011.png`. Start at 1001, add one to move right or ten to move up. You can override up to 100 tiles per set with numbers from 1001 through 1999. Choose a tile to assign a solid color. Restore (还原) on 1001 reveals the layer stack again.
+
+Check the base color in the UV editor and real-time material viewport. Export Texture saves one PNG or a ZIP of numbered PNGs. Other channels share the layer stack. Tile overrides apply to base color preview and this texture export only. Per-tile painting, path tracing and model delivery do not yet use them.
+
+Zoom out for a smaller viewport texture. Zoom in and pause to load base color detail near the pointer. The status bar reports tracked texture memory, estimated GPU texture memory and disk cache usage. Compressed previews use up to 48 MiB of RAM and 1 GiB of disk space, evicting the least recently used first. Clear Cache (清理缓存) preserves projects and source images.
+
 ## Edit a fill layer
 
 Open Material (材质), select a texture set on the right and clear the layer search. Click the fill layer’s swatch. Toggle its eye to see which surfaces it affects.

@@ -178,6 +178,7 @@ mod desktop_preferences;
 mod animation;
 mod render_project;
 mod render_texture_atlas;
+mod texture_pages;
 mod render_visibility;
 mod selection_command;
 mod scene_outline;

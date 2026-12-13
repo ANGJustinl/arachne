@@ -838,3 +838,18 @@
 #workspace .document-channels .channel-actions button:first-of-type:enabled:hover{filter:brightness(1.13)}
 .document-channels .channel-ink .workspace-range-field{flex:1;min-width:0}
 .document-channels .channel-notice{display:block;text-align:center;margin-top:8px;color:#c4c4c4;white-space:normal;font-size:11px}
+
+.texture-pages{display:grid;gap:5px;padding:6px 8px 9px;background:var(--chrome-panel,#272728);font:12px system-ui}
+.texture-pages .texture-line{display:flex;gap:5px;align-items:center}
+.texture-line>.custom-select,.texture-line input[type=number]{flex:1;min-width:0;width:0}
+.texture-pages .texture-line>button,.texture-pages input,#workspace .texture-grid button{border:0;border-radius:4px;background:#39393a;color:inherit;padding:4px 7px;min-height:24px;white-space:nowrap}
+.texture-pages .texture-line>button:not(:disabled):hover,#workspace .texture-grid button:hover{background:#484849}
+.texture-pages .texture-line>button:disabled{opacity:.45}
+.texture-pages input[type=color]{width:30px;padding:2px}
+.texture-config{display:grid;gap:6px}
+.texture-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:4px;max-height:165px;overflow:auto}
+#workspace .texture-grid button{display:grid;grid-template-rows:32px 16px;align-items:center;gap:2px;height:58px;padding:4px;font:11px system-ui}
+#workspace .texture-grid button[aria-pressed=true]{background:var(--chrome-item-selected,#395579);color:white}
+#workspace .texture-grid button>span{display:grid;width:100%;place-items:center;height:32px;background:#242426 center/contain no-repeat;border-radius:3px;margin-bottom:2px}
+.texture-pages small,.texture-pages output{color:#bdbdbf;line-height:1.55;overflow-wrap:anywhere}
+.texture-pages output:empty{display:none}

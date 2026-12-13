@@ -1,4 +1,7 @@
 import {registerAnimation} from './animation-editor.mjs';
+import {updateTextureUsage} from './texture-resources.mjs';
+import {textureLayout} from './texture-layout.mjs';
+import {reduceMaterial} from './uv-selection-geometry.mjs';
 import {createUVEditor} from './uv-editor.mjs';
 import {registerEditorCommands} from './editor-commands.mjs';
 import {createSourceMaterialFields} from './object-property-editor.mjs';
@@ -2201,7 +2204,7 @@ function createImageEditor(ctx,bridge,uv){
   host.append(toolbar,stage,footer);
   const controls=surfaceControls(controlsHost()),elements=controls.elements;elements['brush-radius'].closest('label').hidden=true;elements['uv-brush-cursor'].className='area-uv-cursor';stage.append(elements['uv-brush-cursor']);elements['live-uv']=canvas;elements['viewport']=controls.dummy;
   function controlsHost(){const dummy=el('div');return dummy;}
-  if(!uv)toolbar.append(button('适应',()=>{zoom=1;pan=[0,0];layout();}),button('100%',()=>{zoom=4096/Math.max(1,extent());layout();}));
+  if(!uv)toolbar.append(button('适应',()=>{zoom=1;pan=[0,0];layout();}),button('100%',()=>{zoom=textureLayout(project.document,slot||project.document?.source.material).size/Math.max(1,extent());layout();}));
   const channels=choice('图像通道',paintChannels.map(k=>[k,channelSpecs[k].name]),channel,value=>{channel=value;sync();ctx.onChange();});toolbar.append(channels);
   enhanceSelectMenu(channels,{menuIcon:channelMenuIcon});
   let slot=state.textureSet||'',slotNames='',slotDocument,slotSources={},slotDraft=null,slotFrame=null,slotStatus=null;
@@ -2215,10 +2218,18 @@ function createImageEditor(ctx,bridge,uv){
       if(!shown||!slot||!Object.hasOwn(doc?.paint.textureSets??{},slot))return null;
       const prefs=bridge.preferences();
       return {id:doc.id,revision:doc.revision,textureSet:slot,key:JSON.stringify([doc.id,doc.revision,slot]),
-        fastSize:512,detail:prefs.autoDetail,detailDelay:prefs.detailDelay};
+        fastSize:512,detail:prefs.autoDetail&&textureLayout(doc,slot).size>512,detailDelay:prefs.detailDelay};
     },
-    onFrame(next){slotFrame=next;displayFrame(next,channel);updateStatus();},
-    onStatus(message,error,detail){slotStatus={...detail,error,message};updateStatus();}
+    onFrame(next){
+      const size=textureLayout(project.document,slot).size;
+      slotFrame=next.request.size<=size?next:{...next,pixels:reduceMaterial(next.pixels,next.request.size,size),request:{...next.request,size}};
+      updateTextureUsage(slotView,{sources:[next.pixels,slotFrame.pixels],textures:[]});
+      displayFrame(slotFrame,channel);updateStatus();
+    },
+    onStatus(message,error,detail){
+      if(detail?.phase==='hidden')updateTextureUsage(slotView,null);
+      slotStatus={...detail,error,message};updateStatus();
+    }
   });
   function resetSlot(){
     slotFrame=null;slotDraft=null;slotDocument=null;releaseRaster();slotView.clear();
@@ -2258,6 +2269,7 @@ function createImageEditor(ctx,bridge,uv){
       syncSelectMenu(slotPicker);slotPicker.onchange();return true;
     },
     material:()=>slot||project.document?.source.material,handHeld:()=>space||!!nav,
+    showTiles:()=>channel==='color'&&!uvMaterial().inspection,
     view:()=>{
       const width=stage.clientWidth,height=stage.clientHeight,base=extent(),size=base*zoom;
       return {width,height,size,zoom,pan,extent:base,left:horizontalCenter()-size/2+pan[0],top:(height-size)/2+pan[1]};
@@ -2266,7 +2278,7 @@ function createImageEditor(ctx,bridge,uv){
   });
   function updateStatus(size=extent()){
     const {inspection,status:preview}=uv?uvMaterial():{};
-    status.textContent=`${Math.round(size*zoom/4096*1000)/10}% · ${materialPreviewText(frame,inspection,preview,project.document?.revision)}`;
+    status.textContent=`${Math.round(size*zoom/textureLayout(project.document,slot||project.document?.source.material).size*1000)/10}% · ${materialPreviewText(frame,inspection,preview,project.document?.revision)}`;
   }
   function layout(){
     if(!shown)return;

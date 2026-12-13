@@ -1,7 +1,8 @@
 import {promisify} from 'node:util';
 import {inflate} from 'node:zlib';
 import {spawn} from 'node:child_process';
-import {ROOT} from './store.mjs';
+import {ROOT,DATA} from './store.mjs';
+import {textureDisk} from './texture-disk-cache.mjs';
 import {livePaintDetail,stopLivePaintDetails} from './paint-live-detail.mjs';
 import {createDetailCache} from './paint-detail-cache.mjs';
 import {createPaintLiveQueue,paintAbortError} from './paint-live-queue.mjs';
@@ -10,7 +11,12 @@ import {paintToolsExecutable} from './paint-tools.mjs';
 import {livePreviewRoute} from './project-transaction.mjs';
 
 const expandWindow=promisify(inflate);
-const detailCache=createDetailCache();
+const disk=textureDisk(DATA);
+const detailCache=createDetailCache({disk});
+export async function textureCacheStats(clear=false){
+  if(clear){detailCache.clear();await disk.clear();}
+  return detailCache.stats();
+}
 
 function startPreviewWorker(executable,args,handlers){
   const consume=readPreviewReplies((id,kind,bytes)=>{
