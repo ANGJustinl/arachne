@@ -26,3 +26,15 @@ In Drawing (绘制), choose 新建图像. Each side supports 1–4096 pixels wit
 Apply the document to the desired material channel and check seams in 3D. Try an obvious color change to check the binding. For an independent experiment use 图像属性 → 复制图像. The material still references the original.
 
 The download button saves a PNG. Before web delivery, enable 画布视图 → sRGB 色域警告. Orange marks colors at risk of clipping in sRGB.
+
+{{development}}
+
+## Edit individual RGBA channels
+
+Open a color document and click Channels above the canvas. Select `R`, `G`, `B` or `A` for a grayscale view, then choose RGBA to return to the composite. Grayscale documents support separate alpha editing.
+
+1. To copy red into green, choose `R` and click Copy. Choose `G` and click Paste and Replace. The workbench keeps a temporary grayscale copy.
+2. To make part of the image transparent, choose `A`, set the gray value to 0, click Paint A Channel and brush over the area. A value of 255 means fully opaque. The red, green and blue values stay intact.
+3. Channel strokes and replacements live on separate layers. Hide the layer to compare against the original. You can also export the selected channel as a grayscale PNG or replace it from a PNG. Transparent areas of the PNG leave existing values intact.
+
+![Checking the red channel on a 512 × 512 test canvas made from the M-01 lettering artwork.](assets/manual-channels.jpg)

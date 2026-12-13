@@ -1,0 +1,143 @@
+//! Insert a shared vertex on each crossed edge, but compute UVs separately
+//! for each side. Only rows receiving a cut or a split edge are rewritten.
+use super::{dot, normal, Edge, Edges, Request, Result};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+pub(super) type Anchor = (u32, u32, f64);
+pub(super) type Segment = (usize, Anchor, Anchor);
+type PointRef = (u32, usize, f64);
+const CHANGED: &str = "切线与当前网格不一致，请重新选取边";
+const SHORT: &str = "切线与现有边重合，请在不同的边上落刀";
+const CROSS: &str = "同一面内的切线不能相交，请分次切割";
+fn key(a: u32, b: u32) -> Edge {
+    [a.min(b), a.max(b)]
+}
+
+#[derive(Default)]
+struct Splits {
+    next: u32,
+    points: BTreeMap<Edge, Vec<(f64, u32)>>,
+    affected: BTreeSet<usize>,
+}
+impl Splits {
+    fn anchor(&mut self, edges: &Edges, row: usize, (a, b, t): Anchor) -> Result<u32> {
+        let edge = key(a, b);
+        let links = edges.get(&edge).ok_or(CHANGED)?;
+        if !(0.0..=1.0).contains(&t) || !links.iter().any(|&(i, _)| row == i) {
+            return Err(CHANGED);
+        }
+        if t <= 1e-6 {
+            return Ok(a);
+        }
+        if t >= 1.0 - 1e-6 {
+            return Ok(b);
+        }
+        let value = if a < b { t } else { 1. - t };
+        let entries = self.points.entry(edge).or_default();
+        if let Some(&(_, id)) = entries.iter().find(|(v, _)| (v - value).abs() < 1e-6) {
+            return Ok(id);
+        }
+        let id = self.next;
+        self.next = id.checked_add(1).ok_or(CHANGED)?;
+        entries.push((value, id));
+        self.affected.extend(links.iter().map(|l| l.0));
+        Ok(id)
+    }
+}
+
+fn bisect(polygons: &mut Vec<Vec<PointRef>>, a: u32, b: u32) -> Result<()> {
+    let (index, first, last) = polygons
+        .iter()
+        .enumerate()
+        .find_map(|(index, p)| {
+            let i = p.iter().position(|c| c.0 == a)?;
+            let j = p.iter().position(|c| c.0 == b)?;
+            Some((index, i.min(j), i.max(j)))
+        })
+        .ok_or(CROSS)?;
+    let polygon = &mut polygons[index];
+    if last <= first + 1 || last - first + 1 == polygon.len() {
+        return Err(SHORT);
+    }
+    let other = polygon[first..=last].to_vec();
+    polygon.drain(first + 1..last);
+    polygons.push(other);
+    Ok(())
+}
+
+pub(super) fn plan(req: &Request, edges: &Edges) -> Result<Value> {
+    if !(1..=4096).contains(&req.cuts.len()) || req.faces.len() + req.cuts.len() > 250_000 {
+        return Err("请指定有效切线，切割后不能超过 25 万个面");
+    }
+    if req.faces.iter().flatten().any(|c| c.0 >= req.next_vertex) {
+        return Err(CHANGED);
+    }
+    let mut splits = Splits {
+        next: req.next_vertex,
+        ..Default::default()
+    };
+    let mut chords = BTreeMap::<usize, Vec<Edge>>::new();
+    let mut seen = BTreeSet::new();
+    let mut selected = Vec::new();
+    for &(row, p, q) in &req.cuts {
+        let a = splits.anchor(edges, row, p)?;
+        let b = splits.anchor(edges, row, q)?;
+        if a == b || key(p.0, p.1) == key(q.0, q.1) {
+            return Err(SHORT);
+        }
+        if !seen.insert((row, key(a, b))) {
+            continue;
+        }
+        chords.entry(row).or_default().push([a, b]);
+        selected.push([a, b]);
+        splits.affected.insert(row);
+    }
+    for values in splits.points.values_mut() {
+        values.sort_by(|a, b| a.0.total_cmp(&b.0));
+    }
+    let mut edits = Vec::new();
+    for &row in &splits.affected {
+        let source = &req.faces[row];
+        let mut face = Vec::new();
+        let mut positions = HashMap::new();
+        for (i, c) in source.iter().enumerate() {
+            let d = source[(i + 1) % source.len()];
+            let [a, b] = [c.0, d.0];
+            face.push((a, i, 0.0));
+            positions.insert(a, *c);
+            if let Some(points) = splits.points.get(&key(a, b)) {
+                for j in 0..points.len() {
+                    let (fraction, id) = points[if a < b { j } else { points.len() - 1 - j }];
+                    let t = if a < b { fraction } else { 1. - fraction };
+                    let p = std::array::from_fn(|k| c.1[k] + (d.1[k] - c.1[k]) * t);
+                    positions.insert(id, (id, p, [0.; 2]));
+                    face.push((id, i, t));
+                }
+            }
+        }
+        let n = normal(source);
+        let mut polygons = vec![face];
+        for &[a, b] in chords.get(&row).into_iter().flatten() {
+            bisect(&mut polygons, a, b)?;
+        }
+        for polygon in &polygons {
+            let corners: Vec<_> = polygon.iter().map(|(v, _, _)| positions[v]).collect();
+            if dot(n, normal(&corners)) <= 1e-12 * dot(n, n) {
+                return Err("切割会产生退化面，请调整落刀位置");
+            }
+        }
+        edits.push((row, polygons));
+    }
+    let marks: Vec<_> = splits
+        .points
+        .into_iter()
+        .map(|([a, b], sequence)| {
+            let mut chain = vec![a];
+            chain.extend(sequence.into_iter().map(|v| v.1));
+            chain.push(b);
+            chain
+        })
+        .collect();
+    Ok(json!({"edits":edits,"nextVertex":splits.next,"edges":selected,"chains":marks}))
+}

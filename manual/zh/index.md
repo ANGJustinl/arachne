@@ -31,3 +31,7 @@
 - [对比 M-01 校正前后的 UV 拉伸](uv.html#s5)
 - [只给一个面换材质，或单独给副本改色](materials.html#s5)
 - [按毫米绘制左右舱盖的边框](materials.html#s6) · [命令行示例](cli.html#s9)
+- [切换纹理集画笔触与贴花](materials.html#s7)
+- [在三维视口和 UV 之间同步选区](uv.html#s7)
+- [单独编辑颜色和透明度通道](drawing.html#s4)
+- [切刀与融并](model.html#s9) · [滑移与比例编辑](model.html#s10)

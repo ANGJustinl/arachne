@@ -4,22 +4,24 @@ import {spawnSync} from 'node:child_process';
 import {Box3,Matrix4,Vector3} from 'three';
 import {paintToolsExecutable} from './paint-tools.mjs';
 import {deletionStep} from './mesh-delete.mjs';
+import {editTopology,topologyTypes,topologyParts} from './mesh-topology-edit.mjs';
 import {editSurface,edgeSurfaceTypes,surfaceTypes} from './mesh-surface.mjs';
 import {assignmentOptions,assignMaterial} from './mesh-material.mjs';
 
 const partitions=new Set(['duplicateFaces','separateFaces','separateMaterial','separateLoose']);
-export const assemblyTypes=new Set([...partitions,...surfaceTypes,'duplicateObjects','joinObjects','parentObjects',
+export const assemblyTypes=new Set([...partitions,...surfaceTypes,...topologyTypes,'duplicateObjects','joinObjects','parentObjects',
   'unparentObjects','applyTransform','setOrigin','assignMaterial']);
 
 export function assemblyStep(request,count){
   const {operation,index,preview,beforeModifiers}=request;
   if(index!=null||preview||beforeModifiers)throw Error('请直接在当前网格上操作');
   const {type,node,mode,offset=[0,0,0]}=operation;
-  const nodes=partitions.has(type)||surfaceTypes.has(type)||type==='assignMaterial'&&operation.parts?[node]:operation.nodes;
+  const nodes=partitions.has(type)||surfaceTypes.has(type)||topologyTypes.has(type)||type==='assignMaterial'&&operation.parts?[node]:operation.nodes;
   if(!Array.isArray(nodes)||!nodes.length||nodes.length>count||!nodes.includes(node)||
      nodes.some(i=>!Number.isSafeInteger(i)||i<0||i>=count)||new Set(nodes).size!==nodes.length)
     throw Error('请重新选择要处理的网格');
   const step={type,node,nodes};
+  if(topologyTypes.has(type))step.parts=topologyParts(operation,count);
   if(type==='assignMaterial')Object.assign(step,assignmentOptions(operation));
   if(type==='duplicateObjects'||type==='duplicateFaces'||type==='setOrigin'&&mode==='cursor'){
     if(!Array.isArray(offset)||offset.length!==3||!offset.every(v=>Number.isFinite(v)&&Math.abs(v)<1e10))throw Error('位置超出范围');
@@ -106,6 +108,7 @@ export function assembleMesh(op,{file,doc,changed,hidden,part,primitiveCount,ind
   }
   op.nodeName=doc.nodes[node].name;
   if(type==='assignMaterial')return assignMaterial(file,op,{changed,primitiveCount});
+  if(topologyTypes.has(type))return editTopology(op,{part,indexSelection});
   if(surfaceTypes.has(type))return editSurface(op,{indexSelection,part,reserveAtlas});
   const source=id=>doc.meshes[doc.nodes[id].mesh];
   const partsOf=id=>Array.from({length:primitiveCount(id)},(_,i)=>part(id,i));

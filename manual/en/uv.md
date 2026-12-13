@@ -46,3 +46,13 @@ Across 78 islands in this example, the number of triangles with stretch of at le
 - Unwrap and Pack use whole islands. Partial packing reserves space for untouched islands. If space runs out, reduce the margin or turn off 保持原尺寸. To guide an unwrap, select edges in the 3D viewport and use `Ctrl / ⌘ + E` to mark or clear seams.
 - Use `Shift + W` to align or distribute. Arrow keys nudge by 1 pixel. Hold `Shift` for 10 pixels. During a move, press `P` to switch between UV and pixel units. Constrain an axis with `X / Y` or `U / V`.
 - For manual edits, enable 移动 UV 时保持涂装 to keep existing textures and strokes on the same surfaces. The default is off, so moving UVs changes where the model samples the image.
+
+## Sync selection with the 3D viewport
+
+Enable the chain icon in the UV header. In Object mode the two views follow the same objects. To locate a small face, select the object in 3D and press `Tab` for Edit mode.
+
+- Use `1`, `2` or `3` in 3D to select vertices, edges or faces. Click the mesh to highlight the matching UVs. The UV editor follows the material of the selected face when needed.
+- Select UV vertices, edges, faces or islands to highlight the corresponding geometry in 3D. Edit mode syncs one object at a time. Check the footer when a box selection spans objects.
+- Turn off the chain icon to keep selections independent.
+
+![Selecting a face on the M-01 head shell while checking the Porcelain texture set on the right.](assets/manual-uv-link.jpg)

@@ -50,3 +50,13 @@ Layers and nodes can be edited independently. Image assets and library reference
 {{marks}}
 
 Millimeters and percentages use the measured plane when available. Pixel units use the 4096 × 4096 atlas. If a reliable plane cannot be measured, use pixels or select a smaller area. A marking that has followed a UV repack keeps its appearance. Rebuild it on the new UVs to change its contour.
+
+## Paint on different texture sets
+
+Select a texture set in the upper right of the Material workspace. The layer list follows your choice. Switching sets leaves the project and undo history untouched.
+
+1. In M-01, choose `Signal` for the orange leg panels. Add a paint layer and brush over a panel, or add a decal.
+2. Add a mask to the layer or group several layers. Switch to `Porcelain` and inspect the separate layer stack for the white body.
+3. Return to `Signal` to continue painting. Select the decal layer there to adjust its placement.
+
+![The Signal texture set on M-01 with the reflective strip and paint layers on the right.](assets/manual-signal.jpg)

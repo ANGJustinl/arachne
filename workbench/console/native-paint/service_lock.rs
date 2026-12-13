@@ -12,7 +12,7 @@ use std::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 // Keep the workbench's service-owner.mjs in sync with this CLI version.
-const WORKBENCH_API: &str = "1";
+const WORKBENCH_API: &str = "2";
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 pub(crate) struct Owner {

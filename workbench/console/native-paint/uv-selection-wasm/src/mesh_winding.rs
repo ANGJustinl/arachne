@@ -1,5 +1,7 @@
 //! Deterministic face winding and triangle pairing. Primitive boundaries,
 //! explicit seams and authored hard edges are never joined into a new quad.
+mod dissolve;
+mod knife;
 mod patch;
 
 use serde::Deserialize;
@@ -22,6 +24,10 @@ struct Request {
     protected: Vec<Edge>,
     #[serde(default)]
     picked: Vec<u32>,
+    #[serde(default, rename="nextVertex")]
+    next_vertex: u32,
+    #[serde(default)]
+    cuts: Vec<knife::Segment>,
 }
 
 fn sub(a: Point, b: Point) -> Point {
@@ -226,6 +232,8 @@ fn solve(req: Request) -> Result<Value> {
     match req.mode.as_str() {
         "outside" | "inside" => winding(&req, &edges),
         "quads" => Ok(pair(&req, &edges)),
+        "dissolveVertices" | "dissolveEdges" => dissolve::plan(&req, &edges),
+        "knife" => knife::plan(&req, &edges),
         "fillEdges" | "fillVertices" | "bridgeEdges" => patch::close(&req, &edges),
         _ => Err("未知的面操作"),
     }

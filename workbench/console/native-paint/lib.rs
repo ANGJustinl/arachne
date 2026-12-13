@@ -1,7 +1,7 @@
 //! Batched inverse mapping of the drawing workspace's bicubic grid.
 
 // Increment the contract when incompatible workbench changes share an app version.
-pub const WORKBENCH_API: u32 = 1;
+pub const WORKBENCH_API: u32 = 2;
 
 #[no_mangle]
 pub extern "C" fn arachne_workbench_signature_v1() -> u64 {
@@ -373,6 +373,13 @@ mod uv_gutter;
 mod uv_guide;
 pub use uv_guide::{serve_uv_picks, write_uv_guide};
 mod mesh_vectors;
+#[cfg(test)]
+mod mesh_smoothing;
+#[cfg(test)]
+#[path = "uv-selection-wasm/src"]
+mod viewport_tests {
+    mod model_smoothing;
+}
 mod model_matrix;
 mod model_transform;
 mod morphology;

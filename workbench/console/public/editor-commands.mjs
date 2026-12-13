@@ -13,6 +13,8 @@ const terms=[
   ['自动展开','unwrap'],['自动打包','pack islands 校正比例 纹素密度'],['检查 UV','inspect stretch 拉伸 重叠'],
   ['密度','texel density'],['重叠','overlap'],['拉伸','stretch'],['标识','marking 图形 标记'],
   ['封闭开口','fill face 补面 封口 填充'],['桥接循环边','bridge edge loops'],
+  ['切刀','knife cut 切割'],['融并顶点','dissolve vertices 溶解顶点'],['融并边','dissolve edges 溶解边'],
+  ['顶点滑移','vertex slide 顶点滑动'],['边滑移','edge slide 边滑动'],['比例编辑','proportional editing 软选择'],
   ['立方体','cube'],['平面','plane'],['棱角球','icosphere 二十面体球'],['UV 球体','sphere'],['圆锥体','cone'],
   ['圆环体','torus'],['圆盘','circle'],['圆柱体','cylinder'],['网格','mesh'],['图层','layer']
 ];

@@ -108,6 +108,34 @@
         "Bevel, loop cut"
       ],
       [
+        "K",
+        "切刀，按住 Shift 取边中点",
+        "Knife, hold Shift for edge midpoints",
+        null,
+        true
+      ],
+      [
+        "Ctrl/⌘ + X",
+        "融并顶点或边，保留表面",
+        "Dissolve vertices or edges and keep the surface",
+        null,
+        true
+      ],
+      [
+        "G G",
+        "顶点或边滑移，F 换边",
+        "Vertex or edge slide, F to cycle directions",
+        null,
+        true
+      ],
+      [
+        "O",
+        "比例编辑，变换中滚轮调半径",
+        "Proportional editing, scroll during transforms to set the radius",
+        null,
+        true
+      ],
+      [
         "N / T",
         "侧栏、工具栏",
         "Sidebar, toolbar"

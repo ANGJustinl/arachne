@@ -1,9 +1,9 @@
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {paintToolsExecutable} from './paint-tools.mjs';
+import {paintToolsExecutable,WORKBENCH_API} from './paint-tools.mjs';
 
 // Bump with the native command when the workbench requires an incompatible tool.
-const runtimeApi='1';
+const runtimeApi=String(WORKBENCH_API);
 const incompatible='Rust 工作台工具与当前版本不匹配，请重新构建原生组件或更新桌面版';
 
 export async function acquireServiceProfile(data,url,onLost){

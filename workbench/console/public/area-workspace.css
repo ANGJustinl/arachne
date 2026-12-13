@@ -839,3 +839,7 @@ body[data-area-resizing=y],body[data-area-resizing=y] *{cursor:row-resize!import
 }
 .vp-npanel-action-btn:hover:not(:disabled){background:rgba(90,90,90,.95);color:#fff}
 .vp-npanel-action-btn:disabled{opacity:.42;cursor:default}
+.model-cut-overlay{position:absolute;inset:0;z-index:5;width:100%;height:100%;pointer-events:none;filter:drop-shadow(0 1px 1px #0009)}
+.model-slide-overlay line{stroke:#e3e3e3;stroke-dasharray:4 4;stroke-width:1.4;opacity:.7}
+.model-slide-overlay line.active{stroke:#ffb15d;stroke-width:2.5;stroke-dasharray:none;opacity:1}
+.model-influence-radius{position:absolute;pointer-events:none;z-index:5;transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 1px #f3f3f3bd,0 0 0 2px #0006}

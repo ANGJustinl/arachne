@@ -31,3 +31,7 @@ Geometry forms the loom. Images supply the thread. Teach the machine to weave.
 - [Compare M-01 stretch before and after UV correction](uv.html#s5)
 - [Assign a material to one face or recolor a duplicate](materials.html#s5)
 - [Draw matching frames in millimeters](materials.html#s6) · [CLI example](cli.html#s9)
+- [Paint and place decals across texture sets](materials.html#s7)
+- [Sync selections between 3D and UV](uv.html#s7)
+- [Edit color and alpha channels separately](drawing.html#s4)
+- [Knife and dissolve](model.html#s9) · [Slide and proportional editing](model.html#s10)

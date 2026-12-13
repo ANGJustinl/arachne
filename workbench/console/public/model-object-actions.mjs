@@ -9,7 +9,7 @@ const originChoices=[['bounds','原点到几何边界中心'],['cursor','原点�
 const parents=[['parentObjects','设置父级 · 保持变换','Ctrl P'],['unparentObjects','清除父级 · 保持变换','Alt P']];
 const parts=[['separateFaces','选中面'],['separateMaterial','按材质'],['separateLoose','按松散部件']];
 const faceCommands=new Set([faces,'separateFaces','flipNormals','normalsOutside','normalsInside','triangulateFaces','joinTriangles']);
-const edgeCommands=new Set(['markSeam','clearSeam','fillEdges','bridgeEdges']);
+const edgeCommands=new Set(['markSeam','clearSeam','fillEdges','bridgeEdges','dissolveEdges']);
 
 export function createObjectActions({read,project,bridge,view,menu,setMode,focus,onError,signal}){
   function available(){
@@ -20,8 +20,9 @@ export function createObjectActions({read,project,bridge,view,menu,setMode,focus
   function action(type,label,icon,shortcut='',option){
     const {modelState:s,mode,selectedElement}=read(),origin=project.origin();
     const node=s?.activeId,nodes=s?.selectedIds??[];
-    const needs=faceCommands.has(type)||type==='assignMaterial'&&mode==='edit'?'face':edgeCommands.has(type)?'edge':type==='fillVertices'?'vertex':null;
+    const needs=faceCommands.has(type)||type==='assignMaterial'&&mode==='edit'?'face':edgeCommands.has(type)?'edge':['fillVertices','dissolveVertices'].includes(type)?'vertex':null;
     const enabled=available()&&Number.isInteger(node)&&node>=0&&
+      (type!=='knife'||mode==='edit'&&s.topologyState==='ready')&&
       (!needs||mode==='edit'&&selectedElement===needs&&s.elementCount&&s.topologyState==='ready')&&
       (!['joinObjects','parentObjects'].includes(type)||nodes.length>1);
     function check(){
@@ -52,7 +53,12 @@ export function createObjectActions({read,project,bridge,view,menu,setMode,focus
           modeler.reselectMesh(doc);focus();
         });
       }
-      if(type==='assignMaterial'){
+      if(type==='knife'){
+        const started=modeler.beginKnife(read().lastPointer,part=>{
+          operation.parts=[part];void save().catch(onError);
+        });
+        if(!started)throw Error('请在编辑模式中选择网格，等待拓扑加载完成');
+      }else if(type==='assignMaterial'){
         const inputs=(needs?[node]:nodes).map(id=>modeler.inspectObject(id));
         const current=[...new Set(inputs.flatMap(info=>info?.materials.map(m=>m.name)??[]))];
         return showAssignMaterial({doc:project.document,current,objects:nodes.length,faces:needs?s.elementCount:0,
@@ -70,6 +76,17 @@ export function createObjectActions({read,project,bridge,view,menu,setMode,focus
   const elementAction=(type,key='')=>action(type,objectEditLabels[type],edgeCommands.has(type)?'edgeSelect':'faceSelect',key);
   const normals=()=>[elementAction('flipNormals'),elementAction('normalsOutside','Shift N'),elementAction('normalsInside','Ctrl Shift N')];
   const fill=()=>elementAction(read().selectedElement==='vertex'?'fillVertices':'fillEdges','F');
+  const knife=()=>action('knife','切刀','editMode','K');
+  function slide(){
+    const {selectedElement,modelState}=read(),edge=selectedElement==='edge';
+    return {label:edge?'边滑移':'顶点滑移',shortcut:'G G',icon:edge?'edgeSelect':'vertex',
+      enabled:available()&&!!modelState?.elementCount&&modelState.topologyState==='ready',run:async()=>{
+        const {weld,modeler,lastPointer}=read();await weld.finish();
+        if(available())modeler.beginSlide(lastPointer);
+      }};
+  }
+  const dissolve=()=>read().selectedElement==='face'?null:
+    elementAction(read().selectedElement==='vertex'?'dissolveVertices':'dissolveEdges','Ctrl X');
   const edgeItems=()=>[fill(),elementAction('bridgeEdges'),null,elementAction('markSeam'),elementAction('clearSeam')];
   const copyItem=()=>action(read().mode==='edit'?faces:copy,read().mode==='edit'?'复制选中面':'复制物体','copy','Shift D');
   const joinItem=()=>action('joinObjects','合并到活动物体','meshObject','Ctrl J');
@@ -86,7 +103,8 @@ export function createObjectActions({read,project,bridge,view,menu,setMode,focus
     return {label,icon,children,shortcut,enabled:children.some(item=>item.enabled)};
   }
   function items(){
-    return read().mode==='edit'?[copyItem(),group('分离','meshObject',separate(),'P'),
+    return read().mode==='edit'?[copyItem(),group('分离','meshObject',separate(),'P'),knife(),
+      ...(read().selectedElement==='face'?[]:[slide(),dissolve()]),
       ...(read().selectedElement==='edge'?edgeItems():read().selectedElement==='face'?[
         assignItem(),group('法线','faceSelect',normals(),'Alt N'),elementAction('triangulateFaces','Ctrl T'),elementAction('joinTriangles','Alt J')
       ]:[fill()])]:[
@@ -112,6 +130,8 @@ export function createObjectActions({read,project,bridge,view,menu,setMode,focus
       if(!mod&&event.altKey&&['KeyG','KeyR','KeyS'].includes(event.code))run=clear()[['KeyG','KeyR','KeyS'].indexOf(event.code)].run;
     }
     if(mode==='edit'){
+      if(!mod&&!event.shiftKey&&!event.altKey&&event.code==='KeyK')run=knife().run;
+      if(mod&&!event.shiftKey&&!event.altKey&&event.code==='KeyX')run=dissolve()?.run;
       if(!mod&&!event.shiftKey&&!event.altKey&&event.code==='KeyF'&&read().selectedElement!=='face')run=fill().run;
       if(!mod&&!event.shiftKey&&!event.altKey&&event.code==='KeyP')run=()=>open('分离',separate());
       if(!mod&&!event.shiftKey&&event.altKey&&event.code==='KeyN')run=()=>open('法线',normals());
@@ -134,5 +154,5 @@ export function createObjectActions({read,project,bridge,view,menu,setMode,focus
     if(!ids.every(id=>read().modelState.selectedIds.includes(id)))throw Error('选择中包含隐藏或不可选的物体');
     return action(type,objectEditLabels[type]).run();
   }
-  return {items,shortcut,fromOutline,available,assignItem};
+  return {items,shortcut,fromOutline,available,assignItem,dissolve};
 }

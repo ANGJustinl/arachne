@@ -12,6 +12,7 @@ const boxSelection = (result, guide = '') => `<svg class="chrome-icon" viewBox="
 const twoBoxes = 'M1 1h9v9H1z M6 6h9v9H6z';
 
 export const workspaceIcons = {
+  proportional:svg('<circle cx="10" cy="10" r="7.3"/><circle cx="10" cy="10" r="3.3" fill="currentColor" stroke="none"/>'),
   marking:svg('<path d="M2 4h12l4 4v8H6l-4-4Z"/><path d="m6 12 2-4m1 4 2-4m1 4 2-4" stroke-width="1.8"/>'),
   objectMode: svg('<path d="M2.5 7V2.5H7m6 0h4.5V7m0 6v4.5H13m-6 0H2.5V13" stroke-width="1.8"/><rect x="5" y="5" width="10" height="10" rx=".6" fill="currentColor" stroke="none"/>'),
   editMode: svg('<path d="M4 4h12v12H4z" stroke-width="1.8"/><path d="M2 2h4v4H2zm12 0h4v4h-4zm0 12h4v4h-4zM2 14h4v4H2z" fill="currentColor" stroke="none"/>'),

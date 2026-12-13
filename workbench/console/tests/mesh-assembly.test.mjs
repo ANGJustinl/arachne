@@ -171,3 +171,36 @@ test('桥接两圈独立开口，生成四边面并检查绕序',async()=>{
   assert.equal(mesh.faces.size,10);
   assert.equal(boundary([...mesh.faces.values()]).length,0);
 });
+
+test('切刀沿相邻面插入共享顶点、插值 UV，融并新边保留表面与几何历史',async()=>{
+  const cube=await primitiveGlb('cube',true),source=loadPart(unpack(cube),0,0,true,true);
+  const first=[...source.faces.values()][0];
+  const cuts=[[0,[first[0].id,first[1].id,.25],[first[2].id,first[3].id,.75]]];
+  const sliced=await edit(cube,'knife',{parts:[{primitive:0,cuts}]});
+  const result=loadPart(unpack(sliced.bytes),0,0,true);
+  assert.equal(result.faces.size,7);
+  assert.equal(boundary([...result.faces.values()]).length,0);
+  assert.equal(sliced.selection.edges.length,2);
+  const drawn=[...result.faces.values()][0],expected=first[0].uv.clone().lerp(first[1].uv,.25);
+  assert.ok(drawn.some(c=>c.uv.distanceTo(expected)<1e-6));
+  const parts=[{primitive:0,selected:sliced.selection.edges}];
+  const merged=await edit(sliced.bytes,'dissolveEdges',{parts});
+  const after=loadPart(unpack(merged.bytes),0,0,true);
+  assert.equal(after.faces.size,6);
+  assert.equal(boundary([...after.faces.values()]).length,0);
+  assert.equal(after.triFaces.length,result.triFaces.length);
+  const repeated=await edit(merged.bytes,'duplicateObjects',{offset:[1,2,0]});
+  assert.equal(loadPart(unpack(repeated.bytes),1,0,true).faces.size,6);
+  const marked=await edit(sliced.bytes,'markSeam',{parts});
+  await assert.rejects(edit(marked.bytes,'dissolveEdges',{parts:[{primitive:0,selected:marked.selection.edges}]}),/接缝/);
+  await assert.rejects(edit(cube,'knife',{parts:[{primitive:0,cuts:[[0,cuts[0][1],cuts[0][1]]]}]}),/重合/);
+});
+test('融并共面内部顶点时重建单一边界，不留下洞',async()=>{
+  const {planMeshFaces}=await import('../public/uv-selection-geometry.mjs');
+  const points=[[0,0],[2,0],[2,2],[0,2],[1,1]].map(([x,y],id)=>[id,[x,y,0],[x/2,y/2]]);
+  const faces=[0,1,2,3].map(i=>[points[i],points[(i+1)%4],points[4]]);
+  const request={mode:'dissolveVertices',faces,selected:[],picked:[4]};
+  const {groups:[group]}=planMeshFaces(request);
+  assert.deepEqual(group.ring.map(([r,i])=>faces[r][i][0]),[0,1,2,3]);
+  assert.throws(()=>planMeshFaces({...request,picked:[0,1,2,3,4]}),/孔洞|简单面/);
+});

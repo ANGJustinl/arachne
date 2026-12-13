@@ -1003,7 +1003,7 @@ export function createModelEditSelection(resolveItem){
   };
 }
 
-export function smoothModelTopology(primitives,selection,{factor,iterations,axes,keepBoundary}){
+function modelTopologyInput(primitives,selection){
   let vertexCount=0,wordCount=1,space=0;
   const formats=[];
   for(const {geometry,topology} of primitives){
@@ -1018,7 +1018,7 @@ export function smoothModelTopology(primitives,selection,{factor,iterations,axes
   }
   wordCount+=modelPickWordCount(selection);
   const staging=vertexCount*3+Math.ceil(wordCount/2);
-  const data=coordinates(Math.max(1,staging+space)),pointsAt=coordinatePointer;
+  const data=coordinates(staging+Math.max(16,space)),pointsAt=coordinatePointer;
   const wordsAt=pointsAt+vertexCount*24,words=new Uint32Array(data.buffer,wordsAt,wordCount);
   let row=0,offset=1;
   words[0]=primitives.length;
@@ -1034,6 +1034,28 @@ export function smoothModelTopology(primitives,selection,{factor,iterations,axes
     words.set(faceBoundaries,offset);offset+=faceBoundaries.length;
   }
   writeModelPicks(words,selection,offset);
+  return {data,staging,wordsAt,wordCount,pointsAt,vertexCount};
+}
+
+export function modelDeformPlan(primitives,selection,mode,world){
+  const kind=['proportional','connected','vertexSlide','edgeSlide'].indexOf(mode);
+  if(kind<0||world?.elements?.length!==16)throw Error('变换类型无效');
+  const {data,staging,wordsAt,wordCount,pointsAt,vertexCount}=modelTopologyInput(primitives,selection);
+  data.set(world.elements,staging);
+  return kernelReply(kernel.model_deform_plan(wordsAt,wordCount,pointsAt,vertexCount,kind,pointsAt+staging*8),readProjectJSON);
+}
+
+export function applyModelDeform(source,extra,frame,radius,kind,out){
+  const n=source.length;
+  if(n%3||out.length!==n||extra.length!==(kind===6?n:n/3)||frame.length!==55)throw Error('变换顶点数量无效');
+  const data=coordinates(n+extra.length+55),at=coordinatePointer;
+  data.set(source);data.set(extra,n);data.set(frame,n+extra.length);
+  kernel.model_deform_apply(at,n/3,at+8*n,at+8*(n+extra.length),radius,kind);
+  out.set(data.subarray(0,n));
+}
+
+export function smoothModelTopology(primitives,selection,{factor,iterations,axes,keepBoundary}){
+  const {wordsAt,wordCount,pointsAt,vertexCount}=modelTopologyInput(primitives,selection);
   const mask=axes.length===3?axes.reduce((bits,enabled,axis)=>enabled?bits|(1<<axis):bits,0):0;
   return kernelReply(kernel.smooth_model_topology(wordsAt,wordCount,pointsAt,vertexCount,
     factor,iterations,mask,Boolean(keepBoundary)),readProjectJSON);
@@ -1621,6 +1643,7 @@ export const uvSelectionLink=request=>projectJSON('uv_selection_link',request);
 export const layoutMarking=request=>projectJSON('layout_marking',request);
 export const planArrangement=request=>projectJSON('plan_arrangement',request);
 export const planMeshFaces=request=>projectJSON('plan_mesh_faces',request);
+export const knifeScreen=request=>projectJSON('knife_screen',request);
 export const planMeshMaterial=request=>projectJSON('plan_mesh_material',request);
 export const convertMarkingUnits=(request,unit)=>projectJSON('convert_marking_units',{request,unit});
 export const uvAtlas=request=>projectJSON('uv_atlas',request);

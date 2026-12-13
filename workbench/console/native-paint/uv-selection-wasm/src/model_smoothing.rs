@@ -1,5 +1,7 @@
 //! Build and smooth the authored neighborhood, then emit persisted vertex edits.
 
+pub(super) mod deform;
+
 use crate::{
     mesh_smoothing::{smooth_model_vertices, Settings},
     mesh_vectors::Point,
@@ -30,6 +32,7 @@ struct Primitive<'a> {
 fn primitives<'a>(
     mut words: &'a [u32],
     mut positions: &'a [Point],
+    mut edge_selection: Option<&mut Vec<[u32; 2]>>,
 ) -> Result<(Vec<Primitive<'a>>, HashSet<u32>)> {
     let (count, rest) = words.split_first().ok_or(INVALID)?;
     words = rest;
@@ -65,6 +68,11 @@ fn primitives<'a>(
         let header = take(&mut words, 2)?;
         let picks = take(&mut words, header[1] as usize)?;
         if let Some(ids) = mesh_ids.get(&header[0]) {
+            if let Some(pairs) = edge_selection.as_mut() {
+                if picks.len() != 2 { return Err("请选择相邻的边"); }
+                pairs.push([*ids.get(picks[0] as usize).ok_or(INVALID)?,
+                            *ids.get(picks[1] as usize).ok_or(INVALID)?]);
+            }
             for &pick in picks {
                 selected.insert(*ids.get(pick as usize).ok_or(INVALID)?);
             }
@@ -103,7 +111,7 @@ pub(super) fn plan(
     {
         return Err("请输入有效的平滑参数并选择至少一个轴");
     }
-    let (primitives, selected) = primitives(words, positions)?;
+    let (primitives, selected) = primitives(words, positions, None)?;
     let mut slots = HashMap::new();
     let mut points = Vec::new();
     let mut mask = Vec::new();

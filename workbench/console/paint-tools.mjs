@@ -3,6 +3,9 @@ import {spawnSync} from 'node:child_process';
 import {APP_VERSION} from './public/app-version.mjs';
 import path from 'node:path';
 
+// Version 2 understands isolated channel layers and grayscale plane exports.
+export const WORKBENCH_API=2;
+
 export function paintKernelName(platform=process.platform){
   if(platform==='win32')return 'arachne_paint.dll';
   return platform==='darwin'?'libarachne_paint.dylib':'libarachne_paint.so';
@@ -32,7 +35,7 @@ export function checkWorkbenchRuntime(){
   if(check.status===0){
     try{result=JSON.parse(check.stdout);}catch{}
   }
-  if(result?.version!==APP_VERSION||result.api!==1){
+  if(result?.version!==APP_VERSION||result.api!==WORKBENCH_API){
     const reason=check.error?.message||check.stderr?.trim().split('\n').at(-1);
     const detail=result?.version?'Rust '+result.version+'，接口 '+result.api:
       reason?.includes('绘制库')?reason:'无法核对 Rust 组件版本';

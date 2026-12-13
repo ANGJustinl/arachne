@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {duplicatePreview} from './model-duplicate-preview.mjs';
+import {createKnife} from './model-knife.mjs';
+import {createDeformation,proportionalPreview,slidePreview} from './model-deformation.mjs';
 import {createGeometrySnap,snapLabels} from './model-snap-target.mjs';
 import {arrangeObjects,clearObjectTransforms} from './model-arrange.mjs';
 import {objectClickSelection} from './paint-object-selection.mjs';
@@ -80,7 +82,10 @@ export function createPaintModeling(report, project = {}) {
 
   function notify() {
     const objectLabel = selectedObjects.size>1 ? '已选 '+selectedObjects.size+' 个物体' : object?.name;
-    const modal=gesture?.keyboard?.describe();
+    let modal=gesture?.knife?.describe()??gesture?.slide?.describe()??gesture?.keyboard?.describe();
+    if(gesture?.captured?.proportional){
+      modal={...(modal??{tool}),label:[modal?.label,gesture.captured.proportional.label].filter(Boolean).join(' · ')};
+    }
     if(modal&&gesture.pickingBase)modal.label='指定吸附基点 · '+snapLabels[gesture.pickingBase]+' · 单击或 Enter 确认 / Esc 取消';
     if(modal&&gesture.duplicate)modal.label='复制 · '+modal.label;
     report({mode,element,tool,orientation,pivotMode,modal,dragging:!!gesture||saving||!!pendingOperation,sceneItems,binding:context?.binding,projectId:currentProject,selectionVersion,
@@ -904,6 +909,7 @@ export function createPaintModeling(report, project = {}) {
   }
 
   function apply(captured, delta, finish = false, normals = true) {
+    if(captured.proportional){captured.proportional.move(delta);return;}
     const matrices = applyModelFrameMatrices(captured,delta), local = new THREE.Matrix4();
     for (const [i,entry] of captured.entries.entries()) {
       local.fromArray(matrices,i*16);
@@ -1084,6 +1090,53 @@ export function createPaintModeling(report, project = {}) {
     gizmo.setScaleSnap(enabled?snap.scale:null);
   }
 
+  function deformation(kind){
+    root.updateMatrixWorld(true);
+    const primitives=editMeshes().map(mesh=>({
+      mesh:mesh.userData.modelingMesh,object:mesh,geometry:mesh.geometry,topology:meshTopology(mesh)
+    }));
+    if(!primitives.length||!selected.size)throw Error('请先选择可见网格元素');
+    const seeds=Array.from(selected.values(),({mesh,indices})=>({mesh:mesh.userData.modelingMesh,indices}));
+    return createDeformation({context,primitives,seeds,mode:kind,edit:editMeshGeometry,release:releaseMeshGeometry});
+  }
+  function commitDeformation(step){
+    if(!step)return;
+    const task=saveDraft([...undo,step],[],false);
+    trackOperation(task);
+  }
+  function beginSlide(pointer){
+    if(!canSmooth()||element==='face')return false;
+    try{
+      const edge=element==='edge',deform=deformation(edge?'edgeSlide':'vertexSlide');
+      const slide=slidePreview({context,deform,pointer,edge,notify,finish:finishSlide,consumeFollowup});
+      error='';gesture={slide};context.canvas.focus({preventScroll:true});
+      context.setNavigation(false);gizmo.detach();gizmo.enabled=false;slide.update();
+      return true;
+    }catch(e){
+      if(gesture?.slide)finishSlide(false);
+      error=e.message;notify();return false;
+    }
+  }
+  function finishSlide(accept){
+    if(!gesture?.slide)return;
+    const {slide}=gesture;gesture=null;
+    context.setNavigation(true);gizmo.enabled=showGizmo;
+    try{commitDeformation(slide.finish(accept));}catch(e){error=e.message;}
+    updateSelection();
+  }
+  function captureEdit(targets,live){
+    const settings=mode==='edit'&&project.proportional?.();
+    if(!settings?.enabled)return capture(targets,live,true);
+    const plan=deformation(settings.connected?'connected':'proportional');
+    return {proportional:proportionalPreview(context,plan,settings,selectionCenter(),tool)};
+  }
+  function commitProportional(captured,accept){
+    try{
+      const {radius,step}=captured.proportional.finish(accept);
+      if(radius&&accept)project.rememberRadius?.(radius);
+      commitDeformation(step);
+    }catch(e){error=e.message;}
+  }
   function startTransform() {
     error = '';
     const snap=project.snapping?.();
@@ -1091,9 +1144,19 @@ export function createPaintModeling(report, project = {}) {
     gizmo.setScaleSnap(snap?.enabled?snap.scale:null);
     gesture = {targets:selectionTargets(),inverse:pivot.matrixWorld.clone().invert(),delta:identity.clone(),
       start:pivot.position.clone(),snap};
-    gesture.captured = capture(gesture.targets,true,true);
+    try{gesture.captured=captureEdit(gesture.targets,true);}
+    catch(e){gesture=null;error=e.message;notify();return false;}
+    if(gesture.captured.proportional){
+      const wheel=gesture.wheel=new AbortController();
+      window.addEventListener('wheel',event=>{
+        event.preventDefault();event.stopImmediatePropagation();
+        const soft=gesture.captured.proportional;soft.wheel(event);soft.move(gesture.delta);
+        updateHelpers();notify();context.request();
+      },{capture:true,passive:false,signal:wheel.signal});
+    }
     context.setNavigation(false);
     notify();
+    return true;
   }
 
   function previewTransform() {
@@ -1126,10 +1189,13 @@ export function createPaintModeling(report, project = {}) {
 
   function finishTransform(cancel = false) {
     if (!gesture) return;
+    if(gesture.knife){finishKnife();return;}
+    if(gesture.slide){finishSlide(false);return;}
     if(gesture.keyboard&&!cancel)updateKeyboardTransform();
     const {targets,captured,delta,keyboard,events,guides=[],duplicate} = gesture;
     if(gesture.frame!=null)cancelAnimationFrame(gesture.frame);
     gesture.snapper?.dispose();
+    gesture.wheel?.abort();
     gesture = null;
     events?.abort();
     for(const guide of guides){guide.removeFromParent();guide.geometry.dispose();guide.material.dispose();}
@@ -1144,6 +1210,9 @@ export function createPaintModeling(report, project = {}) {
       return;
     }
     const changed = !cancel && delta.elements.some((n,i)=>Math.abs(n-identity.elements[i])>1e-7);
+    if(captured.proportional){
+      context.setNavigation(true);commitProportional(captured,changed);updateSelection();return;
+    }
     try{apply(captured,changed?delta:identity,true,changed);}
     finally{
       for(const entry of captured.entries)entry.drag?.dispose();
@@ -1231,6 +1300,22 @@ export function createPaintModeling(report, project = {}) {
       mode==='edit'&&(!selected.size||topologyState==='loading'))return false;
     return beginKeyboard(next,pointer);
   }
+  function beginKnife(pointer,confirm){
+    if(!canEditSelection()||topologyState!=='ready')return false;
+    const canvas=context.canvas;
+    error='';canvas.focus({preventScroll:true});
+    const knife=createKnife({canvas,hitAt,topology:meshTopology,available:mesh=>ownerOf(mesh)===object,
+      pointer,notify,consumeFollowup,finish:finishKnife});
+    gesture={knife,confirm};gizmo.detach();gizmo.enabled=false;context.setNavigation(false);
+    context.request();notify();return true;
+  }
+  function finishKnife(part){
+    if(!gesture?.knife)return;
+    const {knife,confirm}=gesture;
+    gesture=null;knife.dispose();gizmo.enabled=showGizmo;context.setNavigation(true);
+    updateSelection();
+    if(part)confirm(part);
+  }
   function beginDuplicate(operation,pointer,confirm){
     if(!active||!object||gesture||saving||pendingOperation)return false;
     return beginKeyboard('translate',pointer,{operation,confirm});
@@ -1244,7 +1329,7 @@ export function createPaintModeling(report, project = {}) {
       gesture={duplicate,delta:identity.clone()};
       context.setNavigation(false);
     }else{
-      tool=next;gizmo.setMode(next);startTransform();
+      tool=next;gizmo.setMode(next);if(!startTransform())return false;
     }
     gesture.center=selectionCenter();gesture.guides=[];gesture.initialPointer=pointer;
     gesture.keyboard=createModelTransform({tool:next,pivot:gesture.center,snap:project.snapping?.(),orientation,localFrame:modelOrientation(object,'local'),camera:context.getCamera(),rect,pointer});
@@ -1263,6 +1348,11 @@ export function createPaintModeling(report, project = {}) {
     },{capture:true,signal});
     window.addEventListener('keydown',event=>{
       const key=event.key.toLowerCase(),session=gesture.keyboard;
+      if(key==='g'&&!event.repeat&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&
+         mode==='edit'&&element!=='face'&&!gesture.duplicate&&session.tool==='translate'){
+        stop(event);const pointer=gesture.pointer??gesture.initialPointer;
+        finishTransform(true);beginSlide(pointer);return;
+      }
       if(key==='escape'||(event.metaKey||event.ctrlKey)&&key==='z'){stop(event);cancelTransform();return;}
       if(gesture.pickingBase){stop(event);if(key==='enter'&&!event.repeat)chooseSnapBase();return;}
       if(key==='b'&&!event.repeat&&session.target){stop(event);beginSnapBase(session.target);return;}
@@ -1362,9 +1452,10 @@ export function createPaintModeling(report, project = {}) {
     const delta = numericModelDelta(tool,values,selectionCenter(),modelOrientation(object,orientation));
     if (!delta.elements.some((value,i)=>Math.abs(value-identity.elements[i])>1e-7)) return false;
     const targets = selectionTargets();
-    const captured=capture(targets,false,true);
+    const captured=captureEdit(targets,false);
     apply(captured,delta,true);
-    recordTransform(targets,delta,captured);
+    if(captured.proportional)commitProportional(captured,true);
+    else recordTransform(targets,delta,captured);
     updateSelection();
     return true;
   }
@@ -1536,7 +1627,7 @@ export function createPaintModeling(report, project = {}) {
 
   return {
     reselectMesh(doc){restoreSelection={...doc.meshSelection,projectId:doc.id,revision:doc.revision};},
-    beginDuplicate,
+    beginDuplicate,beginKnife,beginSlide,
     objectLayout,
     hideUnselected,
     readComponents(){

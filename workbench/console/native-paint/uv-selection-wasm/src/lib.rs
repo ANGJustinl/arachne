@@ -97,6 +97,7 @@ mod model_connectivity;
 mod model_bounds;
 mod arrangement;
 mod mesh_winding;
+mod knife_screen;
 mod mesh_material;
 mod model_state;
 mod model_upload;
@@ -696,6 +697,12 @@ mod wasm {
     pub unsafe extern "C" fn plan_arrangement(pointer: *const u8, length: usize) -> u64 {
         let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
         reply(&super::arrangement::process(bytes))
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn knife_screen(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        reply(&super::knife_screen::process(bytes))
     }
 
     #[no_mangle]
@@ -1718,6 +1725,35 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn drawing_layer_limit() -> usize {
         layer_batch::LAYER_LIMIT
+    }
+
+    /// # Safety
+    /// The topology and positions share the smoothing tool's packed layout.
+    #[no_mangle]
+    pub unsafe extern "C" fn model_deform_plan(
+        topology: *const u32, count: usize, positions: *const [f64; 3], vertices: usize,
+        kind: u32, world: *const [f64; 16],
+    ) -> u64 {
+        let (words, points) = unsafe {
+            (std::slice::from_raw_parts(topology, count), std::slice::from_raw_parts(positions, vertices))
+        };
+        match super::model_smoothing::deform::plan(words, points, kind, unsafe { &*world }) {
+            Ok(plan) => reply(&plan),
+            Err(error) => reply(&serde_json::json!({ "error": error })),
+        }
+    }
+
+    /// # Safety
+    /// The mutable position plane is disjoint from the weights / destinations
+    /// and the local, world, inverse-world and axis-angle frame.
+    #[no_mangle]
+    pub unsafe extern "C" fn model_deform_apply(
+        positions: *mut [f64; 3], count: usize, extra: *const f64,
+        transform: *const [f64; 55], radius: f64, kind: u32,
+    ) {
+        let points = unsafe { std::slice::from_raw_parts_mut(positions, count) };
+        let extra = unsafe { std::slice::from_raw_parts(extra, if kind == 6 { count * 3 } else { count }) };
+        super::model_smoothing::deform::apply(points, extra, unsafe { &*transform }, radius, kind);
     }
 
     /// # Safety

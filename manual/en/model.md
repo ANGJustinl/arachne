@@ -63,3 +63,18 @@ Switching with `1 / 2 / 3` keeps complete elements. Select a quad and press `2` 
 The rim of a cap must be nearly planar. Caps and bridges work within one mesh primitive and need free texture space. `Ctrl / ⌘ + T` triangulates selected faces. `Alt + J` joins compatible coplanar triangle pairs while preserving seams, sharp edges and discontinuous UVs.
 
 > To find an action, hover over the viewport and press F3. Search in Chinese or English. The list adapts to the current mode and selection.
+
+## Knife and dissolve
+
+1. Select an object and press `Tab` for Edit mode. Press `K`, click a visible edge, then click another edge. Hold `Shift` to pick an exact midpoint.
+2. Click another edge to continue. `Backspace` removes the last point, `Enter` commits the cut, and `Esc` or right-click cancels. Cuts run from edge to edge across the visible surface of one mesh primitive.
+3. The new edges become selected. Press `Ctrl / ⌘ + X` to dissolve them while keeping the surface. You can also dissolve vertices in vertex mode. Check the warning if a seam, a sharp edge or a UV discontinuity prevents a merge.
+
+![Cutting the white top cover of M-01. Orange marks the placed segment and green shows the next target.](assets/manual-knife.jpg)
+
+## Slide and proportional editing
+
+- Select vertices or an edge chain and press `G` twice to slide along adjacent edges. Move the pointer to choose a direction or press `F` to cycle through the available edges. Hold `Shift` for fine control or enter `0.2` to travel one fifth of the way. Press `Enter` to confirm or `Esc` to cancel.
+- Press `O` to include nearby vertices in a move, rotation or scale with `G`, `R` or `S`. Use the wheel during the transform to change the radius. The menu beside the circle in the viewport header offers six falloffs. Choose Connected Only to keep nearby, disconnected parts in place.
+
+![Raising one corner of the M-01 cover. The circle shows the influence radius and the footer gives its size.](assets/manual-soft.jpg)

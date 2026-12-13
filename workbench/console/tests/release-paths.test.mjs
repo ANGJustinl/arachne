@@ -19,7 +19,7 @@ test('native runtime preflight loads the drawing library and diagnoses missing o
   const check=(library,...required)=>spawnSync(tool,['check-runtime',library,...required],{encoding:'utf8',windowsHide:true});
   const valid=check(kernel);
   assert.equal(valid.status,0,valid.stderr);
-  assert.deepEqual(checkWorkbenchRuntime(),{api:1,version:APP_VERSION});
+  assert.deepEqual(checkWorkbenchRuntime(),{api:2,version:APP_VERSION});
   assert.equal(spawnSync(tool,['--version'],{encoding:'utf8'}).stdout.trim(),'arachne-paint-tools '+APP_VERSION);
   const missingRuntime=check(kernel,path.join(dir,'缺少的 组件'));
   assert.equal(missingRuntime.status,1);
