@@ -486,6 +486,12 @@ impl ProjectedTile {
                 ProjectedPixels::Double(p) => settings.remap(p, &mut basis),
             }
         }
+        if settings.mode == curved::Mode::Triplanar && settings.offset != [0.;3] {
+            match &mut pixels {
+                ProjectedPixels::Single(p) => settings.translate(p),
+                ProjectedPixels::Double(p) => settings.translate(p),
+            }
+        }
         Ok(Self { pixels, basis })
     }
 

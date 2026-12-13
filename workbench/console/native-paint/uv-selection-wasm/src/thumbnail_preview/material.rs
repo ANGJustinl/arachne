@@ -12,6 +12,7 @@ const MASK_FIELDS: &[&str] = &[
     "kind",
     "mask",
     "maskBase",
+    "geometryMask",
     "maskStrokes",
     "maskStrokeOrder",
     "image",

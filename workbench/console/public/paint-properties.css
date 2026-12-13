@@ -202,3 +202,28 @@
 }
 #workspace .property-layer-targets>button:is(:hover,[aria-pressed=true]){background:#414141;color:#fff}
 #workspace .property-layer-targets>button[aria-pressed=true]{background:#36557e}
+
+.material-tool{position:absolute;inset:0;pointer-events:none;z-index:12;color:#ddd;font-size:12px;user-select:none;overflow:hidden}
+.material-tool-bar,.material-tool-objects,.material-tool-handle{position:absolute;pointer-events:auto;background:#222f;border-radius:7px;padding:6px;box-shadow:0 3px 12px #0006}
+.material-tool-bar,.material-tool-bar>div,.material-tool-objects label:not([hidden]){display:flex;align-items:center;gap:5px}
+.material-tool-bar{left:50%;top:10px;transform:translateX(-50%);width:max-content;max-width:96%;flex-wrap:wrap;justify-content:center;z-index:1}
+.material-tool-bar>div{flex-wrap:wrap}
+.material-tool-bar strong{font-weight:500;padding-inline:5px}
+.material-tool output{font-size:11px;font-variant-numeric:tabular-nums;color:#ccc;white-space:pre}
+.material-tool :is(button,select,input:not([type=checkbox])){background:#393939;border:0;outline:none;color:#eee;border-radius:4px;padding:3px 7px;font:inherit;width:auto;height:25px}
+.material-tool button:hover{background:#505050}
+.material-tool :is(.material-tool-apply,[aria-pressed=true]){background:#426fa8}
+.material-tool button:disabled{opacity:.5}
+.material-tool input[type=number]{width:58px}
+.material-tool input[type=range]{width:85px}
+.material-tool input[type=color]{width:42px;padding:1px 3px}
+.material-tool-objects{top:58px;left:52px;max-height:calc(100% - 75px);width:min(220px,40%);display:flex;flex-direction:column;gap:6px}
+.material-tool-objects>div{overflow:auto;overscroll-behavior:contain}
+.material-tool-objects label{padding:4px;border-radius:4px;cursor:pointer}
+.material-tool-objects label:has(:checked){background:#334e70}
+.material-tool-objects label:hover{background:#414141}
+.material-tool-objects label span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.material-tool .material-tool-handle{cursor:move;transform:translate(-50%,-50%);background:#31598d;touch-action:none}
+.editor-viewport:has(.material-tool[data-axis]:not([data-axis=""])) canvas{cursor:move}
+.editor-viewport:has(.material-tool:not([data-axis])) canvas{cursor:crosshair}
+.material-tool :is(button,input,select):focus-visible{box-shadow:inset 0 0 0 40px #669eff29}

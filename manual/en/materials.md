@@ -33,20 +33,26 @@ Right-click a layer folder and choose 保存为智能材质. Double-click it in 
 
 ## Edit effects in the layer stack
 
+**Limit coverage to parts**　In a GLB project, select a layer or folder and open Geometry Mask (几何蒙版). Click parts in the viewport or check them in the list. Choose whether to include or exclude the selection. On M-01, try selecting 陶瓷白上盖 in Porcelain. Removing this restriction leaves the grayscale mask and its strokes intact.
+
+**Fill and paint**　Add a fill or paint effect to the color or mask stack. Fill sets a solid color or gray value. Click 视口绘制 to paint directly on the model. The eraser only removes strokes from this effect. Color effects operate within existing color coverage. Finish the UV layout first as effect strokes use the current UVs.
+
 Choose a channel above the stack and hover over a thumbnail for a larger preview. A dash indicates a disabled channel. All channels shows the first enabled channel on each layer. Switch between the layer and its mask in the inspector header.
 
-Click the count beside a thumbnail to expand or collapse effects. This preference stays on this device. Color filters show 颜色, while mask effects show a blend mode. Click a name to edit parameters. Delete removes the selected effect only.
+Click the count beside a thumbnail to expand or collapse effects. This preference stays on this device. Color effects show 颜色, while mask effects show a blend mode. Click a name to edit parameters. Delete removes the selected effect only.
 
 - Drag a layer name or content thumbnail to reorder layers. Drag a mask to move it or hold Alt to copy it.
 - Within one layer and effect type, drag an effect name or inspector grip to reorder, or hold Alt to copy. You can drag between these views. Effects run from bottom to top.
 
 ## Share a finish across texture sets
 
-Right-click a fill layer and instance it into one or all other texture sets. For example, create a camouflage fill in Porcelain and link it to Signal and Graphite on M-01. Editing color, maps, roughness, blending, opacity, color filters or projection on any instance updates the others.
+Right-click a fill layer and instance it into one or all other texture sets. For example, create a camouflage fill in Porcelain and link it to Signal and Graphite on M-01. Editing color, maps, roughness, blending, opacity, color effects or projection on any instance updates the others.
 
 Names, visibility and masks are local. A new instance starts without a mask so you can define coverage on its own UVs. Detach an instance to keep its current appearance and edit independently. Ordinary duplicates remain independent.
 
 ## Adjust fill projection
+
+With triplanar, cylindrical, spherical or warp mapping, click 视口调整投影 and drag the move, rotate or scale handles. Warp also offers four corner handles and a bend control. Apply commits the entire adjustment as one action. Esc discards it.
 
 Choose a textured or node-based fill. Under Fill Projection, use cylindrical mapping for wrapped bands or spherical mapping for rounded parts. Rotate to move the seam and offset the center. Warp adjusts the X and Y offsets of four corners on a projection plane plus a bend control. Reset restores the defaults for the current mode.
 

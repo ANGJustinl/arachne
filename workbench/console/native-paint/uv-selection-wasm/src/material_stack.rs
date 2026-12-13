@@ -22,6 +22,7 @@ pub(super) const MASK_FIELDS: &[&str] = &[
     "maskStrokeOrder",
 ];
 pub(super) const FOLDER_FIELDS: &[&str] = &[
+    "geometryMask",
     "name",
     "visible",
     "locked",
@@ -123,6 +124,7 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
         "defaultValues": default_values(),
         "maskLimit": EFFECT_LIMIT,
         "maskLabels": {
+            "fill":"填充效果", "paint":"绘制效果",
             "invert":"反相", "levels":"色阶", "height":"位置渐变", "facing":"表面朝向",
             "edgeWear":"边缘磨损", "surfaceNoise":"表面噪声", "anchor":"引用锚点",
             "blur":"模糊", "sharpen":"锐化", "dilate":"膨胀", "erode":"腐蚀", "outline":"提取轮廓",
@@ -144,6 +146,8 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             ]
         },
         "maskDefaults":{
+            "fill":{"value":1,"color":"#ffffff","blend":"replace"},
+            "paint":{"brushes":[],"blend":"replace"},
             "levels":{"black":0.15,"white":0.85,"gamma":1},
             "height":{"axis":"z","center":0.38,"feather":0.25,"blend":"multiply"},
             "facing":{"axis":"z","center":0.7,"feather":0.25,"blend":"multiply"}
@@ -272,6 +276,30 @@ fn check_mask_effects(effects: &Value) -> Result<(), &'static str> {
         let common = |key: &str| matches!(key, "kind" | "id" | "enabled" | "opacity" | "blend");
         let kind = effect["kind"].as_str().unwrap_or_default();
         match kind {
+            "fill" => {
+                fields(effect, |key| common(key) || matches!(key,"value"|"color"))?;
+                if !unit(&effect["value"]) || !color(&effect["color"]) {
+                    return Err("填充效果颜色或灰度无效");
+                }
+            }
+            "paint" => {
+                fields(effect, |key| common(key) || key=="brushes")?;
+                let brushes = effect["brushes"].as_array().filter(|v| v.len()<=1024)
+                    .ok_or("绘制效果最多支持 1024 笔")?;
+                let mut count = 0;
+                for stroke in brushes {
+                    fields(stroke, |k| matches!(k, "radius"|"value"|"color"|"erase"|"points"|"opacity"))?;
+                    let points = stroke["points"].as_array().filter(|v| !v.is_empty())
+                        .ok_or("绘制效果缺少笔触坐标")?;
+                    count += points.len();
+                    if count>65536 || !in_range(&stroke["radius"],1./4096.,0.25)
+                        || !unit(&stroke["opacity"]) || !unit(&stroke["value"])
+                        || !color(&stroke["color"]) || !stroke["erase"].is_boolean()
+                        || !points.iter().all(|xy| xy.as_array().is_some_and(|p| p.len()==2 && p.iter().all(unit))) {
+                        return Err("绘制效果笔触无效或超过 65536 个采样点");
+                    }
+                }
+            }
             "invert" => {
                 fields(effect, common)?;
             }
@@ -403,13 +431,21 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
             return Err("填充层实例编号无效".into());
         }
     }
+    if let Some(mask)=layer.get("geometryMask").filter(|v|!v.is_null()) {
+        fields(mask, |key| matches!(key,"objects"|"exclude"|"enabled"))?;
+        if !mask["exclude"].is_boolean() || !mask["enabled"].is_boolean()
+            || !mask["objects"].as_array().is_some_and(|v| v.len()<=65536 &&
+                v.iter().all(|id| id.as_u64().is_some_and(|n| n<=i32::MAX as u64))) {
+            return Err("几何蒙版的物体列表无效".into());
+        }
+    }
     if let Some(effects) = layer.get("layerEffects") {
         check_mask_effects(effects)?;
         if kind == "group" || effects.as_array().unwrap().iter().any(|e| {
-            !matches!(e["kind"].as_str(), Some("blur" | "sharpen" | "dilate" | "erode"))
+            !matches!(e["kind"].as_str(), Some("blur" | "sharpen" | "dilate" | "erode" | "fill" | "paint"))
                 || e["blend"] != "replace"
         }) {
-            return Err("图层颜色仅支持模糊、锐化、膨胀和腐蚀滤镜".into());
+            return Err("不支持的图层颜色效果或合成方式".into());
         }
     }
     if let Some(effects) = layer.get("maskEffects") {

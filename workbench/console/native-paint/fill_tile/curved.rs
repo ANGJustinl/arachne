@@ -59,6 +59,14 @@ impl ProjectionSettings {
         }
     }
 
+    pub(super) fn translate<T: Float>(&self, pixels: &mut [Pixel<T>]) {
+        for pixel in pixels {
+            for (coord,offset) in pixel.coordinates.iter_mut().zip(self.offset) {
+                *coord = *coord - T::from_f64(offset);
+            }
+        }
+    }
+
     pub(super) fn remap<T: Float>(&self, pixels: &mut [Pixel<T>], basis: &mut Option<Basis>) {
         for (row, pixel) in pixels.iter_mut().enumerate() {
             let ([u, v], east, north) = self.mapping(pixel.coordinates.map(Float::f64));

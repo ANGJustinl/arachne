@@ -71,7 +71,7 @@ impl Layer {
                 result[i][3..].copy_from_slice(&p[3..]);
                 written[i] |= marks[i];
             }
-            if allowed[i] != 0 {
+            if allowed[i] != 0 && self.geometry.as_ref().is_none_or(|g| g.allows(scene,tile.start+i)) {
                 ids.push((tile.start + i) as isize);
                 rgba.push([p[0], p[1], p[2], alpha[i]]);
             }

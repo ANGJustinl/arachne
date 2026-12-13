@@ -1,6 +1,7 @@
 //! Replay the authored material mask stack over one tile of registered UVs.
 
 mod spatial;
+mod ink;
 mod weather;
 use crate::mask::{replay_material_mask, Mask};
 use crate::material_atlas::MaterialAtlas;
@@ -68,6 +69,8 @@ enum Edge {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Op {
+    Fill { value:f32, color:String },
+    Paint { brushes:Vec<ink::Stroke> },
     Blur { radius: usize },
     Sharpen { radius: usize, amount: f32 },
     Dilate { radius: usize },
@@ -173,6 +176,24 @@ impl MaskPlan {
     ) -> Result<(), &'static str> {
         if ids.is_empty() { return Ok(()); }
         for effect in &self.effects {
+            // Color effects only edit the layer's own coverage. Erasing in a
+            // paint effect reveals the result of the preceding operations.
+            match &effect.op {
+                Op::Fill {color,..} => {
+                    let rgb=ink::linear(color);
+                    for p in rgba.iter_mut() {
+                        for k in 0..3 { p[k]+=(rgb[k]*p[3]-p[k])*effect.opacity as f32; }
+                    }
+                    continue;
+                }
+                Op::Paint {brushes} => {
+                    for (p,dab) in rgba.iter_mut().zip(ink::raster(brushes,ids,count,true)) {
+                        for k in 0..3 { p[k]+=(dab[k]*p[3]-p[k]*dab[3])*effect.opacity as f32; }
+                    }
+                    continue;
+                }
+                _=>{}
+            }
             for component in 0..4 {
                 let current: Vec<_> = rgba.iter().map(|p| p[component]).collect();
                 let result = spatial::filter(&effect.op, &current, ids, count)
@@ -551,6 +572,8 @@ fn effect_field<T: Coverage>(
     anchor: &Anchor,
 ) -> Option<Field<T>> {
     let source = match *op {
+        Op::Fill {value,..} => Field::Single(vec![value;ids.len()]),
+        Op::Paint {..} => return None, // uses per-texel alpha in stack()
         Op::Blur { .. } | Op::Sharpen { .. } | Op::Dilate { .. }
         | Op::Erode { .. } | Op::Outline { .. } => {
             Field::Single(spatial::filter(op, current, ids, scene.atlas_count)?)
@@ -715,6 +738,11 @@ fn stack<T: Coverage>(
                 count: 0,
             };
             for (index, effect) in plan.effects.iter().enumerate() {
+                if let Op::Paint { brushes }=&effect.op {
+                    let samples=ink::raster(brushes,&selected,geometry.atlas_count,false);
+                    ink::compose(&mut coverage,samples,effect.opacity as f32,effect.blend);
+                    continue;
+                }
                 let anchor = anchors.get(index).unwrap_or(&missing_anchor);
                 let Some(value) = effect_field(
                     &effect.op, &coverage, &selected, geometry, allowed, cache, anchor,

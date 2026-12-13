@@ -76,6 +76,7 @@ impl Operation {
                 !self.keys.is_empty() && self.keys.iter().all(|key| channels.contains(key))
             }
             "update" => layer.is_some_and(|layer| {
+                if keys_allowed(&["geometryMask"]) { return true; }
                 let allowed: &[&str] = match (layer.kind.as_str(), layer.projected, layer.uv) {
                     ("group", _, _) => &["opacity", "maskEffects"],
                     ("fill", _, _) => &[

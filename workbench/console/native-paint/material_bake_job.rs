@@ -174,7 +174,21 @@ impl Tiling {
     }
 }
 
+#[derive(Deserialize)]
+struct GeometryMask {
+    objects: std::collections::HashSet<i64>,
+    exclude: bool,
+}
+
+impl GeometryMask {
+    fn allows(&self, scene: &ProjectionScene, pixel: usize) -> bool {
+        scene.atlas.owner.get(pixel).and_then(|face| scene.mesh.as_ref()?.objects.get(face as usize))
+            .is_some_and(|id| self.objects.contains(&id) != self.exclude)
+    }
+}
+
 struct Layer {
+    geometry: Option<GeometryMask>,
     layout: uv_transfer::Binding,
     id: String,
     color_filters: Option<color_filters::Filters>,
@@ -466,6 +480,18 @@ impl Layer {
         tile: &TileCoordinates<'_>,
         ids: &[isize],
         local_uv: Option<MaterialUv<'_>>,
+    ) -> Result<MaskCoverage> {
+        let coverage = self.authored_coverage(tile, ids, local_uv)?;
+        let Some(mask) = &self.geometry else { return Ok(coverage) };
+        let scene = tile.surface.ok_or("几何蒙版缺少模型表面")?;
+        if scene.mesh.is_none() {return Err("几何蒙版缺少网格".into());}
+        Ok(MaskCoverage::Wide(ids.iter().enumerate().map(|(i,&id)| {
+            [if mask.allows(scene,tile.start+id as usize) {coverage.at(i)} else {0.}]
+        }).collect()))
+    }
+
+    fn authored_coverage(
+        &self, tile: &TileCoordinates<'_>, ids: &[isize], local_uv: Option<MaterialUv<'_>>,
     ) -> Result<MaskCoverage> {
         let base = self.mask_plan.base();
         if let Some(MaskStrokes::Rectangle(rect)) = &self.mask_strokes {
@@ -967,7 +993,7 @@ impl Stack {
             || self.layers.iter().flatten().any(|layer| layer.mask_plan.active());
         let current = self.layers.iter().flatten().filter_map(|layer| layer.decal.as_ref())
             .filter(|decal| decal.binding.is_none());
-        let needs_mesh = generated
+        let needs_mesh = self.layers.iter().flatten().any(|l| l.geometry.is_some()) || generated
             || current_spatial
             || triplanar_normals.is_some()
             || current.clone().any(|decal| decal.requires_mesh());
@@ -1279,7 +1305,10 @@ impl Stack {
                 plan.effects,
                 entry["maskStrokeOrder"] == "after",
             )?;
-            let has_mask_operations = mask_plan.active() || mask_strokes.is_some();
+            let geometry = if entry["geometryMask"]["enabled"] == true {
+                Some(serde_json::from_value(entry["geometryMask"].take())?)
+            } else { None };
+            let has_mask_operations = geometry.is_some() || mask_plan.active() || mask_strokes.is_some();
             spatial |= has_mask_operations || paint_layer.is_some();
             if group {
                 if inspection {
@@ -1396,6 +1425,7 @@ impl Stack {
             } else { None };
             spatial |= color_filters.is_some();
             layers.push(Some(Layer {
+                geometry,
                 layout: uv_transfer::Binding::default(),
                 id,
                 anchor_channels: if color_filters.is_some() { 1 } else { plan.anchors },
@@ -1687,6 +1717,7 @@ pub fn bake_material_fills_input(input: impl std::io::Read, directory: &Path) ->
     let transferred=!paint.uv_transfers.is_empty();
     let has_requested_surface = transferred || paint.layers.iter().any(|layer| {
         matches!(layer["fillProjection"]["mode"].as_str(), Some("triplanar" | "cylindrical" | "spherical" | "warp"))
+            || layer["geometryMask"]["enabled"] == true
             || layer["kind"] == "decal"
             || layer["kind"] == "paint"
             || layer["layerEffects"].as_array().is_some_and(|effects| !effects.is_empty())
@@ -1724,7 +1755,7 @@ pub fn bake_material_fills_input(input: impl std::io::Read, directory: &Path) ->
     println!("material-bake");
     let surface_texture = transferred || stack.projection_normals().is_some() || stack.graph_needs_positions();
     let ordinary_masks = (!has_requested_surface && !surface_texture).then(ordinary).transpose()?;
-    let surface_scope = surface_texture
+    let surface_scope = stack.layers.iter().flatten().any(|l| l.geometry.is_some()) || surface_texture
         || decal_scope
         || stack
             .layers

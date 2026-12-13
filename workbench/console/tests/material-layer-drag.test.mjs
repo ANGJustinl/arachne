@@ -287,3 +287,26 @@ test('saved material masks, groups and UV edits preserve undo, reopen and previe
  });
  assert.equal(result.status,0,result.stderr||result.error?.message);
 });
+
+test('part filters stay independent of paint masks and both effect stacks validate their own dabs',()=>{
+  const base={color:'#283343',metallic:.1,roughness:.6};
+  const stroke={points:[[.2,.3]],radius:.01,color:'#ff8822',opacity:1,value:.8,erase:false};
+  const make=()=>[newMaskEffect('fill'),{...newMaskEffect('paint'),brushes:[structuredClone(stroke)]}];
+  const geometryMask={enabled:true,exclude:false,objects:[2,5]};
+  const coat={id:'shell',kind:'fill',name:'外壳',visible:true,opacity:1,values:base,
+    channels:{color:true,metallic:false,roughness:true},geometryMask,maskBase:0,maskEffects:make(),layerEffects:make()};
+  const doc={source:{material:'Primary'},paint:{base,layers:[coat],assets:{}}};
+  assert.deepEqual(validateProjectPaint(doc),[0]);
+  const patch=editMaterialProperties('materialUpdate',[coat],{targetId:coat.id},{geometryMask:null},coat);
+  assert.deepEqual(patch.fields,{geometryMask:null});
+  assert.deepEqual(coat.maskEffects,make());
+  geometryMask.objects.push(-1);
+  assert.throws(()=>validateProjectPaint(doc),/几何蒙版/);
+  geometryMask.objects=[];
+  for(const prop of ['maskEffects','layerEffects']){
+    coat[prop][1].brushes[0].points[0][0]=1.1;
+    assert.throws(()=>validateProjectPaint(doc),/笔触/);
+    coat[prop]=make().reverse();
+  }
+  assert.deepEqual(validateProjectPaint(doc),[0]);
+});
