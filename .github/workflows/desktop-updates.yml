@@ -1,0 +1,89 @@
+name: Desktop compatibility and update candidates
+on:
+  pull_request:
+    paths: ['workbench/**', 'examples/**', '.github/workflows/desktop-updates.yml']
+  push:
+    branches: [main]
+    paths: ['workbench/**', 'examples/**', '.github/workflows/desktop-updates.yml']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Signed release channel
+        type: choice
+        options: [stable, preview]
+        required: true
+      notes:
+        description: Release notes for the update center
+        type: string
+        required: true
+      prepare:
+        description: Build signed candidates for human review (never publish)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: workbench/console
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx --no-install playwright-core install --only-shell chromium
+      - run: node scripts/build-paint-kernel.mjs
+      - run: node --test tests/update.test.mjs tests/animation.test.mjs
+      - run: node tests/project-compatibility-integration.mjs
+      - run: cargo test --locked --release --manifest-path native-paint/Cargo.toml --lib restore_archive
+  candidates:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.prepare && github.ref == 'refs/heads/main'
+    environment: desktop-signing
+    strategy:
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npx --no-install playwright-core install --only-shell chromium
+      - run: node scripts/install-oidn.mjs
+      - name: Build desktop with pinned verification key
+        env:
+          ARACHNE_UPDATE_PUBLIC_KEY: ${{ vars.ARACHNE_UPDATE_PUBLIC_KEY }}
+          ARACHNE_PACKAGE_OUTPUT_DIR: ${{ runner.temp }}/candidate
+        run: node scripts/package-candidate.mjs build
+      - name: Sign seekable package and file index
+        env:
+          ARACHNE_UPDATE_PRIVATE_KEY: ${{ secrets.ARACHNE_UPDATE_PRIVATE_KEY }}
+          ARACHNE_PACKAGE_OUTPUT_DIR: ${{ runner.temp }}/candidate
+          UPDATE_CHANNEL: ${{ inputs.channel }}
+          UPDATE_NOTES: ${{ inputs.notes }}
+        run: node scripts/package-candidate.mjs sign
+      - uses: actions/upload-artifact@v6
+        with:
+          name: review-${{ matrix.os }}-${{ inputs.channel }}
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/candidate/*.zip
+            ${{ runner.temp }}/candidate/*.sha256
+            ${{ runner.temp }}/candidate/*.arcupdate
+            ${{ runner.temp }}/candidate/*.json
