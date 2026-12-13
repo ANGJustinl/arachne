@@ -1515,6 +1515,7 @@ export function createPaintModeling(report, project = {}) {
     });
     decorations = new THREE.Group();
     pivot = new THREE.Object3D();
+    decorations.userData.modelingDecorations=true;
     decorations.add(pivot);
     gizmo = new TransformControls(view.getCamera(),view.canvas);
     gizmo.setColors(axisColors.X,axisColors.Y,axisColors.Z,'#ffffff');

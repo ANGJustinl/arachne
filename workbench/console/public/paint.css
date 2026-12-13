@@ -110,12 +110,12 @@ button.primary:hover:not(:disabled){background:#4b4b4b}
 .project-tools .custom-select{--select-height:26px;--select-arrow-padding:24px;--select-arrow-inset:6px;--select-start-padding:8px}
 .paint-menubar button{min-height:24px;padding:1px 8px;border-radius:4px}
 .area-switch{
-  --area-index:2;position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(3,1fr);
+  --area-index:2;position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(4,1fr);
   gap:0;padding:2px;border:1px solid transparent;border-radius:999px;background:#161616;
   box-shadow:none;
 }
 .area-switch::before{
-  box-sizing:border-box;content:'';position:absolute;z-index:0;left:2px;top:2px;bottom:2px;width:calc((100% - 4px)/3);
+  box-sizing:border-box;content:'';position:absolute;z-index:0;left:2px;top:2px;bottom:2px;width:calc((100% - 4px)/4);
   border:1px solid transparent;border-radius:999px;background:#3c3c3c;
   box-shadow:none;
   transform:translateX(calc(var(--area-index)*100%));pointer-events:none;

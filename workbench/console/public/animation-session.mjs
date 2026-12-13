@@ -1,0 +1,238 @@
+import {sampleAnimation} from './paint-delivery-options.mjs';
+import {packCamera} from './animation-view.mjs';
+
+export const labels={camera:'摄像机',object:'物体',light:'灯光',material:'材质',opacity:'图层不透明度'};
+export const interpolation={smooth:'缓入缓出',linear:'线性',step:'恒定',in:'缓入',out:'缓出',bezier:'贝塞尔'};
+export const blankClip=()=>({start:1,end:120,fps:24,tracks:[]});
+const unit=[0,0,0,0,0,0,1,1,1];
+const fallback={eye:[2,1.2,2],target:[0,0,0],up:[0,1,0],fov:38,orthoHeight:2};
+export const same=(a,b)=>a.kind===b.kind&&a.target===b.target;
+export function keyed(clip,target,key,parent){
+  const next=structuredClone(clip);
+  let t=next.tracks.find(t=>same(t,target));
+  if(!t){t={...target,keys:[]};next.tracks.push(t);}
+  if(parent)t.parent=parent;else delete t.parent;
+  t.keys=t.keys.filter(k=>k.frame!==key.frame).concat(key).sort((a,b)=>a.frame-b.frame);
+  return next;
+}
+
+export function createSession(project,getView,error){
+  let frame=1,clip=blankClip(),current={kind:'camera',target:'view'},draft=null;
+  let mode='orbit',parent='',pose=[],id,revision,playing=false,loop=true,raf=0,disposed=false;
+  let generation=0,playback=0,controller,exporting=false,cancelled=false,writing=false,previousView,focus='',missing='';
+  const listeners=new Set(),doc=()=>project.document;
+  const track=()=>clip.tracks.find(t=>same(t,current));
+  const key=()=>track()?.keys.find(k=>k.frame===frame);
+  const tell=(reason='all')=>{if(!disposed)for(const fn of listeners)fn(reason);};
+  const lights=()=>doc()?.paint.renderLighting?.lights||[];
+  function entries(kind){
+    const d=doc(),p=d?.paint;
+    switch(kind){
+      case 'camera':return [['view','活动视图']];
+      case 'object':return [['*','整个模型'],...(project.scene?.sceneItems||[]).map(o=>[o.label,p?.objectNames?.[o.label]||o.label])];
+      case 'light':return lights().map(o=>[o.id,o.name]);
+      case 'material':return [...new Set([d?.source.material,...(project.scene?.materialUsers?.keys()||[])])].filter(Boolean).map(n=>[n,n]);
+      case 'opacity':return (p?.layers||[]).filter(o=>!o.locked).map(o=>[o.id,o.name]);
+    }
+  }
+  function title(t){return entries(t.kind).find(([v])=>v===t.target)?.[1]||'未找到 · '+t.target;}
+  const camera=()=>getView()?.readCamera()||doc()?.paint.renderCamera||fallback;
+  function values(){
+    if(draft)return draft;
+    const found=pose.find(p=>same(p,current));
+    if(found)return found.values;
+    const {kind,target}=current;
+    if(kind==='camera')return packCamera(camera());
+    if(kind==='light'){
+      const l=lights().find(o=>o.id===target);return l?[...l.position,l.intensity]:[0,1,0,1];
+    }
+    if(kind==='opacity')return [doc()?.paint.layers.find(l=>l.id===target)?.opacity??1];
+    if(kind==='material')return [1,1];
+    return unit;
+  }
+  function stop(){
+    playback++;cancelAnimationFrame(raf);
+    if(playing){playing=false;tell('play');}
+  }
+  function sample(){
+    draft=null;
+    pose=clip.tracks.length?sampleAnimation(clip,frame):[];
+    parent=track()?.parent||'';
+    const near=track()?.keys.findLast(k=>k.frame<=frame)??track()?.keys[0];
+    mode=near?.interpolation??(current.kind==='camera'?'orbit':'smooth');
+  }
+  async function display(){
+    const view=getView(),d=doc();
+    if(!view||disposed||!d)return;
+    previousView=view;
+    const next=draft?[...pose.filter(p=>!same(p,current)),{...current,values:draft,parent:parent||null}]:pose;
+    const token=++generation;
+    controller?.abort();
+    const operations=[];
+    const absent=[];
+    for(const t of next){
+      if(!entries(t.kind).some(([name])=>name===t.target)){absent.push(t.target);continue;}
+      if(t.parent&&!entries('object').some(([name])=>name===t.parent))absent.push(t.parent);
+      if(t.kind==='opacity')operations.push({id:t.target,opacity:t.values[0]});
+    }
+    missing=absent.length?'未找到动画目标 · '+absent.join('、'):'';
+    if(exporting&&missing)throw Error(missing);
+    view.animationFrame(next);
+    if(!operations.length){view.setAnimationPaint(null);return;}
+    const size=exporting?512:256;
+    controller=new AbortController();
+    const body=JSON.stringify({revision:d.revision,textureSet:d.textureSetName,animationOpacity:operations,format:'pbr8',uvGuide:true,resolution:size});
+    try{
+      const response=await fetch('/api/projects/'+d.id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:controller.signal});
+      if(!response.ok)throw Error((await response.json()).error||'无法更新图层动画');
+      const bytes=new Uint8Array(await response.arrayBuffer());
+      if(token!==generation||disposed)return;
+      if(bytes.length!==size*size*15)throw Error('材质修订已变化，请重新预览');
+      view.setAnimationPaint(bytes,size);
+    }catch(e){if(e.name!=='AbortError')throw e;}
+  }
+  const preview=()=>display().catch(e=>{stop();error(e);});
+  function seek(n,reason='frame'){
+    frame=Math.round(Math.min(clip.end,Math.max(clip.start,n)));
+    sample();preview();tell(reason);
+  }
+  function select(kind,target){
+    if(exporting)return;
+    stop();
+    current={kind,target:target??entries(kind)[0]?.[0]??''};
+    seek(frame,'all');
+  }
+  function sync(){
+    const d=doc();if(!d||disposed)return;
+    if(id!==d.id||revision!==d.revision){
+      if(exporting)cancelled=true;
+      stop();
+      clip=d.paint.animation??blankClip();
+      if(id!==d.id){
+        frame=clip.start;current=clip.tracks.length?{kind:clip.tracks[0].kind,target:clip.tracks[0].target}:{kind:'camera',target:'view'};
+        focus='';
+      }
+      id=d.id;revision=d.revision;seek(frame,'all');
+    }else if(previousView!==getView()&&!exporting){preview();tell();}
+  }
+  async function write(next,at=frame){
+    if(writing||exporting)return;
+    stop();writing=true;
+    try{
+      const result=await project.commands([{op:'animation',clip:next}],project.origin());
+      if(!disposed&&result?.id===id){sync();seek(at,'all');}
+    }catch(e){error(e);seek(frame,'all');}finally{writing=false;}
+  }
+  function save(){
+    if(!current.target)return error(Error('请先选择动画目标'));
+    const v=current.kind==='camera'&&!draft?packCamera(camera()):values();
+    const ease=key()?.ease;
+    write(keyed(clip,current,{frame,values:v,interpolation:mode,...(ease?{ease}:{})},parent));
+  }
+  function changeKey(patch){
+    if(!key())return;
+    const n=patch.frame??frame;
+    if(n!==frame&&track().keys.some(k=>k.frame===n))return error(Error('该帧已有关键帧'));
+    const next=structuredClone(clip),t=next.tracks.find(t=>same(t,current));
+    t.keys=t.keys.filter(k=>k.frame!==frame);
+    if(patch.remove!==true)t.keys.push({...key(),...patch});
+    t.keys.sort((a,b)=>a.frame-b.frame);
+    next.tracks=next.tracks.filter(t=>t.keys.length);
+    write(next,n);
+  }
+  function play(){
+    if(exporting)return;
+    if(playing)return stop();
+    if(frame===clip.end)seek(clip.start);
+    const run=++playback,base=frame,began=performance.now(),length=clip.end-clip.start+1;
+    playing=true;tell('play');
+    const tick=async now=>{
+      if(!playing||disposed||run!==playback)return;
+      let n=base+Math.floor(Math.max(0,now-began)*clip.fps/1000);
+      if(n>clip.end&&!loop){seek(clip.end);stop();return;}
+      n=clip.start+(n-clip.start)%length;
+      if(n!==frame){
+        frame=n;sample();tell('frame');
+        try{await display();}catch(e){stop();error(e);return;}
+      }
+      if(playing&&run===playback)raf=requestAnimationFrame(tick);
+    };
+    raf=requestAnimationFrame(tick);
+  }
+  async function output(type,width,height,progress){
+    stop();
+    const view=getView();
+    if(!view)throw Error('请等待三维视口载入');
+    const before=frame,snapshot=clip;
+    exporting=true;cancelled=false;
+    try{
+      const {exportFrames}=await import('./animation-export.mjs');
+      await exportFrames({type,width,height,clip:snapshot,progress,cancelled:()=>cancelled||disposed,
+        draw:async(n,canvas)=>{
+          frame=n;sample();await display();
+          if(cancelled||disposed||view!==getView())throw Error('已停止导出');
+          view.captureAnimation(canvas);
+        }});
+    }finally{exporting=false;if(!disposed)seek(before,'all');}
+  }
+  function sceneSelection(){
+    const element=project.sceneElement;
+    const target=element?.kind==='light'?['light',element.id]:element?.kind==='camera'?['camera','view']:['object',project.scene?.activeLabel];
+    const token=JSON.stringify([target,element?.id]);
+    if(focus===token)return;
+    focus=token;
+    if(!target[1]||playing||exporting)return;
+    select(...target);
+    if(element?.kind==='camera'){
+      const shot=doc().paint.renderBookmarks?.find(b=>b.id===element.id)?.camera||doc().paint.renderCamera;
+      if(shot)api.draft(packCamera(shot));
+    }
+  }
+  const unsubscribe=project.subscribe(e=>{
+    if(e.kind==='project')sync();
+    if(e.kind==='scene'||e.kind==='sceneElement'){sync();sceneSelection();}
+  });
+  const keys=e=>{
+    if(exporting||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('input,textarea,select,[contenteditable=true],dialog')||document.querySelector('dialog[open]'))return;
+    if(e.target.closest?.('[role=listbox],[role=menu],.custom-select[aria-expanded=true]')||document.querySelector('.custom-select.open'))return;
+    const local=e.target.closest?.('[data-editor="timeline"],[data-editor="motion"]');
+    if(!local&&!document.querySelector('[data-workspace="animation"]'))return;
+    const k=e.key.toLowerCase();
+    const fn=k===' '?play:k==='i'?save:k==='arrowleft'?()=>api.jump(-1,e.shiftKey):k==='arrowright'?()=>api.jump(1,e.shiftKey):
+      local&&['backspace','delete'].includes(k)?()=>changeKey({remove:true}):null;
+    if(fn){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat||k.startsWith('arrow'))fn();}
+  };
+  window.addEventListener('keydown',keys,true);
+  const api={get frame(){return frame;},get clip(){return clip;},get playing(){return playing;},get current(){return current;},
+    get mode(){return mode;},get parent(){return parent;},get loop(){return loop;},get exporting(){return exporting;},
+    get missing(){return missing;},get dirty(){return !!draft;},get document(){return doc();},
+    title,entries,values,track,key,select,write,save,changeKey,play,stop,output,sync,
+    seek(n){if(!exporting){stop();seek(n);}},
+    jump(direction,keyOnly=true){
+      if(exporting)return;
+      stop();const times=track()?.keys.map(k=>k.frame)||[];
+      seek(!keyOnly?frame+direction:direction<0?times.findLast(n=>n<frame)??clip.start:times.find(n=>n>frame)??clip.end);
+    },
+    setMode(value){mode=value;if(key())changeKey({interpolation:value});else tell();},
+    setParent(value){parent=value;save();},toggleLoop(){loop=!loop;tell('play');},
+    draft(v){if(exporting)return;stop();draft=v;preview();tell('draft');},
+    capture(){api.draft(packCamera(camera()));},
+    turntable(){
+      if(clip.end===clip.start)return error(Error('请先增加结束帧'));
+      select('object','*');
+      let next=structuredClone(clip);next.tracks=next.tracks.filter(t=>!same(t,current));
+      for(const [n,z] of [[clip.start,0],[clip.end,360*(clip.end-clip.start)/(clip.end-clip.start+1)]]){
+        const v=unit.slice();v[5]=z;next=keyed(next,current,{frame:n,values:v,interpolation:'linear'});
+      }
+      write(next,clip.start);
+    },
+    cancel(){cancelled=true;controller?.abort();},
+    attach(fn){listeners.add(fn);return ()=>{listeners.delete(fn);if(!listeners.size){
+      disposed=true;stop();unsubscribe();api.cancel();window.removeEventListener('keydown',keys,true);
+      previousView?.setAnimationPaint(null);previousView?.animationFrame(null);
+    }};},
+    get disposed(){return disposed;}
+  };
+  queueMicrotask(sync);
+  return api;
+}

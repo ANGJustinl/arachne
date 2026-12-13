@@ -55,6 +55,8 @@ export function sameDeliveryCamera(a,b){
 }
 
 const projectRender=request=>processRenderOptions({operation:'project',request,catalog:renderOptionsCatalog});
+export const animationCurve=(clip,index,count)=>projectRender({action:'curve',clip,index,count});
+export const sampleAnimation=(clip,frame)=>projectRender({action:'sample',clip,frame});
 const projectRenderFields=projectRender({action:'catalog'});
 const projectRenderCommands=new Map(projectRenderFields.map(([op,field,payload])=>[op,{field,payload}]));
 export const isProjectRenderCommand=op=>projectRenderCommands.has(op);

@@ -1,6 +1,6 @@
 # Workspaces and navigation
 
-Modeling (建模), Material (材质) and Drawing (绘制) share a project. Click inside an editor before using its shortcuts.
+Modeling (建模), Material (材质), Drawing (绘制) and Animation (动画) share a project. Click inside an editor before using its shortcuts.
 
 ## Choose a project template
 
@@ -40,3 +40,16 @@ If the active item is missing, click 定位活动物体 at the bottom of the out
 Use the editor-type button at the top left of any area to choose UV 编辑器 or 材质节点编辑器. Keep the 3D viewport open and switch a second area to UV for side-by-side inspection.
 
 窗口 → 工作区布局 exports panel layouts. Preview the areas, split directions and proportions before importing one. [Export the project](install.html#s4) separately for your artwork.
+
+## Animate a product shot
+
+1. Open M-01 and switch to Animation (动画) beside Drawing. The dope sheet is below the viewport. Animation properties sit below the outliner. The default range is 1–120 at 24 fps.
+2. Choose Camera (摄像机) and a saved view under 取景机位. Press `I` to insert a key. Move to frame 120, choose a second view and press `I` again. You can also orbit and click 采集当前视角. Shot selection reads the camera pose only. Key the lights separately.
+3. Press Space to play or pause. Use the left and right arrows for single frames and hold `Shift` to jump between keys. Drag a diamond to retime it. Each key controls the following segment. Choose Orbit (环绕目标) to travel around the subject or Constant (恒定) for a cut.
+4. Switch from the dope sheet to 曲线编辑器 to drag keys on a channel curve. For custom easing, set the first key of a segment to 贝塞尔 and drag the handles in 插值曲线.
+
+**Objects and materials**　创建 360° 转台 makes a seamless turntable. Individual objects support relative transforms and parent following. Custom lights support position and intensity. Material factors multiply existing maps. Layer opacity is composited on the current texture set. Press `I` to record edited values. Scrubbing and playback leave the original model intact. Remove orphaned tracks if you delete their targets.
+
+**Export**　Choose 导出动画 to render the frame range with real-time materials and no editor guides. Select WebM if the browser supports VP8 encoding or choose a ZIP of PNG frames. Split PNG sequences larger than 1 GiB into shorter frame ranges.
+
+**CLI**　With the workbench running, use `arachne animation --project ID --json` to read the clip. Add `--frame 24` to sample frame 24. Use `arachne animation --project ID --from clip.json` to replace the entire clip in one undoable edit. Keep any tracks you want to retain in that file.

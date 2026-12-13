@@ -24,7 +24,12 @@ fn strip(node: &Value, depth: usize) -> Result<Value> {
 fn portable_layouts(layouts: &Value) -> Result<Value> {
     let mut output = Map::new();
     for (name, _) in WORKSPACES {
-        let portable = strip(&layouts[name], 0)?;
+        let legacy;
+        let source = if name == "animation" && layouts.get(name).is_none() {
+            legacy = preset(&json!({"name":name,"splitIds":["aside","content","root"]}))?;
+            &legacy
+        } else { &layouts[name] };
+        let portable = strip(source, 0)?;
         tree(&portable)?;
         output.insert(name.into(), portable);
     }
@@ -48,6 +53,13 @@ fn preset(value: &Value) -> Result<Value> {
         return Err("区域布局编号无效".into());
     };
     let (main, side_top, side_bottom, lower, ratio) = match value["name"].as_str() {
+        Some("animation") => (
+            area("viewport", "main", json!({"mode":"object","overlays":false,"display":"material"})),
+            area("scene", "side-top", json!({})),
+            area("motion", "side-bottom", json!({})),
+            area("timeline", "timeline", json!({})),
+            0.73,
+        ),
         Some("modeling") => (
             area("viewport", "main", json!({"mode":"object"})),
             area("scene", "side-top", json!({})),

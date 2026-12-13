@@ -174,6 +174,8 @@ mod render_preferences;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../desktop_preferences.rs"]
 mod desktop_preferences;
+#[path = "../../animation.rs"]
+mod animation;
 mod render_project;
 mod render_texture_atlas;
 mod render_visibility;

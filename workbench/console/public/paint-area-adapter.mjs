@@ -197,6 +197,7 @@ export function setupPaintAreas(hooks){
       for(const editor of areas.editors())editor.previewAdjustment?.(origin,operation);
       project.draft(operation);
     },
+    animationViewport:()=>visibleEditors.find(e=>e.kind==='viewport'&&e.isReady())?.viewport,
     layerSelection:hooks.layerSelection,selectMaterialLayer:hooks.selectMaterialLayer,openMaterialLayerMenu:hooks.openMaterialLayerMenu,bindMaterialLayerDrag:hooks.bindMaterialLayerDrag,bindMaterialStackEnd:hooks.bindMaterialStackEnd,cameraChanged:hooks.cameraChanged,viewportDisplayChanged:updateMaterialDemand,
     selectSurfaceTarget:hooks.selectSurfaceTarget,
     materialPreview:()=>({inspection,frame:inspectionFrame||project.frame,status:inspection?inspectionStatus:project.previewStatus}),

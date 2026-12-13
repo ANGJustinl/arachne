@@ -1,4 +1,4 @@
-const areas=['modeling','material','drawing'];
+const areas=['modeling','material','drawing','animation'];
 
 export function setupWorkspaceMotion({switcher,workspace,initialArea,initialMotion='system'}){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)');

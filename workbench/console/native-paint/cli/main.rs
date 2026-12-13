@@ -1,4 +1,5 @@
 //! Shell entry point. Ownership and project transactions are shared with the GUI.
+mod animation_cli;
 mod archive_parts;
 mod check;
 mod coatings;
@@ -49,6 +50,7 @@ const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，�
   check --project ID --baseline BASE --regions regions.json --size both --brief
     已有独立基准时可单独验收。--count 和 --text 可重复。
   project save --project ID --output result.arcd
+  animation --project ID [--frame 24 | --from clip.json] --json
   material layers --slot Shell --project ID --kind text --fields id,color,bounds,content,editable --brief
   text set --project ID --layer-id ID --text A12 --tracking 4
   material preview --project ID --slot Shell --crop 0.2,0.3,0.5,0.4 --size 4096 --output crop.png
@@ -84,6 +86,8 @@ struct Cli {
 enum Command {
     /// 从试绘到验收的离线操作指南
     Guide,
+    /// 读取、采样或替换工程动画（需启动工作台）
+    Animation(animation_cli::Animation),
     /// 按交付分辨率验收越界、受保护通道、色块数和文字位置
     Check(check::Check),
     /// 测量可印面、列出 UV 岛与可复用的区域坐标
@@ -435,6 +439,7 @@ fn run(cli: Cli) -> Result<Value, Error> {
             return registered_scene::travel(project, configured, "redo", if_revision, steps)
                 .map_err(scene_error)
         }
+        Command::Animation(c) => return animation_cli::run(project, configured, c).map_err(scene_error),
         Command::Render(c) => return render_cli::run(project, configured, c).map_err(scene_error),
         Command::Asset(c) => {
             return media_cli::run_asset(project, configured, c).map_err(scene_error)

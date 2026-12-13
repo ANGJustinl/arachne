@@ -808,14 +808,26 @@ function liveDraftOperations(doc,operation,operations,imageDocumentId){
     channels:operation?.op==='base'||operation?.op==='baseChannels'?channels:undefined});
   return hasBatch?operations:[operation];
 }
-export function livePaintInput(doc,{revision,operation,operations,inspectMask,isolatedLayer,pickUv,uvGuide,rawLayer=false,resolution=256,format='legacy'}){
+export function livePaintInput(doc,{revision,operation,operations,animationOpacity,inspectMask,isolatedLayer,pickUv,uvGuide,rawLayer=false,resolution=256,format='legacy'}){
   if(doc.revision!==revision)throw revisionError(doc);
-  processPreviewRequest({check:'material',format,resolution,rawLayer,hasDrafts:!!(operation||operations),
+  let animationEdits;
+  if(animationOpacity!==undefined){
+    if(operation||operations||!Array.isArray(animationOpacity)||!animationOpacity.length||animationOpacity.length>128)
+      throw Error('动画图层预览参数无效');
+    // Each opacity sample is validated as an ordinary single-layer draft.
+    // Stroke batches still require a common layer and target.
+    animationEdits=animationOpacity.map(sample=>{
+      if(typeof sample?.id!=='string'||!Number.isFinite(sample.opacity)||sample.opacity<0||sample.opacity>1)
+        throw Error('动画不透明度无效');
+      return liveDraftOperations(doc,{op:'update',id:sample.id,patch:{opacity:sample.opacity}})[0];
+    });
+  }
+  processPreviewRequest({check:'material',format,resolution,rawLayer,hasDrafts:!!(operation||operations||animationEdits),
     inspect:!!inspectMask,isolated:isolatedLayer!==undefined,picking:pickUv!==undefined,pickUv});
   if(pickUv!==undefined){
     return {source:doc.source,bindingFingerprint:paintBinding(doc),pickUv};
   }
-  const edits=liveDraftOperations(doc,operation,operations);
+  const edits=animationEdits??liveDraftOperations(doc,operation,operations);
   if(resolution===4096&&edits.length)throw Error('4K 实时预览仅接受已保存的工程修订');
   const next=edits.length?applyOperations(structuredClone(doc),edits):doc;
   if(inspectMask&&!next.paint.layers.some(l=>l.id===inspectMask))throw Error('蒙版图层不存在');

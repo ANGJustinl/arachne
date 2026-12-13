@@ -12,7 +12,8 @@ type Object = Map<String, Value>;
 type Result<T> = std::result::Result<T, String>;
 
 // Command name, saved property, and command payload key.
-pub(super) const FIELDS: [(&str, &str, &str); 9] = [
+pub(super) const FIELDS: [(&str, &str, &str); 10] = [
+    ("animation", "animation", "clip"),
     ("sceneCursor", "sceneCursor", "position"),
     ("renderVisibility", "renderVisibility", "visibility"),
     ("renderCamera", "renderCamera", "camera"),
@@ -98,6 +99,7 @@ fn normalize(field: &str, value: Value, catalog: &Catalog) -> Result<Value> {
             }
         }
         "renderVisibility" => Ok(json!(render_visibility::checked(flags(&value)?)?)),
+        "animation" => Ok(json!(crate::animation::Clip::read(value)?)),
         "renderCamera" => render_bookmarks::checked_camera(&value),
         "renderAppearance" => {
             let keys = value
@@ -165,6 +167,8 @@ fn edit(
 #[serde(tag = "action", rename_all = "camelCase")]
 pub(super) enum Request {
     Catalog,
+    Curve { clip: Value, index: usize, count: u32 },
+    Sample { clip: Value, frame: f64 },
     Edit {
         state: Object,
         command: Object,
@@ -212,6 +216,8 @@ pub(super) fn normalize_archive(state: Object, catalog: &Catalog) -> Result<Obje
 impl Request {
     pub(super) fn apply(self, catalog: &Catalog) -> Result<Value> {
         match self {
+            Self::Curve { clip, index, count } => crate::animation::Clip::read(clip)?.curve(index,count),
+            Self::Sample { clip, frame } => Ok(crate::animation::Clip::read(clip)?.sample(frame)),
             Self::Catalog => Ok(json!(FIELDS)),
             Self::Edit {
                 state,

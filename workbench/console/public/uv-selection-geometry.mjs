@@ -1799,7 +1799,7 @@ export const planFileUpload=request=>projectJSON('plan_file_upload',request);
 export const inspectGltf=(bytes,attachmentNames)=>projectJSON('inspect_gltf',attachmentNames,bytes);
 export const processRenderVisibility=request=>projectJSON('process_render_visibility',request).visibility;
 export const normalizeDesktopPreferences=(kind,value)=>projectJSON('process_desktop_preferences',[kind,value]).value;
-const portableWorkspaceFields=['format','version','layouts','modeling','material','drawing','kind','id','editor','axis','ratio','first','second'];
+const portableWorkspaceFields=['format','version','layouts','modeling','material','drawing','animation','kind','id','editor','axis','ratio','first','second'];
 export function normalizePortableWorkspace(kind,value){
   requireKernel();
   // Only the portable tree enters the shared kernel. Local editor state can be large.

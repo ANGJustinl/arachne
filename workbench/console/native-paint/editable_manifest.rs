@@ -23,6 +23,7 @@ pub(crate) const PAINT_FIELDS: &[&str] = &[
     "objectNames",
     "objectShading",
     "sceneCollections",
+    "animation",
     "sceneCursor",
     "renderCamera",
     "renderBookmarks",

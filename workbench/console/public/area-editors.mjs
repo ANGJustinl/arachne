@@ -1,3 +1,4 @@
+import {registerAnimation} from './animation-editor.mjs';
 import {createUVEditor} from './uv-editor.mjs';
 import {registerEditorCommands} from './editor-commands.mjs';
 import {createSourceMaterialFields} from './object-property-editor.mjs';
@@ -94,6 +95,7 @@ function materialPreviewText(frame,inspection,preview,revision){
 
 // Scoped controls let the existing surface painter serve independent editor instances.
 export function registerAreaEditors(registry,bridge){
+  const animation=registerAnimation(registry,bridge);
   const viewportControllers=new Map();
   registry.register('viewport',ctx=>{
     const {host,project,state,onChange}=ctx,lifecycle=new AbortController(),signal=lifecycle.signal;
@@ -1515,6 +1517,7 @@ export function registerAreaEditors(registry,bridge){
           }
           setMode(mode);
           await sync(reselect);
+          animation.ready();
         }catch(error){ctx.error(error);}
         return;
       }

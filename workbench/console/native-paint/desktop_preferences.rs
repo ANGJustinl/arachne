@@ -7,12 +7,15 @@ use std::collections::HashSet;
 #[path = "workspace_layout.rs"]
 mod workspace_layout;
 
-const WORKSPACES: [(&str, &str); 3] = [
+const WORKSPACES: [(&str, &str); 4] = [
     ("modeling", "建模"),
     ("material", "材质"),
     ("drawing", "绘制"),
+    ("animation", "动画"),
 ];
-const EDITORS: [(&str, &str); 14] = [
+const EDITORS: [(&str, &str); 16] = [
+    ("timeline", "时间轴"),
+    ("motion", "动画属性"),
     ("viewport", "三维视口"),
     ("image", "二维图像编辑器"),
     ("uv", "UV 编辑器"),
@@ -103,7 +106,7 @@ fn preferences(input: &Value) -> Result<Value> {
     choices(
         &value,
         "startupArea",
-        &["last", "modeling", "material", "drawing"],
+        &["last", "modeling", "material", "drawing", "animation"],
         invalid,
     )?;
     if !value["autoDetail"].is_boolean() {
@@ -292,6 +295,7 @@ fn layout(raw: &Value) -> Result<Value> {
     }
     let mut value = Map::new();
     for (name, _) in WORKSPACES {
+        if name == "animation" && raw.get(name).is_none() { continue; }
         tree(&raw[name])?;
         value.insert(name.into(), raw[name].clone());
     }

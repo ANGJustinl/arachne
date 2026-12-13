@@ -423,5 +423,6 @@ mod uv_selection;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod layer_geometry;
+pub mod animation;
 pub mod material_command;
 pub mod project_patch;

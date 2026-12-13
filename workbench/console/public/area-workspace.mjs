@@ -53,7 +53,7 @@ function enableHeaderScrolling(tools){
 }
 export function createAreaWorkspace({host,registry,project,initial='material',restoreActive=true,desktopWorkspace=null,canChange=()=>true,onActivate=()=>{},onWorkspace=()=>{},onVisibleEditors=()=>{},onSaveState=()=>{}}){
   const key='arachne-area-workspaces-v1',views=new Map(),layouts={};let name=initial,active=null,gesture=null,maximized=null,timer=null,disposed=false,hoverPoint=null,localSaveError=null;
-  try{const saved=desktopWorkspace?.initial||JSON.parse(localStorage.getItem(key));if(restoreActive&&['modeling','material','drawing'].includes(saved?.activeWorkspace))name=saved.activeWorkspace;for(const mode of Object.keys(workspaceNames))if(saved?.[mode])layouts[mode]=saved.layerEditorVersion===2?validateLayout(saved[mode]):migrateLayerEditors(saved[mode],mode);}catch{}
+  try{const saved=desktopWorkspace?.initial||JSON.parse(localStorage.getItem(key));if(restoreActive&&['modeling','material','drawing','animation'].includes(saved?.activeWorkspace))name=saved.activeWorkspace;for(const mode of Object.keys(workspaceNames))if(saved?.[mode])layouts[mode]=saved.layerEditorVersion===2?validateLayout(saved[mode]):migrateLayerEditors(saved[mode],mode);}catch{}
   for(const mode of Object.keys(workspaceNames))layouts[mode]??=workspacePreset(mode);
   const root=el('div','area-layout'),notice=el('output','area-notice');notice.setAttribute('role','status');host.append(root,notice);host.classList.add('modular-workspace');
   const recovery=el('div','area-layout-save'),saveMessage=el('output'),retry=el('button','','重试保存布局'),
@@ -107,7 +107,7 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
   }
   function adoptSavedLayout(saved){
     if(!canAdjust())throw Error('请完成当前编辑或保存，再更换工作区布局');
-    const next=Object.fromEntries(Object.keys(workspaceNames).map(mode=>[mode,validateLayout(saved[mode])]));
+    const next=Object.fromEntries(Object.keys(workspaceNames).map(mode=>[mode,validateLayout(saved[mode]??workspacePreset(mode))]));
     const before=name;
     clearTimeout(timer);
     for(const id of [...views.keys()])disposeView(id);
@@ -186,6 +186,7 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     for(const [label,ids] of [
       ['视图与画布',['viewport','image','uv','renderResult']],
       ['材质与图层',['shader','textureSets','layers','properties','imageLayers','imageProperties']],
+      ['动画',['timeline','motion']],
       ['工程工具',['scene','renderSettings','library','console']]
     ]){
       const group=el('optgroup');group.label=label;

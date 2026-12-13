@@ -216,7 +216,7 @@ function renderDrawingLayerSettings(){
   if(!busy&&document.activeElement!==opacity&&!$('drawing-opacity-label').classList.contains('scrubbing'))
     opacity.value=Number(((channel?item?.channelOpacity?.[channel]??1:item?.opacity??1)*100).toFixed(2));
 }
-const areaViews={modeling:'three',material:'split',drawing:'uv'};
+const areaViews={modeling:'three',material:'split',drawing:'uv',animation:'three'};
 let workArea='modeling',modelWireframe=false;
 view=areaViews[workArea];
 let marqueeArmed=false,modelMarquee=null;
@@ -355,7 +355,7 @@ function renderProjectState(){
   $('update-project-model').hidden=doc?.source.format!=='glb';
   syncModelExportControl();
 }
-const renderOnlyOps=new Set(['renderCamera','renderBookmark','renderLighting','renderAppearance','renderPreset','renderOptics','renderRegion','renderVisibility','sceneCollections']);
+const renderOnlyOps=new Set(['animation','renderCamera','renderBookmark','renderLighting','renderAppearance','renderPreset','renderOptics','renderRegion','renderVisibility','sceneCollections']);
 let slowProjectWrite=false,slowWriteTimer=null;
 function syncSlowWriteIndicator(){
   const active=(projectWrites.get(doc?.id)||0)>0;
