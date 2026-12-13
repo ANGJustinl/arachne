@@ -176,20 +176,27 @@ function initGallery(gallery) {
     gallery.dataset.tone = pair.tone;
     gallery.querySelector('.livery-head strong').textContent = pair.title;
     gallery.querySelector('.livery-head span').textContent = (current+1)+' / '+pairs.length;
-    gallery.querySelector('.modes').hidden = current !== 0 && current !== revision;
+    const editing = current === 0 || current === revision;
+    gallery.querySelector('.modes').hidden = !editing && !pair.retest;
+    const revised = mode==='A'||mode==='B';
     pairs.forEach((btn,i)=>btn.setAttribute('aria-pressed',i===current));
     views.forEach((btn,i)=>btn.setAttribute('aria-pressed',i===view));
-    modes.forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.mode===mode));
+    modes.forEach(btn=>{
+      const key=btn.dataset.mode;
+      btn.hidden=key==='A'||key==='B' ? !editing : key!=='both'&&!pair.retest;
+      btn.setAttribute('aria-pressed',key===mode);
+    });
     plates.forEach((plate,column)=>{
-      const side = mode==='both' ? ['A','B'][column] : mode;
-      const index = mode==='both' ? current : (column ? revision : 0);
+      const rerun = mode==='retest' ? column===1 : mode==='compare' && column===0;
+      const side = revised ? mode : mode==='retest' ? 'A' : ['A','B'][column];
+      const index = revised ? (column ? revision : 0) : current;
       const sample = pairs[index].dataset;
-      const [tokens,seconds] = JSON.parse(sample.usage)[side==='A' ? 0 : 1];
+      const [tokens,seconds] = rerun ? JSON.parse(pair.retest) : JSON.parse(sample.usage)[side==='A' ? 0 : 1];
       const pairId = sample.pair.split('-')[0];
-      const file = pairId+'-'+side+(index===revision?'-R':'')+'-'+views[view].dataset.view+'.jpg';
+      const file = pairId+'-'+side+(rerun?'-retest':index===revision?'-R':'')+'-'+views[view].dataset.view+'.jpg';
       const url = new URL(file,base).href;
       const app = side==='A' ? 'Arachne CLI' : 'Blender MCP';
-      const stage = index===revision ? t('改稿','Revision') : t('首稿','Draft');
+      const stage = rerun ? t('复测','Retest') : index===revision ? t('改稿','Revision') : t('首稿','Draft');
       const img = plate.querySelector('img');
       plate.querySelector('strong').textContent = app+(mode==='both' ? '' : ' · '+stage);
       plate.querySelector('small').textContent = tokens.toLocaleString('en-US')+t(' Token · ',' tokens · ')+seconds+t(' 秒',' s');
@@ -207,7 +214,7 @@ function initGallery(gallery) {
   views.forEach((btn,i)=>btn.onclick=()=>{view=i;draw();});
   modes.forEach(btn=>btn.onclick=()=>{
     mode=btn.dataset.mode;
-    if(mode!=='both'){
+    if(mode==='A'||mode==='B'){
       current=revision;
       view=views.findIndex(btn=>btn.dataset.view==='detail');
     }

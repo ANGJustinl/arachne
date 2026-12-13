@@ -114,6 +114,12 @@ fn build(out: &Path, next: bool, en: bool) {
     let dir = out.join(&path);
     fs::create_dir_all(&dir).unwrap();
     let mut operations: Value = serde_json::from_str(include_str!("../operations.json")).unwrap();
+    if !next {
+        operations["operations"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|op| op["development"] != true);
+    }
     operations["version"] = json!(if next { "main" } else { "0.1.0" });
     write(
         &dir.join("operations.json"),
@@ -172,6 +178,13 @@ fn build(out: &Path, next: bool, en: bool) {
                 text = text.replace(&format!("{{{{{}}}}}", f.tag), &f.table);
             }
         }
+        if let Some((stable, development)) = text.split_once("{{development}}") {
+            text = if next {
+                format!("{stable}{development}")
+            } else {
+                stable.to_owned()
+            };
+        }
         for op in operations["operations"].as_array().unwrap() {
             text = text.replace(
                 &format!("{{{{{}}}}}", op["id"].as_str().unwrap()),
@@ -224,13 +237,17 @@ fn build(out: &Path, next: bool, en: bool) {
             index.push(json!({"url":format!("{slug}.html{anchor}"),"title":title,"section":heading,"text":plain(content)}));
         };
         record("", "", lead);
-        // The two new sections have stable links of their own. Preserve #s1–#s5 for the protocol.
+        // Results have stable links of their own. Preserve #s1–#s5 for the protocol.
         let mut numbered = 0;
         for (k, part) in sections.enumerate() {
             let (heading, content) = part.split_once('\n').unwrap();
             let (id, html) = match (slug, k) {
                 ("handoff", 0) => ("gallery".to_owned(), handoff::gallery(en) + &md(content)),
                 ("handoff", 1) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
+                ("handoff", 2) => (
+                    "retest".to_owned(),
+                    md(content) + &handoff::retest_chart(en),
+                ),
                 _ => {
                     numbered += 1;
                     (format!("s{numbered}"), md(content))

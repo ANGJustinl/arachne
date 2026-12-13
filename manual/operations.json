@@ -60,6 +60,73 @@
       "verify": [
         "Check working copy and inspect history again before saving"
       ]
+    },
+    {
+      "id": "summary",
+      "development": true,
+      "command": "arachne --project PROJECT_ID material slots --brief",
+      "requires": [
+        "M-01 working copy, development CLI on main"
+      ],
+      "verify": [
+        "slots[].primary",
+        "slots[].layerCount",
+        "revision"
+      ]
+    },
+    {
+      "id": "uvDraw",
+      "development": true,
+      "command": "arachne --project PROJECT_ID draw --slot Porcelain --from shapes.json --json",
+      "requires": [
+        "M-01 working copy, development CLI on main",
+        "shapes.json from the CLI guide"
+      ],
+      "verify": [
+        "drawn[].id",
+        "drawn[].bounds",
+        "revision"
+      ]
+    },
+    {
+      "id": "fitText",
+      "development": true,
+      "command": "arachne --project PROJECT_ID text set --text A12 --fit 0.65,0.28,0.72,0.30 --font plexMono --color \"#ffffff\" --json",
+      "requires": [
+        "M-01 working copy, development CLI on main"
+      ],
+      "verify": [
+        "layerId",
+        "revision"
+      ]
+    },
+    {
+      "id": "crop",
+      "development": true,
+      "command": "arachne --project PROJECT_ID material preview --slot Porcelain --crop 0.625,0.25,0.75,0.375 --size 4096 --output crop.png --json",
+      "requires": [
+        "M-01 working copy, development CLI on main",
+        "New PNG output path"
+      ],
+      "verify": [
+        "size",
+        "cropPixels",
+        "preview"
+      ]
+    },
+    {
+      "id": "proof",
+      "development": true,
+      "command": "arachne --project PROJECT_ID view --views left,right,hero --output views.png --json",
+      "requires": [
+        "M-01 working copy, development CLI on main",
+        "New PNG output path"
+      ],
+      "verify": [
+        "views",
+        "unpaintedSlots",
+        "preview"
+      ]
     }
   ]
 }

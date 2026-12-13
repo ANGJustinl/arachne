@@ -118,7 +118,7 @@ pub struct SurfaceBuffers {
     usable: *mut MaybeUninit<u8>,
 }
 
-fn to_paint([x, y, z]: Point) -> Point {
+pub(crate) fn to_paint([x, y, z]: Point) -> Point {
     [x, -z, y]
 }
 

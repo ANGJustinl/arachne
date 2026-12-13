@@ -1793,7 +1793,15 @@ impl Stack {
 
 /// Convert the existing PBR preview frame to a channel proof at the same resolution.
 pub fn preview_channel_png(side: u32, packed: &[u8], channel: &str) -> Result<Vec<u8>> {
-    if !matches!(side, 256 | 512) || packed.len() != side as usize * side as usize * 15 {
+    preview_region_png(side, packed, channel, [0,0,side,side])
+}
+
+/// Crop directly from the live frame without encoding the rest of the atlas.
+pub fn preview_region_png(side:u32, packed:&[u8], channel:&str, [left,top,right,bottom]:[u32;4])->Result<Vec<u8>> {
+    if left>=right || top>=bottom || right>side || bottom>side {
+        return Err("预览区域无效".into());
+    }
+    if !matches!(side, 256 | 512 | 4096) || packed.len() != side as usize * side as usize * 15 {
         return Err("预览像素不完整".into());
     }
     let map = CHANNELS.iter().find(|map| map.name == channel).ok_or("未知预览通道")?;
@@ -1805,11 +1813,12 @@ pub fn preview_channel_png(side: u32, packed: &[u8], channel: &str) -> Result<Ve
         _ => png::ColorType::Grayscale,
     };
     let srgb = matches!(channel, "color" | "emission");
-    let info = crate::document_png::document_png_info(side, side, kind, srgb as u8, &[]);
+    let info = crate::document_png::document_png_info(right-left, bottom-top, kind, srgb as u8, &[]);
     let mut png = Vec::new();
     crate::document_png::encode_scanlines(info, &mut png, |stream| {
         let mut row = Vec::with_capacity(side as usize * 4);
-        for line in packed.chunks_exact(side as usize * 15) {
+        for line in packed.chunks_exact(side as usize * 15).take(bottom as usize).skip(top as usize) {
+            let line=&line[left as usize*15..right as usize*15];
             row.clear();
             for texel in line.chunks_exact(15) {
                 row.extend_from_slice(&texel[start..start + map.samples]);

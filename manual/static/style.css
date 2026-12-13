@@ -255,3 +255,14 @@ main>p{overflow-wrap:anywhere}
  .livery-head{flex-wrap:wrap}
  .livery-head div{gap:5px}
 }
+.retest .plot-row{grid-template-columns:46px 1fr}
+.retest .bar-line{grid-template-columns:102px 1fr 140px;font-size:13px}
+.retest .series:before{display:none}
+.retest .track{background:#ffffff0a}
+.retest .bar-line:nth-child(2){color:var(--mint)}
+.retest small{font-size:12px;color:var(--soft)}
+@container (max-width:530px){
+ .retest .bar-line{grid-template-columns:86px 1fr 72px}
+ .retest small{display:none}
+ .retest .plot-row{grid-template-columns:36px 1fr}
+}

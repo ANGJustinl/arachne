@@ -107,3 +107,74 @@ test('arachne-paint-tools no longer exposes the removed mcp subcommand',()=>{
   const result=spawnSync(paintToolsExecutable(),['mcp'],{encoding:'utf8',windowsHide:true});
   assert.notEqual(result.status,0);
 });
+
+test('M-01 offline UV fills, fitted text, local proofs, multi-view and grouped undo',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arachne-cli-draw-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const env={ARACHNE_DATA_DIR:path.join(dir,'data'),ARACHNE_USER_DATA_DIR:path.join(dir,'home'),ARACHNE_ALLOW_EXTERNAL_DATA:'1'};
+  const invoke=args=>runCli([...args,'--json'],env);
+  const ok=(...args)=>{
+    const result=invoke(args);
+    assert.equal(result.status,0,result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const source=path.resolve(import.meta.dirname,'../../../examples/m01/M-01.arcd');
+  const {project,revision}=ok('project','open',source);
+  const call=(...args)=>ok('--project',project,...args);
+  const slot=['--slot','Porcelain'];
+  const list=()=>call('material','slots','--brief').slots.find(s=>s.primary);
+  const before=list();
+  assert.equal(before.remainingLayers,64-before.layerCount);
+  const region=[0.64,0.25,0.75,0.38],color='#60D9C5';
+  const batch=[
+    {name:'Base',rect:[0,0,1,1],color:'#19202b',roughness:0.8},
+    {name:'Band',stripe:[[0.1,0.5],[0.9,0.5]],width:0.05,color},
+    {name:'Triangle',polygon:[[0.1,0.1],[0.2,0.1],[0.1,0.2]],color},
+    {name:'Line',path:[[0.1,0.9],[0.3,0.9],[0.4,0.8]],width:0.03,color}
+  ].map(item=>({...item,region}));
+  const file=path.join(dir,'shapes.json');
+  const args=['draw','--project',project,...slot,'--from',file];
+  await fs.writeFile(file,JSON.stringify([...batch,{...batch[0],typo:1}]));
+  const invalid=invoke(args);
+  assert.equal(invalid.status,2);
+  assert.match(JSON.parse(invalid.stderr).message,/#5.*typo/);
+  assert.equal(list().layerCount,before.layerCount);
+  await fs.writeFile(file,JSON.stringify(Array(before.remainingLayers+1).fill(batch[0])));
+  const full=invoke(args);
+  assert.equal(full.status,2);
+  assert.match(JSON.parse(full.stderr).message,new RegExp('还可添加 '+before.remainingLayers));
+  await fs.writeFile(file,JSON.stringify(batch));
+  const aligned=ok(...args,'--region-grid','2048');
+  assert.deepEqual(aligned.drawn[0].bounds,region.map((n,i)=>(i<2?Math.ceil:Math.floor)(n*2048)/2048));
+  const undone=call('project','undo');
+  const result=ok(...args,'--if-revision',String(undone.revision));
+  assert.equal(result.drawn.length,4);
+  assert.deepEqual(result.drawn[0].bounds,region);
+  assert.equal(list().layerCount,before.layerCount+4);
+  assert.equal(invoke([...args,'--if-revision',String(revision)]).status,4);
+  call('project','undo');
+  assert.equal(list().layerCount,before.layerCount);
+  call('project','redo');
+  const label=call('text','set','--text','A12','--fit','0.65,0.28,0.72,0.30','--font','plexMono','--color','#ffffff');
+  assert.ok(label.layerId);
+  const proof=path.join(dir,'crop.png');
+  const crop=call('material','preview',...slot,'--crop','0.625,0.25,0.75,0.375','--size','4096','--output',proof);
+  assert.deepEqual(crop.size,[512,512]);
+  assert.deepEqual(crop.cropPixels,[2560,1024,3072,1536]);
+  const views=path.join(dir,'sheet.png');
+  const sheet=call('view','--size','256','--views','left,right,hero','--output',views);
+  assert.deepEqual(sheet.unpaintedSlots,[]);
+  for(const [name,w,h] of [[views,768,256],[proof,512,512]]){
+    const bytes=await fs.readFile(name);
+    assert.equal(bytes.readUInt32BE(16),w);
+    assert.equal(bytes.readUInt32BE(20),h);
+  }
+  assert.equal(invoke(['view','--project',project,'--output',views]).status,4);
+  const archive=path.join(dir,'test.arcd');
+  call('project','save','--output',archive);
+  const reopened=ok('project','open',archive);
+  const layers=ok('--project',reopened.project,'material','layers',...slot,'--brief').layers;
+  assert.equal(layers.length,before.layerCount+5);
+  assert.ok(layers.some(x=>x.id===label.layerId));
+  for(const {id} of result.drawn)assert.ok(layers.some(x=>x.id===id&&x.kind==='fill'));
+});

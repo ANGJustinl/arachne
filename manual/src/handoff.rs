@@ -142,7 +142,47 @@ fn draft_receipts() {
     assert_eq!(DRAFTS.iter().map(|r| r.1[1].0).sum::<u32>(), 9_525_667);
     for en in [true, false] {
         assert_eq!(draft_chart(en).matches("class=\"bar-line\"").count(), 32);
+        assert_eq!(retest_chart(en).matches("class=\"bar-line\"").count(), 6);
     }
+}
+
+// Separate follow-up. Only the CLI was rerun. Keep DRAFTS and the frozen pilot unchanged.
+const RETESTS: [(&str, (u32, u32)); 2] = [("H06", (1_480_790, 259)), ("H07", (630_538, 153))];
+
+pub fn retest_chart(en: bool) -> String {
+    use std::fmt::Write;
+    let labels = if en {
+        ["Original CLI", "CLI retest", "Original MCP"]
+    } else {
+        ["原 CLI", "CLI 复测", "原 MCP"]
+    };
+    let mut html = String::from(r#"<figure class="study-chart"><div class="plot retest">"#);
+    let limit = RETESTS
+        .iter()
+        .map(|(_, (n, _))| *n)
+        .max()
+        .unwrap()
+        .max(2_000_000);
+    for (id, new) in RETESTS {
+        let (_, [a, b]) = *DRAFTS.iter().find(|(key, _)| *key == id).unwrap();
+        write!(
+            html,
+            r#"<div class="plot-row"><div class="qname">{id}</div><div class="series">"#
+        )
+        .unwrap();
+        for (label, (tokens, seconds)) in labels.into_iter().zip([a, new, b]) {
+            let width = 100.0 * tokens as f64 / limit as f64;
+            let time = if en {
+                format!("{seconds} s")
+            } else {
+                format!("{seconds} 秒")
+            };
+            write!(html, r#"<div class="bar-line"><span>{label}</span><div class="track"><i style="width:{width:.3}%"></i></div><b>{tokens} <small>· {time}</small></b></div>"#).unwrap();
+        }
+        html.push_str("</div></div>");
+    }
+    html.push_str("</div></figure>");
+    html
 }
 
 const VIEWS: [&str; 4] = ["hero", "right", "left", "detail"];
@@ -156,6 +196,11 @@ pub fn copy_gallery(assets: &Path) {
         fs::copy(Path::new("screens/handoff").join(&name), dest.join(&name))
             .unwrap_or_else(|e| panic!("Gallery asset {name}: {e}"));
     };
+    for (id, _) in RETESTS {
+        for view in VIEWS {
+            copy(format!("{id}-A-retest-{view}.jpg"));
+        }
+    }
     for (id, _) in DRAFTS.iter().chain([&REVISION]) {
         copy(format!("{id}-thumb.jpg"));
         let (pair, suffix) = id.strip_suffix("-R").map_or((*id, ""), |p| (p, "-R"));
@@ -193,7 +238,12 @@ pub fn gallery(en: bool) -> String {
         if idx == 0 {
             first = title.clone();
         }
-        write!(thumbs,r#"<button data-pair="{id}" data-title="{title}" data-tone="{tone}" data-usage="[[{},{}],[{},{}]]" aria-pressed="{}" aria-label="{title}" title="{title}"><img width="216" height="162" src="assets/handoff/{id}-thumb.jpg" alt="">{label}</button>"#,a.0,a.1,b.0,b.1,idx==0).unwrap();
+        let retest = RETESTS
+            .iter()
+            .find(|(key, _)| key == id)
+            .map(|(_, (tokens, seconds))| format!(r#" data-retest="[{tokens},{seconds}]""#))
+            .unwrap_or_default();
+        write!(thumbs,r#"<button data-pair="{id}"{retest} data-title="{title}" data-tone="{tone}" data-usage="[[{},{}],[{},{}]]" aria-pressed="{}" aria-label="{title}" title="{title}"><img width="216" height="162" src="assets/handoff/{id}-thumb.jpg" alt="">{label}</button>"#,a.0,a.1,b.0,b.1,idx==0).unwrap();
     }
     let mut views = String::new();
     for (view, label) in VIEWS.into_iter().zip(if en {
@@ -223,6 +273,8 @@ pub fn gallery(en: bool) -> String {
       <button data-mode="both" aria-pressed="true">{}</button>
       <button data-mode="A" aria-pressed="false">{}</button>
       <button data-mode="B" aria-pressed="false">{}</button>
+      <button data-mode="retest" aria-pressed="false" hidden>{}</button>
+      <button data-mode="compare" aria-pressed="false" hidden>{}</button>
     </div></div>
     <div class="plates">{plates}</div><div class="pairs">{thumbs}</div></div>"#,
         t("上一组", "Previous pair"),
@@ -231,6 +283,8 @@ pub fn gallery(en: bool) -> String {
         t("对照方式", "Comparison"),
         t("两端对照", "Side by side"),
         t("CLI 改稿前后", "CLI edits"),
-        t("MCP 改稿前后", "MCP edits")
+        t("MCP 改稿前后", "MCP edits"),
+        t("CLI 复测前后", "CLI retest"),
+        t("复测与 MCP", "Retest vs MCP")
     )
 }

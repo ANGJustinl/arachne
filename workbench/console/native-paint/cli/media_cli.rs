@@ -25,7 +25,7 @@ pub struct AssetImport {
     /// 素材名称（默认使用文件名）
     #[arg(long)]
     name: Option<String>,
-    /// 放置参数 JSON 文件
+    /// 放置中心 JSON，如 {"x":0.4,"y":0.3}，支持可选 parentId
     #[arg(long)]
     placement_json: Option<PathBuf>,
     /// 可选：直接绑定到指定材质节点 ID
@@ -46,7 +46,28 @@ pub enum Text {
 }
 
 #[derive(Args)]
+#[command(
+    after_help = r##"例：arachne text set --project ID --text A12 --fit 0.2,0.3,0.5,0.4 --font plexMono --color '#ffffff'
+--text-json 支持 {"content":"A12","font":"plexMono","fontSize":128,"weight":700,"align":"center","color":"#ffffff","tracking":0,"leading":0}
+--placement-json 例 {"x":0.4,"y":0.3}（中心点，左上原点）。涂装文字位于主材质槽。
+字距 tracking 为 -64..256，行距 leading 为 0..1024，box 可用 {"width":256,"height":128} 指定段落框（各 16..4096 px）。不支持独立拉伸 X/Y。"##
+)]
 pub struct TextSet {
+    /// 按实际字图等比居中放入 UV 框（左,上,右,下），新建涂装文字专用
+    #[arg(long,conflicts_with_all=["x","y","placement_json","layer_id","document_id"])]
+    fit: Option<String>,
+    /// sRGB #RRGGBB
+    #[arg(long)]
+    color: Option<String>,
+    /// sourceHan 或 plexMono，亦可使用工程字体 ID
+    #[arg(long)]
+    font: Option<String>,
+    /// 字号（16–512，基于 4096 画布）
+    #[arg(long,value_parser=clap::value_parser!(u16).range(16..=512))]
+    font_size: Option<u16>,
+    /// 字重，plexMono 支持 400、700
+    #[arg(long)]
+    weight: Option<u16>,
     /// 文字内容（与 --text-json 二选一，或与 --text-json 配合覆盖文本）
     #[arg(long)]
     text: Option<String>,
@@ -71,6 +92,62 @@ pub struct TextSet {
     /// 指定工程修订号
     #[arg(long)]
     if_revision: Option<u64>,
+}
+
+pub fn rgb(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn parse_box(s: &str) -> Result<[f64; 4]> {
+    let rect: Option<[f64; 4]> = s
+        .split(',')
+        .map(|v| v.trim().parse::<f64>())
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .ok()
+        .and_then(|v| v.try_into().ok());
+    rect.filter(|b| super::draw::valid_bounds(*b))
+        .ok_or_else(|| {
+            Error::new("usage", "范围应为 左,上,右,下，0..1，例如 0.1,0.2,0.4,0.6").into()
+        })
+}
+
+fn check_keys(v: &Value, name: &str, allowed: &[&str]) -> Result<()> {
+    if let Some(key) = v
+        .as_object()
+        .unwrap()
+        .keys()
+        .find(|key| !allowed.contains(&key.as_str()))
+    {
+        return Err(Error::new(
+            "usage",
+            format!("{name} 未知字段 {key}，允许 {}", allowed.join(", ")),
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn placement(path: &Path, image: bool) -> Result<Value> {
+    let v = read_json_object(path, "placement-json")?;
+    check_keys(
+        &v,
+        "placement-json",
+        if image {
+            &["x", "y", "parentId", "index", "anchor"]
+        } else {
+            &["x", "y", "parentId"]
+        },
+    )?;
+    for k in ["x", "y"] {
+        if !v[k].as_f64().is_some_and(|n| (0.0..=1.0).contains(&n)) {
+            return Err(Error::new(
+                "usage",
+                format!("placement-json.{k} 需 0..1，例 {{\"x\":0.4,\"y\":0.3}}"),
+            )
+            .into());
+        }
+    }
+    Ok(v)
 }
 
 fn read_json_object(path: &Path, label: &str) -> Result<Value> {
@@ -122,10 +199,7 @@ pub fn run_asset(
         .collect();
     body.insert("name".into(), Value::String(label));
     if let Some(path) = &args.placement_json {
-        body.insert(
-            "placement".into(),
-            read_json_object(path, "placement-json")?,
-        );
+        body.insert("placement".into(), placement(path, false)?);
     }
     if let Some(node_id) = args.node_id {
         body.insert("nodeId".into(), json!(node_id));
@@ -226,7 +300,13 @@ pub fn run_text(
     command: Text,
 ) -> Result<Value> {
     let Text::Set(args) = command;
-    if args.text.is_none() && args.text_json.is_none() {
+    if args.text.is_none()
+        && args.text_json.is_none()
+        && args.color.is_none()
+        && args.font.is_none()
+        && args.font_size.is_none()
+        && args.weight.is_none()
+    {
         return Err(Error::new("usage", "请提供 --text 或 --text-json").into());
     }
     let mut text_obj = match &args.text_json {
@@ -234,6 +314,40 @@ pub fn run_text(
         None => json!({}),
     };
     // The old CLI help used text/size. Keep existing style files usable.
+    check_keys(
+        &text_obj,
+        "text-json",
+        &[
+            "text", "size", "content", "color", "fontSize", "weight", "font", "align", "tracking",
+            "leading", "box", "effects",
+        ],
+    )?;
+    for (key, value) in [
+        ("font", json!(args.font)),
+        ("color", json!(args.color)),
+        ("fontSize", json!(args.font_size)),
+        ("weight", json!(args.weight)),
+    ] {
+        if !value.is_null() {
+            text_obj[key] = value;
+        }
+    }
+    if text_obj
+        .get("color")
+        .is_some_and(|c| !c.as_str().is_some_and(rgb))
+    {
+        return Err(Error::new("usage", "color 需 #RRGGBB").into());
+    }
+    if let Some(paragraph) = text_obj.get("box") {
+        if !paragraph.is_object() {
+            return Err(Error::new(
+                "usage",
+                r#"text-json.box 需 {"width":256,"height":128}，单位 px"#,
+            )
+            .into());
+        }
+        check_keys(paragraph, "text-json.box", &["width", "height"])?;
+    }
     let style = text_obj.as_object_mut().unwrap();
     for (alias, field) in [("text", "content"), ("size", "fontSize")] {
         if let Some(value) = style.remove(alias) {
@@ -251,7 +365,16 @@ pub fn run_text(
     if let Some(path) = &args.placement_json {
         body.insert(
             "placement".into(),
-            read_json_object(path, "placement-json")?,
+            placement(path, args.document_id.is_some())?,
+        );
+    } else if let Some(s) = args.fit {
+        let [l, t, r, b] = parse_box(&s)?;
+        if (r - l).max(b - t) < 0.01 {
+            return Err(Error::new("usage", "文字框最长边须至少 0.01").into());
+        }
+        body.insert(
+            "placement".into(),
+            json!({"x":(l+r)/2.,"y":(t+b)/2.,"fit":[r-l,b-t]}),
         );
     } else if args.layer_id.is_none() {
         let (x, y) = (args.x.unwrap_or(0.5), args.y.unwrap_or(0.5));

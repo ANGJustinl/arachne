@@ -137,7 +137,7 @@ export function textureSetDocument(doc,name){
 export async function prepareTextureSetMaps(doc,request,registered){
   if(doc.source.format!=='glb'||doc.revision!==request.revision||!Array.isArray(request.operations)||request.operations.length>128)return null;
   const candidates=processTextureSets({action:'seedCandidates',primary:doc.source.material,
-    existing:Object.keys(doc.paint.textureSets??{}),commands:request.operations.map(o=>({op:o?.op,name:o?.name,editOp:o?.edit?.op}))});
+    existing:Object.keys(doc.paint.textureSets??{}),commands:request.operations.map(o=>({op:o?.op,name:o?.name,editOp:o?.edit?.op==='addMasked'?'add':o?.edit?.op}))});
   if(!candidates.length)return null;
   const slots=registered.textureSlots;
   const overrides=doc.paint.sourceMaterials??{};
@@ -159,7 +159,7 @@ export async function prepareTextureSetMaps(doc,request,registered){
 function applyTextureSet(doc,operation,compact,seeds,registered,created){
   const {name,edit}=operation;
   const primary=processTextureSets({action:'edit',primary:doc.source.material,command:{keys:patchKeys(operation),name,
-    editOp:edit?.op,kind:edit?.kind,patchKeys:patchKeys(edit?.patch),target:edit?.target,uv:edit?.stroke?.uv}});
+    editOp:edit?.op==='addMasked'?'add':edit?.op,kind:edit?.kind,patchKeys:patchKeys(edit?.patch),target:edit?.target,uv:edit?.stroke?.uv}});
   function applySlotEdit(target){
     let operation=edit;
     if(edit.op==='update'&&patchKeys(edit.patch?.values)?.length){
@@ -172,7 +172,7 @@ function applyTextureSet(doc,operation,compact,seeds,registered,created){
   const glb=doc.source.format==='glb',slot=registered?.textureSlots[name];
   const seed=seeds?.slots.get(name)?.paint;
   const existingAssets=Object.fromEntries(Object.values(seed?.assets??{}).map(({id})=>[id,asset(doc,id)]));
-  const setup=processTextureSets({action:'initialize',glb,slot,addingLayer:edit.op==='add',
+  const setup=processTextureSets({action:'initialize',glb,slot,addingLayer:edit.op==='add'||edit.op==='addMasked',
     existing:Object.hasOwn(doc.paint.textureSets??{},name),overrides:doc.paint.sourceMaterials?.[name],seed,existingAssets});
   if(setup){
     Object.assign(doc.paint.assets,setup.assets);
@@ -293,13 +293,20 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       p[op]=applyMaterialLayers({base:{previous:p[op],patch}});
       continue;
     }
-    if(op==='add'||op==='group'){
+    if(op==='add'||op==='addMasked'||op==='group'){
       const grouping=op==='group',newId=crypto.randomUUID();
       const placement=o.placement===null?{}:o.placement;
       const edit=editMaterialProperties(grouping?'materialGroup':'materialAdd',p.layers,{
         ids:grouping?(o.ids===undefined?[id]:o.ids):undefined,newId,
         targetId:o.parentId,kind:o.kind,materialEdit:{placement}
       },patch);
+      // Create the fill and its UV mask in one undoable edit. Never expose an
+      // unmasked intermediate layer or require callers to predict layer IDs.
+      if(op==='addMasked'){
+        if(o.kind!=='fill'||o.stroke?.uv!==true||!o.stroke.rect)throw Error('请指定填充层 UV 蒙版');
+        validatePaintStroke(o.stroke,true);
+        edit.fields.maskStrokes=[o.stroke];
+      }
       for(const index of edit.plan.selected??[])p.layers[index].parentId=newId;
       p.layers.splice(edit.plan.index,0,edit.fields);
       created?.push(edit.fields);
@@ -1028,8 +1035,9 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
   if(layerId!==undefined&&!target)throw Error('请选择可编辑的文字层');
   requireUnlocked(layers,target);
   const style=checkedText(patchStyle===true?{...(target?.text??textDefaults),...text}:text,textFontRegistry(doc));
-  const place=placement===undefined?null:fields(placement,inImage?['x','y','index','parentId','anchor']:['x','y','parentId']);
+  const place=placement===undefined?null:fields(placement,inImage?['x','y','index','parentId','anchor']:['x','y','parentId','fit']);
   if((target&&place)||(!target&&(!place||!unit(place.x)||!unit(place.y)||place.anchor!==undefined&&place.anchor!=='start')))throw Error('文字放置位置无效');
+  if(place?.fit!==undefined&&(!Array.isArray(place.fit)||place.fit.length!==2||!place.fit.every(n=>unit(n)&&n>0)))throw Error('文字适配宽高须在 (0,1]');
   const unchanged=target&&isDeepStrictEqual(target.text,style);
   const previous=unchanged?asset(doc,target[assetField]):null;
   return withRenderedText(doc,style,(png,_file,origin)=>{
@@ -1061,7 +1069,7 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
       }else{
         const known=new Set(p.paint.layers.map(item=>item.id));
         applyOperations(p,[{op:'add',kind:'decal',parentId:place.parentId,patch:{
-          image:entry.id,name,space:'uv',x:place.x,y:place.y,scale:Math.max(.01,edge/4096)
+          image:entry.id,name,space:'uv',x:place.x,y:place.y,scale:place.fit?Math.min(place.fit[0]*edge/width,place.fit[1]*edge/height):Math.max(.01,edge/4096)
         }}]);
         const layer=p.paint.layers.find(item=>!known.has(item.id));
         layer.text=style;

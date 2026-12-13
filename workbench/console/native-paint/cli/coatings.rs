@@ -45,8 +45,11 @@ pub struct Preview {
     /// all 一次合成全部八张通道图
     #[arg(long, default_value="color", value_parser=preview_channels())]
     channel: String,
-    /// 正方形预览边长（像素）
-    #[arg(long, default_value="512", value_parser=["256", "512"])]
+    /// 局部预览 UV 左,上,右,下 (0..1)，建议 --size 4096
+    #[arg(long)]
+    crop: Option<String>,
+    /// 裁切前的正方形预览边长（像素）
+    #[arg(long, default_value="512", value_parser=["256", "512", "4096"])]
     size: String,
     /// 单槽单通道写入新 .png，批量或 all 写入新目录
     #[arg(long)]
@@ -156,9 +159,28 @@ pub fn preview(project: Option<&str>, data: Option<PathBuf>, args: Preview) -> R
         return Err(super::output_exists(&args.output).into());
     }
     let side: u32 = args.size.parse()?;
+    let crop = args
+        .crop
+        .as_deref()
+        .map(super::media_cli::parse_box)
+        .transpose()?
+        .map(|bounds| {
+            let [l, t, r, b] = bounds.map(|n| n * f64::from(side));
+            [
+                l.floor() as u32,
+                t.floor() as u32,
+                r.ceil() as u32,
+                b.ceil() as u32,
+            ]
+        })
+        .unwrap_or([0, 0, side, side]);
+    let [l, t, r, b] = crop;
     let session = registered_scene::PaintSession::open(project, data, None)?;
     let mut receipt = json!({"project":session.id,"revision":session.revision,
-        "channel":args.channel,"size":[side,side]});
+        "channel":args.channel,"size":[r-l,b-t]});
+    if args.crop.is_some() {
+        receipt["cropPixels"] = json!(crop);
+    }
     let mut out = Output::default();
     let mut rows = Vec::new();
     if !single_file {
@@ -179,7 +201,7 @@ pub fn preview(project: Option<&str>, data: Option<PathBuf>, args: Preview) -> R
             } else {
                 args.output.join(&relative)
             };
-            let png = arachne_paint::preview_channel_png(side, frame, channel)?;
+            let png = arachne_paint::preview_region_png(side, frame, channel, crop)?;
             out.write(&path, &png)?;
             files.insert(channel, if batch { relative } else { path });
         }
@@ -202,4 +224,51 @@ pub fn preview(project: Option<&str>, data: Option<PathBuf>, args: Preview) -> R
     receipt["preview"] = json!(args.output);
     out.complete = true;
     Ok(receipt)
+}
+
+#[derive(Args)]
+#[command(
+    after_help = "例：arachne view --project ID --views left,right,hero --output proof.png\n按顺序排版，每行最多三张。固定光照与 512 像素色彩图，未绘制的槽用中性灰，细节用 material preview --size 4096 --crop。"
+)]
+pub struct View {
+    /// 正交视角（Y 向上，front 为 +Z），逗号分隔，最多六个
+    #[arg(long,value_delimiter=',',default_value="left,right,hero",value_parser=["left","right","hero","front","back","top","bottom"])]
+    views: Vec<String>,
+    /// 每张视角的边长
+    #[arg(long,default_value_t=512,value_parser=clap::value_parser!(u32).range(128..=1024))]
+    size: u32,
+    #[arg(long)]
+    output: PathBuf,
+}
+
+pub fn view(project: Option<&str>, data: Option<PathBuf>, args: View) -> Result<Value> {
+    if args.views.len() > 6 || args.output.extension().and_then(|v| v.to_str()) != Some("png") {
+        return Err(super::Error::new("usage", "请指定 1–6 个视角和 .png 新文件").into());
+    }
+    if args.output.try_exists()? {
+        return Err(super::output_exists(&args.output).into());
+    }
+    let directions: Vec<_> = args
+        .views
+        .iter()
+        .map(|v| match v.as_str() {
+            "left" => [-1., 0., 0.],
+            "right" => [1., 0., 0.],
+            "front" => [0., 0., 1.],
+            "back" => [0., 0., -1.],
+            "top" => [0., 1., 0.],
+            "bottom" => [0., -1., 0.],
+            _ => [1., 0.47, 0.83],
+        })
+        .collect();
+    let session = registered_scene::PaintSession::open(project, data, None)?;
+    let mut sheet = session.proof_views()?;
+    session.previews(&[], 512, |slot, frame| sheet.texture(slot, frame))?;
+    let png = sheet.png(&directions, args.size as usize)?;
+    let mut out = Output::default();
+    out.write(&args.output, &png)?;
+    out.complete = true;
+    Ok(
+        json!({"preview":args.output,"revision":session.revision,"views":args.views,"tile":args.size,"unpaintedSlots":sheet.missing()}),
+    )
 }

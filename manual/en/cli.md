@@ -36,3 +36,35 @@ Undo and redo update the working copy. Review the result in the app before savin
 The [operation reference](operations.json) lists arguments, preconditions, commands, checks and failure handling. The [plain-text index](llms.txt) links to Markdown for the selected version. See the [modeling CLI reference](https://github.com/AvroraCL/arachne/blob/main/docs/cli-modeling.md) for more examples.
 
 [Compare Arachne CLI and Blender MCP efficiency](benchmark.html)
+
+{{development}}
+## Offline drawing and inspection
+
+These commands require the development CLI on main. Open a working copy of M-01 and replace `PROJECT_ID` with its ID. Use `--brief` for short receipts or `--json` for full results.
+
+{{summary}}
+
+Save the following as `shapes.json`. Coordinates run from 0 to 1, right and down from the top left. Boxes use left, top, right, bottom order. With `region`, coordinates are relative to that box and stripe width is a fraction of its shorter side.
+
+```json
+[
+  {"name":"Base","rect":[0.64,0.25,0.75,0.38],"color":"#19202b","roughness":0.8},
+  {"name":"Band","region":[0.64,0.25,0.75,0.38],"stripe":[[0.1,0.5],[0.9,0.5]],"width":0.05,"color":"#60D9C5"}
+]
+```
+
+{{uvDraw}}
+
+For a 2048 px delivery, specify `region` on every item and add `--region-grid 2048` to align each box inward to whole pixels before downsampling.
+
+Each shape adds a separate fill layer with a UV mask. Undo the entire batch in one step. Each slot holds up to 64 layers, including existing layers. Omitted channels stay unchanged. See `draw --help` for polygon and path examples.
+
+Use `--fit` to center editable text in a box on the primary slot while preserving its aspect ratio.
+
+{{fitText}}
+
+Crop a 4K texture and check the left, right and three-quarter views below. Use new output filenames. Model proofs use fixed lighting and 512-pixel color maps. Unpainted slots appear gray. Check final lighting and reflections in the workbench.
+
+{{crop}}
+
+{{proof}}

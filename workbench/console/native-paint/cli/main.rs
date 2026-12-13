@@ -1,6 +1,7 @@
 //! Shell entry point. Ownership and project transactions are shared with the GUI.
 mod archive_parts;
 mod coatings;
+mod draw;
 #[allow(dead_code)]
 #[path = "../local_workbench.rs"]
 mod local_workbench;
@@ -14,9 +15,8 @@ mod scene;
 mod service_lock;
 
 fn is_project_archive(path: &std::path::Path) -> bool {
-    path.extension().is_some_and(|ext| {
-        ext.eq_ignore_ascii_case("arcd") || ext.eq_ignore_ascii_case("zip")
-    })
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("arcd") || ext.eq_ignore_ascii_case("zip"))
 }
 
 use arachne_paint::material_command::{self, Error, Request};
@@ -28,74 +28,37 @@ use std::{
     process::ExitCode,
 };
 
-const ROOT_HELP: &str = "\
-{about}
+const ROOT_HELP: &str = r#"{about}
 
-选择编辑对象（以面板为例）
-  --file design.json    编辑建模源稿：arachne part list --file design.json
-  --project ID          编辑已打开的工作副本：arachne part list --project ID
-  --archive panel.arcd  读取工程文件：arachne part list --archive panel.arcd；返工用 --output 另存新包
-  arachne project list 显示实际数据目录。从源码仓库根目录查询当前工作台：arachne project list --data-dir workbench/console/data
-
-已有 ZIP 的部件返工（独立副本，工作台无需启动）
-  1. 读取一次部件清单，供选目标和判断方向：arachne part list --archive scene.zip --json | tee parts.json
-     清单字段 name、materials、localDimensions、worldPosition 均可从 parts.json 筛选。worldMatrix 按行排列，前三列为局部 X/Y/Z 轴。
-  2. 同移多个部件并另存：arachne part transform --archive scene.zip --output revised.zip --name Badge --name Label --relative-to Panel --translate=0.01,0,0 --json
-     --name 可重复；位移沿参照轴，以米计。省略 --relative-to 使用世界轴。输出须为新文件。
-     完成条件：verification.reopened 为真，positions 为重开后的前后世界位置和实测位移。
-     unchangedNodes / unchangedMaterials 列出已逐项比对的其余部件和材质，cameras / lights 列出设备与变换检查，paintUnchanged 对比原涂装。
-     这些值来自对输入和重开成品的比较，差异超出指定平移会拒绝交付。
-
-  绕指定部件的局部轴旋转：arachne part transform --archive scene.zip --output tilted.zip --name Lens --pivot Mount --axis x --degrees 15 --json
-  指定部件独立改材质：arachne part material --archive scene.zip --output result.zip --name FootLeft --name FootRight --make-unique --metallic 0.7 --json
-     verification.bindings 列出实存部件、原槽、新槽和 PBR 值，unchangedUsersOfSourceSlots 列出仍用原槽的物体及保留的值；unchangedNodes 和 originalPaintAndMasksUnchanged 来自重开核对。
-
-连续编辑工作台副本（兼容 .zip）
+{all-args}
+涂装（无需启动工作台，ID 为 open 回执中的 project）
   arachne project open scene.arcd --json
-  arachne part list --project ID --json
-  arachne part material --project ID --name FootLeft --name FootRight --make-unique --roughness 0.45
+  arachne material slots --project ID --brief
+  arachne material layers --project ID --slot Shell --brief
+  arachne draw --project ID --slot Shell --from shapes.json  （局部色块/条带/路径/粗糙度，格式见 draw --help）
+  arachne text set --project ID --text A12 --fit 0.2,0.3,0.5,0.4 --font plexMono --color '#ffffff'
+  arachne material preview --project ID --slot Shell --crop 0.2,0.3,0.5,0.4 --size 4096 --output detail.png
+  arachne view --project ID --views left,right,hero --output views.png
   arachne project save --project ID --output result.arcd
-
-从空工程建模（Y 向上，尺寸为旋转前局部包围盒，单位米；平面使用 X、Z）
-  arachne project create --file design.json --name Kite
-  arachne part add --file design.json --name Body --shape sphere
-  arachne part transform --file design.json --name Body --size 1.6,0.8,2
-  arachne part material --file design.json --name Body --material Shell --color '#eceae1' --metallic 0.1 --roughness 0.4
-  arachne project save --file design.json --output Kite.zip
-  批量创建：part add --from parts.json --file design.json，数组项含 name、shape，可含 position、size、rotation、material。
-
-材质编辑速查（完整子命令参数见下方）
-  arachne material set --name \"工程名称\" --layer \"图层全名\" --expect-roughness <旧值> --roughness <新值> --json
-  arachne material inspect --name \"工程名称\" --object \"物体名\" --slot \"槽名\" --layer \"图层名\" --json
-  arachne material set --project <工程ID> --layer-id <图层ID> --color '#886644' --metallic 0.3 --roughness 0.6 --verify-slot <槽名> --json
-
-  arachne material fill --project ID --slot Shell --layer 主漆 --color '#364950' --roughness 0.78
-  arachne material fill --project ID --slot Shell --layer 边缘抛光 --roughness 0.21 --edge-width 2
-  arachne project checkpoint --project ID --if-revision N（显式保存当前工作副本，再用 material set 修改正式工程）
-  arachne material preview --project ID --slot Shell --channel roughness --output wear.png
-  arachne material preview --project ID --slot Shell --channel all --size 256 --output previews
-  arachne material preview --project ID --all-slots --channel all --output materials
-  arachne text set --project ID --text 'M-01' --x 0.5 --y 0.5 --json
-  arachne text set --project ID --layer-id ID --text 'M-02' --if-revision N
-
-已知工程名和图层全名时可直接条件写入。重名时按候选指定槽或 ID。
-inspect 的物体、槽、层筛选均可省略或组合。editability 说明各属性可否直接写入及原因。
-set 保存后从正式工程回读核对。回执 verification 即本次核对结果：含修订号、目标层实存值、原蒙版前后摘要与 SHA-256，以及全工程涂装一致性结果。--verify-slot 仅展开指定槽的图层值。
-
-{all-args}";
+坐标均为左上原点 0..1，框为左,上,右,下。material fill 覆盖整个槽，局部请用 draw。每槽最多 64 层。
+输出 2K 时可给 draw 加 --region-grid 2048，将 region 向内对齐像素。
+建模：part list --archive scene.arcd --brief；part transform、part material 可配 --archive 与 --output 另存。
+用 arachne <命令> --help 查看详细参数。"#;
 
 #[derive(Parser)]
 #[command(
     name = "arachne",
     version = local_workbench::app_version(),
     about = "创建可编辑部件并保存工作台工程，查询工程与修改材质",
-    flatten_help = true,
     help_template = ROOT_HELP
 )]
 struct Cli {
     /// 输出机器可读的 JSON
     #[arg(long, global = true)]
     json: bool,
+    /// 精简 JSON，列表只保留定位信息，省略冗长验证明细
+    #[arg(long, global = true)]
+    brief: bool,
     /// 工程 ID、登记工程目录或 project.json。默认从当前目录向上查找
     #[arg(long, global = true, value_name = "ID_OR_PATH")]
     project: Option<String>,
@@ -108,6 +71,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// UV 矢量绘制：矩形、条带、多边形、路径，可独立改色，支持批量
+    Draw(draw::Draw),
+    /// 离线多视角 GLB 涂装预览（固定光照，非路径追踪）
+    View(coatings::View),
     /// 执行网格操作，或读取可编辑操作栈。操作文件含 revision 和 operation 或 history
     Mesh {
         #[arg(long)]
@@ -414,6 +381,8 @@ fn run(cli: Cli) -> Result<Value, Error> {
         .or_else(|| env::var_os("ARACHNE_DATA_DIR").map(PathBuf::from));
     let project = cli.project.as_deref();
     let request = match cli.command {
+        Command::View(c) => return coatings::view(project, configured, c).map_err(scene_error),
+        Command::Draw(c) => return draw::run(project, configured, c).map_err(scene_error),
         Command::Mesh { request } => {
             let body = std::fs::read(&request).map_err(|err| scene_error(err.into()))?;
             let input = serde_json::from_slice(&body).map_err(|err| scene_error(err.into()))?;
@@ -441,9 +410,7 @@ fn run(cli: Cli) -> Result<Value, Error> {
             return registered_scene::travel(project, configured, "redo", if_revision, steps)
                 .map_err(scene_error)
         }
-        Command::Render(c) => {
-            return render_cli::run(project, configured, c).map_err(scene_error)
-        }
+        Command::Render(c) => return render_cli::run(project, configured, c).map_err(scene_error),
         Command::Asset(c) => {
             return media_cli::run_asset(project, configured, c).map_err(scene_error)
         }
@@ -544,7 +511,13 @@ fn run_material(data: &Path, id: &str, request: Request) -> Result<Value, Error>
     let Access::Offline(_ownership) = access else {
         unreachable!()
     };
-    material_command::execute(&data, id, &offline_layout(&workspace)?, request, &timestamp()?)
+    material_command::execute(
+        &data,
+        id,
+        &offline_layout(&workspace)?,
+        request,
+        &timestamp()?,
+    )
 }
 
 fn offline_layout(workspace: &Path) -> Result<Value, Error> {
@@ -586,7 +559,8 @@ fn output(value: &Value, json_output: bool) {
         project_history::print(value);
         return;
     }
-    if value.get("partCount").is_some()
+    if value.get("drawn").is_some()
+        || value.get("partCount").is_some()
         || value.get("archive").is_some()
         || value.get("selected").is_some()
         || value.get("opened").is_some()
@@ -682,9 +656,53 @@ fn output(value: &Value, json_output: bool) {
     }
 }
 
+fn brief(mut value: Value) -> Value {
+    fn trim(row: &mut Value, keys: &[&str]) {
+        if let Some(fields) = row.as_object_mut() {
+            fields.retain(|k, _| keys.contains(&k.as_str()));
+        }
+    }
+    fn layers(v: &mut Value) {
+        if let Some(rows) = v.get_mut("layers").and_then(Value::as_array_mut) {
+            for row in rows {
+                trim(row, &["id", "name", "kind", "visible", "locked"]);
+            }
+        }
+    }
+    layers(&mut value);
+    if let Some(rows) = value.get_mut("slots").and_then(Value::as_array_mut) {
+        for row in rows {
+            layers(row);
+            if let Some(n) = row["layerCount"].as_u64() {
+                row["remainingLayers"] =
+                    json!((arachne_paint::LAYER_LIMIT as u64).saturating_sub(n));
+            }
+        }
+        if let Some(fields) = value.as_object_mut() {
+            fields.remove("objects");
+        }
+    }
+    if let Some(rows) = value.get_mut("parts").and_then(Value::as_array_mut) {
+        for row in rows {
+            trim(row, &["id", "name", "materials"]);
+        }
+    }
+    if let Some(rows) = value.get_mut("drawn").and_then(Value::as_array_mut) {
+        for row in rows {
+            trim(row, &["id", "name"]);
+        }
+    }
+    if let Some(v) = value.get_mut("verification") {
+        if let Some(fields) = v.as_object_mut() {
+            fields.retain(|_, v| v.is_boolean() || v.is_number());
+        }
+    }
+    value
+}
+
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().collect();
-    let json_output = args.iter().any(|arg| arg == "--json");
+    let json_output = args.iter().any(|arg| arg == "--json" || arg == "--brief");
     let cli = match Cli::try_parse_from(args) {
         Ok(cli) => cli,
         Err(error) if !json_output || !error.use_stderr() => error.exit(),
@@ -693,8 +711,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let short = cli.brief;
     match run(cli) {
         Ok(value) => {
+            let value = if short { brief(value) } else { value };
             output(&value, json_output);
             ExitCode::SUCCESS
         }

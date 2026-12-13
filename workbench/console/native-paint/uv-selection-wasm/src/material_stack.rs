@@ -58,7 +58,7 @@ pub(super) fn material_edit_field(field: &str, is_group: bool) -> bool {
     FOLDER_FIELDS.contains(&field) || !is_group && EDITABLE_LAYER_FIELDS.contains(&field)
 }
 
-pub(super) const LAYER_LIMIT: usize = 64;
+pub const LAYER_LIMIT: usize = 64;
 
 pub(super) fn identifier(id: &str) -> bool {
     (1..=100).contains(&id.len())

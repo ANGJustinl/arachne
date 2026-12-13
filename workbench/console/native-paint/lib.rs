@@ -250,8 +250,8 @@ mod material_rules {
     mod texture_sets;
     pub(crate) use material_graph::paint::{asset_metadata, process as compile};
 }
-pub use material_rules::material_stack::fill::append_registered_fill;
-pub use material_bake_job::{preview_channel_png,bake_material_fills, bake_material_fills_input, run_material_previews, write_material_preview};
+pub use material_rules::material_stack::{fill::append_registered_fill,LAYER_LIMIT};
+pub use material_bake_job::{preview_channel_png,preview_region_png,bake_material_fills, bake_material_fills_input, run_material_previews, write_material_preview};
 mod material_eval;
 pub mod asset_png;
 pub mod texture_archive_plan;
@@ -359,6 +359,8 @@ pub use paint_glb_export::{export_baked_glb, export_model_glb, export_paint_glb}
 mod glb_scene;
 mod glb_topology;
 mod registered_glb;
+mod proof_views;
+pub use proof_views::ProofViews;
 mod release_icon;
 pub use release_icon::{write_desktop_ico,write_release_ico};
 pub use registered_glb::registered_uv_matches;

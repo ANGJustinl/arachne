@@ -90,6 +90,17 @@ try{
      await checkFrames(['A','B'].map(side=>(i===8?'H01':'H0'+(i+1))+'-'+side+(i===8?'-R':'')+'-'+view+'.jpg'));
    }
  }
+ for(const id of ['H06','H07']){
+   await el('[data-pair='+id+']').click();
+   for(const view of ['hero','right','left','detail']){
+     await el('[data-view='+view+']').click();
+     await el('[data-mode=retest]').click();
+     await checkFrames([id+'-A-'+view+'.jpg',id+'-A-retest-'+view+'.jpg']);
+     await el('[data-mode=compare]').click();
+     await checkFrames([id+'-A-retest-'+view+'.jpg',id+'-B-'+view+'.jpg']);
+   }
+ }
+ await pairs.nth(8).click();
  for(const side of ['A','B']){
    await el('[data-mode='+side+']').click();
    await checkFrames(['','-R'].map(s=>'H01-'+side+s+'-detail.jpg'));

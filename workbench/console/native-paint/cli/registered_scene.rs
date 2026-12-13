@@ -274,6 +274,31 @@ impl PaintSession {
         self.submit("commands", body)
     }
 
+    fn document(&self) -> Result<Value> {
+        let doc: Value = match &self.service {
+            PaintService::Desktop(client) => client.request(&format!("/api/projects/{}",self.id), None)?,
+            PaintService::Offline { data, .. } => serde_json::from_str(offline_snapshot(data,&self.id)?.get())?,
+        };
+        if doc["revision"] != self.revision {
+            return Err(project_history::conflict(doc["revision"].as_u64().ok_or("工程修订无效")?).into());
+        }
+        Ok(doc)
+    }
+
+    pub fn proof_views(&self) -> Result<arachne_paint::ProofViews> {
+        arachne_paint::ProofViews::open(&self.document()?)
+    }
+
+    pub fn layer_count(&self, slot: &str) -> Result<usize> {
+        let doc = self.document()?;
+        let stack = if doc["source"]["material"] == slot {
+            &doc["paint"]
+        } else {
+            &doc["paint"]["textureSets"][slot]
+        };
+        Ok(stack["layers"].as_array().map_or(0, Vec::len))
+    }
+
     // Consume a frame before requesting the next. The desktop checks this
     // revision on every read, and offline access holds one project lock.
     pub fn previews(

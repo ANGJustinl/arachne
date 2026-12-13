@@ -4,7 +4,7 @@
 
 ## Compare the liveries
 
-Select an image to enlarge it. Choose H01 to compare drafts with revisions. Use the left and right arrow keys to change pairs and 1–4 to change views. All images share Blender Cycles cameras, lighting and exposure. CLI renders use 2048 px textures exported from the native projects.
+Select an image to enlarge it. Choose H01 to compare drafts with revisions. In H06 and H07, compare the CLI rerun with the original CLI or Blender MCP draft. Use the left and right arrow keys to change pairs and 1–4 to change views. All images share Blender Cycles cameras, lighting and exposure. CLI renders use 2048 px textures exported from the native projects.
 
 ## Draft tokens and time
 
@@ -13,6 +13,14 @@ Select an image to enlarge it. Choose H01 to compare drafts with revisions. Use 
 Across eight drafts per workflow, Arachne CLI used 10,241,933 tokens and Blender MCP used 9,525,667, including cached input. Objective checks were incomplete and blind review did not take place, so cost per accepted commission cannot be compared. The original protocol follows.
 
 [Run settings and SHA-256 hashes](assets/handoff-freeze-v1.json) · [Download the Chinese prompts and pairing schedule](assets/handoff-v1.json) · [Previous results](benchmark.html)
+
+## H06 and H07 · CLI retest
+
+**Together, the two drafts used 29.9% fewer tokens and took 43.9% less time than the original CLI runs.** The new total of 2,111,328 tokens was 19.0% above the original Blender MCP total for these pairs. Excluding cached input gives 122,208 for the new CLI and 84,340 for the original MCP. Bar lengths include cached input.
+
+Only the two CLI drafts were rerun, with the original files, prompts, models, reasoning effort and time limits. Both used separate fill layers for markings. The gallery shows the actual reruns. The eight-pair totals above are unchanged. There was no new MCP run or blind review.
+
+**Both drafts failed the original boundary check.** Both reopened successfully and passed eight color edits, two text edits and undo. No pixels outside the target changed at 4096 px. Downsampling to 2048 px mixed new colors into 2,578 outside edge pixels per draft and changed the metallic or roughness channels. An inward pixel alignment option added after the retest reduced outside changes to zero in both local copies. Those corrections are excluded from token counts.
 
 ## Stage one · Design a livery
 
