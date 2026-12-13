@@ -36,7 +36,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   const notice=make('div','uv-notice'),summary=make('span','uv-count');
   const coordinates=make('span','uv-coordinates');
   footer.prepend(summary);footer.append(coordinates);
-  setShortcutHints(hints,[['中键','平移'],['滚轮','缩放'],['G/R/S','变换'],['N','侧栏']]);
+  setShortcutHints(hints,[['G/R/S','变换'],['N','侧栏']]);
   rail.append(tools);stage.append(overlay,rail,navigation,notice);
   const start=make('div','uv-header-group'),switches=make('div','uv-modes'),end=make('div','uv-header-group');
   toolbar.classList.add('uv-toolbar');toolbar.prepend(start);toolbar.append(end);

@@ -1,0 +1,136 @@
+import {APP_VERSION} from './app-version.mjs';
+import {createContextActions} from './area-chrome.mjs';
+import {sameDeliveryCamera} from './paint-delivery-options.mjs';
+
+const fields={hints:'操作提示',project:'工程名称',selection:'选择统计',triangles:'三角面数',version:'版本号'};
+const storageKey='arachne-status-hidden-v1';
+const mouse={左键:'left',中键:'middle',右键:'right',滚轮:'wheel'};
+const navigation=[['中键','旋转'],['Shift+中键','平移'],['滚轮','缩放']];
+const pan=[['中键','平移'],['滚轮','缩放']];
+const layerHints=[['左键','选择图层'],['拖动','调整顺序'],['右键','图层菜单']];
+const hints={
+  timeline:[['左键','定位帧'],['拖动','移动关键帧'],['Shift+左键','多选'],...pan],
+  motion:[['I','插入关键帧'],['空格','播放 / 暂停']],
+  uv:[['左键','选择'],['Shift+左键','加选'],['右键','UV 菜单'],...pan],
+  shader:[['左键','选择节点'],['拖动','移动 / 连线'],['右键','节点菜单'],...pan],
+  scene:[['左键','选择'],['Shift+左键','连续选择'],['右键','上下文菜单'],['F2','重命名']],
+  renderResult:pan,
+  layers:layerHints,imageLayers:layerHints,
+  textureSets:[['左键','切换纹理集']],
+  library:[['左键','选择资源'],['滚轮','浏览']],
+  console:[['左键','编辑命令'],['滚轮','浏览日志']],
+};
+function contextHints(editor,tool){
+  if(editor==='viewport'){
+    if(tool==='paint'||tool==='mask')return [['左键','绘制'],['中键','旋转'],['Shift+右键','旋转环境光'],['Ctrl+右键','调节笔刷']];
+    const label={object:'选择物体',edit:'选择元素',cursor:'放置游标',measure:'测量',annotate:'标注',
+      translate:'移动',rotate:'旋转',scale:'缩放',fill:'填充',place:'放置贴花'};
+    if(tool==='view')return [...navigation,['Shift+右键','旋转环境光']];
+    return [['左键',label[tool]||'选择'],...navigation,['右键','上下文菜单']];
+  }
+  if(editor==='image')return [['左键',tool||'当前工具'],['空格+左键','平移'],['滚轮','缩放']];
+  return hints[editor]||[['左键','编辑'],['滚轮','滚动']];
+}
+
+function hint(key,label){
+  const row=document.createElement('span'),keys=key.split('+'),button=mouse[keys.at(-1)];
+  if(button)keys.pop();
+  if(keys.length){
+    const k=document.createElement('kbd');k.textContent=keys.join('+');row.append(k);
+  }
+  if(button){
+    const icon=document.createElement('i');
+    icon.className='status-mouse '+button;icon.setAttribute('aria-hidden','true');row.append(icon);
+  }
+  row.append(label);row.setAttribute('aria-label',key+' '+label);
+  return row;
+}
+
+export function extraObjectCount(paint){
+  if(!paint)return 0;
+  const shots=paint.renderBookmarks||[],camera=paint.renderCamera;
+  const separate=camera&&!shots.some(b=>sameDeliveryCamera(b.camera,camera));
+  const lights=paint.renderLighting?.preset==='custom'?paint.renderLighting.lights:[];
+  return shots.length+Number(!!separate)+lights.length;
+}
+
+export function selectionText(scene,extraCount,extra){
+  if(!scene)return '';
+  if(scene.mode==='edit'&&!extra){
+    return ({vertex:'顶点',edge:'边',face:'面'}[scene.element]||'元素')+' 已选 '+scene.elementCount;
+  }
+  const count=scene.sceneItems.length+extraCount;
+  const selected=scene.selectedIds.length+Number(!!extra);
+  return '物体 '+selected+' / '+count;
+}
+
+export function setupWorkbenchStatus(workspace,project){
+  const bar=document.querySelector('.workbench-status');
+  const nodes=Object.fromEntries(Object.keys(fields).map(key=>[key,bar.querySelector('[data-stat="'+key+'"]')]));
+  const menu=createContextActions('状态栏',error=>bar.querySelector('#status').textContent=error.message);
+  const hidden=new Set();
+  try{
+    const saved=JSON.parse(localStorage.getItem(storageKey));
+    if(Array.isArray(saved))for(const k of saved)if(Object.hasOwn(fields,k))hidden.add(k);
+  }catch{}
+  function visibility(){
+    for(const [key,node] of Object.entries(nodes))node.hidden=hidden.has(key);
+  }
+  visibility();
+  bar.addEventListener('contextmenu',event=>{
+    if(event.target.closest('#status,#cli-material-notice'))return;
+    event.preventDefault();
+    menu.open(event,'状态栏显示',Object.entries(fields).map(([key,label])=>({
+      label,icon:hidden.has(key)?null:'snapCheck',
+      run(){
+        if(hidden.has(key))hidden.delete(key);else hidden.add(key);
+        visibility();
+        try{localStorage.setItem(storageKey,JSON.stringify([...hidden]));}catch{}
+      }
+    })));
+  });
+  const set=(key,text)=>{if(nodes[key].textContent!==text)nodes[key].textContent=text;};
+  set('version','v'+APP_VERSION);
+  let extras=0,triangles;
+  function stats({kind}){
+    if(kind!=='scene'&&kind!=='sceneElement'&&kind!=='project')return;
+    const doc=project.document,scene=doc&&project.scene?.projectId===doc.id?project.scene:null;
+    if(kind==='project'){
+      set('project',doc?.name||'');
+      extras=extraObjectCount(doc?.paint);
+    }
+    set('selection',selectionText(scene,extras,project.sceneElement));
+    if(triangles!==scene?.triangleCount){
+      triangles=scene?.triangleCount;
+      set('triangles',triangles?'三角面 '+triangles.toLocaleString('zh-CN'):'');
+    }
+  }
+  project.subscribe(stats);
+  stats({kind:'project'});
+
+  let current,last;
+  function refresh(){
+    const editor=current?.dataset.editor,tool=current?.dataset.statusTool;
+    const large=!!current?.closest('[data-maximized]');
+    const key=[editor,tool,large].join('/');
+    if(key===last)return;
+    last=key;
+    const items=editor?contextHints(editor,tool):[];
+    nodes.hints.replaceChildren(...items.map(([k,v])=>hint(k,v)),hint('Ctrl+空格',large?'还原区域':'最大化区域'));
+  }
+  const observer=new MutationObserver(refresh);
+  function show(area){
+    if(area!==current){
+      observer.disconnect();current=area;
+      if(area)observer.observe(area,{attributes:true,attributeFilter:['data-status-tool']});
+    }
+    refresh();
+  }
+  function follow(event){
+    const area=event.target.closest('.editor-area');
+    if(area&&area!==current)show(area);
+  }
+  workspace.addEventListener('pointerover',follow,true);
+  workspace.addEventListener('focusin',follow,true);
+  return ()=>show(workspace.querySelector('.editor-area[data-active-area]'));
+}

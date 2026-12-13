@@ -123,7 +123,7 @@ export function mountSheet(ctx,s,groups){
     const hint=valueMode?'拖动关键帧调整帧号和数值':graph?'选中区间起点，设为贝塞尔后拖动手柄':'';
     if(help.dataset.hint!==hint){
       help.dataset.hint=hint;help.replaceChildren();
-      for(const [key,meaning] of [['空格','播放'],['I','插帧'],['滚轮','缩放'],['中键','平移']]){
+      for(const [key,meaning] of [['空格','播放'],['I','插帧']]){
         const pair=el('span','');pair.append(el('kbd','',key),meaning);help.append(pair);
       }
       if(hint)help.append(el('span','motion-curve-tip',hint));

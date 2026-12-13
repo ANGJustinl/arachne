@@ -1222,10 +1222,11 @@ export function createDocumentEditor(ctx,bridge){
       const hints=transforming
         ?[['Enter','确认'],['Esc','取消'],['Shift','等比']]
         :brushMode
-          ?[['空格','平移'],['滚轮','缩放'],['[ / ]','笔刷大小'],['Alt','吸色'],['X','前背景色']]
-          :[['空格','平移'],['滚轮','缩放'],['B','画笔'],['M','选区'],['V','变换'],['X','前背景色']];
+          ?[['[ / ]','笔刷大小'],['Alt','吸色'],['X','前背景色']]
+          :[['B','画笔'],['M','选区'],['V','变换'],['X','前背景色']];
       setShortcutHints(shortcutHints,hints);
     }
+    if(ctx.root.dataset.statusTool!==caption)ctx.root.dataset.statusTool=caption;
     if(toolName.textContent===caption)return;
     toolName.textContent=caption;
     parameters.scrollLeft=0;

@@ -16,6 +16,7 @@ export function setupTaskMonitor({project,jobs,busy,canOpen,loadLog,cancel,retry
   const error=byId('-error'),stage=byId('-stage'),progress=byId('-progress');
   const download=byId('-download'),cancelButton=byId('-cancel'),retryButton=byId('-retry');
   const log=byId('-log'),logText=byId('-log-text'),logStatus=byId('-log-status');
+  const indicator=document.getElementById('status-job'),meter=indicator.querySelector('progress');
   const filters=[...dialog.querySelectorAll('[data-task-filter]')];
   let filter='all',selected=null,shown=null,logRequest=0,rowKey='';
   let rows=new Map();
@@ -52,8 +53,19 @@ export function setupTaskMonitor({project,jobs,busy,canOpen,loadLog,cancel,retry
   function sync(){
     const doc=project();
     trigger.disabled=!doc;
+    const records=jobs();
+    const running=doc&&(records.find(j=>j.status==='running')||records.find(j=>j.status==='queued'));
+    indicator.hidden=!running;
+    if(running){
+      indicator.dataset.taskId=running.id;
+      const progress=running.progress;
+      const stage=renderProgressLabel(progress)||running.stage||statusNames[running.status];
+      setText(indicator.querySelector('span'),(taskNames[running.type]||'后台任务')+' · '+stage);
+      meter.hidden=!(progress?.phase==='sample'&&progress.total>0);
+      if(!meter.hidden){meter.max=progress.total;meter.value=progress.sample;}
+    }
     if(!dialog.open)return;
-    const records=jobs(),plan=jobViews(records,{view:'monitor',filter,selected,revision:doc?.revision});
+    const plan=jobViews(records,{view:'monitor',filter,selected,revision:doc?.revision});
     const visible=plan.visible.map(index=>records[index]),job=records[plan.selected];
     const key=JSON.stringify(visible.map(job=>job.id));
     selected=job?.id??null;
@@ -119,14 +131,21 @@ export function setupTaskMonitor({project,jobs,busy,canOpen,loadLog,cancel,retry
     if(filter!=='all')setFilter('all');
     select(next.id);
   };
-  trigger.onclick=()=>{
+  function open(jobId){
     if(!project()||!canOpen())return;
-    const menu=trigger.closest('details');
-    menu.open=false;menu.querySelector('summary')?.focus();
+    if(jobId){
+      selected=jobId;
+      if(filter!=='all'&&filter!=='active')setFilter('active');
+    }else{
+      const menu=trigger.closest('details');
+      menu.open=false;menu.querySelector('summary')?.focus();
+    }
     error.textContent='';
     dialog.showModal();
     sync();
-  };
+  }
+  trigger.onclick=()=>open();
+  indicator.onclick=()=>open(indicator.dataset.taskId);
   dialog.addEventListener('close',()=>{if(!dialog.open){logRequest++;shown=null;rowKey='';}});
   document.getElementById('close-task-monitor').onclick=()=>dialog.close();
   log.ontoggle=()=>{if(log.open)void readLog();};

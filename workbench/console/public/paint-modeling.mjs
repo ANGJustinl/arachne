@@ -40,7 +40,7 @@ export function createPaintModeling(report, project = {}) {
   const welds = new WeakMap(), materialSlots = new WeakMap();
   const point = new THREE.Vector3();
   const raycaster = new THREE.Raycaster();
-  let helper, marker, sceneItems = [];
+  let helper, marker, sceneItems = [], triangleCount = 0;
   let topologyState = 'idle', topologyMeta = null, topologyRequest = null, selectionVersion=0;
   let visibilityState = null, localCamera = null;
   let excludedNames = new Set(), unselectableNames = new Set();
@@ -88,7 +88,7 @@ export function createPaintModeling(report, project = {}) {
     }
     if(modal&&gesture.pickingBase)modal.label='指定吸附基点 · '+snapLabels[gesture.pickingBase]+' · 单击或 Enter 确认 / Esc 取消';
     if(modal&&gesture.duplicate)modal.label='复制 · '+modal.label;
-    report({mode,element,tool,orientation,pivotMode,modal,dragging:!!gesture||saving||!!pendingOperation,sceneItems,binding:context?.binding,projectId:currentProject,selectionVersion,
+    report({mode,element,tool,orientation,pivotMode,modal,dragging:!!gesture||saving||!!pendingOperation,sceneItems,triangleCount,binding:context?.binding,projectId:currentProject,selectionVersion,
       activeId:object?.userData.modelingId,selectedIds:[...selectedObjects].map(node=>node.userData.modelingId),elementCount:selected.size,
       hasTransformTarget:!!object&&(mode==='object'||selected.size>0),topologyState,localActive:!!visibilityState?.local,
       selectionKey:mode==='edit'?selected.key():[...selectedObjects].map(node=>node.id).join(',')+'|active:'+object?.id,
@@ -1499,6 +1499,7 @@ export function createPaintModeling(report, project = {}) {
         hasOwner = true;
       }
       if (node.isMesh) {
+        triangleCount += Math.floor((node.geometry.index?.count ?? node.geometry.attributes.position?.count ?? 0) / 3);
         node.castShadow = original.castShadow;
         node.receiveShadow = original.receiveShadow;
         node.userData.modelingMesh = meshes.push(node)-1;
@@ -1506,6 +1507,7 @@ export function createPaintModeling(report, project = {}) {
       for (const child of original.children) node.add(cloneNode(child,hasOwner));
       return node;
     }
+    triangleCount = 0;
     root = cloneNode(view.model);
     modelHistory=captureModelHistory(root,node=>node.userData.modelingId);
     visibilityState = openModelVisibility(root);
@@ -1595,6 +1597,7 @@ export function createPaintModeling(report, project = {}) {
     objects.clear();
     visibilityState = null;
     sceneItems = [];
+    triangleCount = 0;
     object = null;
     selected.dispose();
     selectedObjects.clear();

@@ -1,3 +1,4 @@
+import {setupWorkbenchStatus} from './workbench-status.mjs';
 import {leaseHeader,leaseLibraryHeader,chromeButton} from './area-chrome.mjs';
 import {compositionKey} from './text-input.mjs';
 import {enhanceSelectMenu} from './paint-select.mjs';
@@ -270,6 +271,7 @@ export function setupPaintAreas(hooks){
     if(event.kind==='selection'||event.kind==='resource')preferredViewport?.clearSurfacePick(event.force);
   });
   registerAreaEditors(registry,bridge);
+  const activateStatus=setupWorkbenchStatus(workspace,project);
   const areas=createAreaWorkspace({host:workspace,registry,project,initial:hooks.initial,restoreActive:hooks.restoreActive!==false,desktopWorkspace:hooks.desktopWorkspace,
     onSaveState:hooks.saveStateChanged,
     canChange:()=>!hooks.busy()&&!materialStrokes.size&&!document.querySelector('dialog[open]')&&!hooks.imageEditing(),
@@ -279,6 +281,7 @@ export function setupPaintAreas(hooks){
       updateMaterialDemand();
     },
     onActivate:instance=>{
+      activateStatus();
       if(instance?.kind==='layers')preferredLayers=instance;
       if(instance?.domain)project.setEditorDomain(instance.domain);
       if(instance?.kind==='viewport'){

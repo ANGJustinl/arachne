@@ -218,6 +218,8 @@ export function registerAreaEditors(registry,bridge){
       numeric.hidden=!modeling||!ready;
       modelTools.options.hidden=!modeling||viewportTool!=='select';
       view.dataset.modelTool=modeling?viewportTool:'';
+      const statusTool=modeling&&viewportTool!=='select'?viewportTool:mode;
+      if(ctx.root.dataset.statusTool!==statusTool)ctx.root.dataset.statusTool=statusTool;
       numeric.toggleAttribute('data-selection-tool',modeling&&!isTransformTool(viewportTool));
       markOptions.hidden=!modeling||!['annotate','measure'].includes(viewportTool);
       clearMarks.textContent=viewportTool==='measure'?'清除测量':'清除标注';
@@ -243,10 +245,10 @@ export function registerAreaEditors(registry,bridge){
         const hints=modeling
           ?(mode==='edit'
             ?[['1/2/3','点边面'],['E','挤出'],['I','内插'],['Ctrl+B','倒角'],['Ctrl+R','环切'],['Tab','物体']]
-            :[['左键','选择'],['中键','旋转'],['Shift+中键','平移'],['G/R/S','变换'],['Shift+A','添加'],['Tab','编辑']])
+            :[['G/R/S','变换'],['Shift+A','添加'],['Tab','编辑']])
           :(mode==='paint'||mode==='mask'
-            ?[['中键','旋转'],['Shift+右键','旋光'],['Ctrl+右键','笔刷'],['X','黑白'],['C','切通道'],['M','材质']]
-            :[['中键','旋转'],['Shift+中键','平移'],['Shift+右键','旋光'],['C','切通道'],['M','材质']]);
+            ?[['X','黑白'],['C','切通道'],['M','材质']]
+            :[['C','切通道'],['M','材质']]);
         setShortcutHints(shortcutHints,hints);
       }
     }
