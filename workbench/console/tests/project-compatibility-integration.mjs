@@ -17,7 +17,7 @@ const port=socket.address().port;await new Promise(r=>socket.close(r));
 const base='http://127.0.0.1:'+port;
 let server;
 async function start(){
- server=spawn(process.execPath,['server.mjs','--port',String(port)],{cwd,env,stdio:['ignore','inherit','inherit','ipc']});
+ server=spawn(process.execPath,['server.mjs','--port',String(port)],{cwd,env,stdio:['pipe','inherit','inherit']});
  await wait(()=>{
   if(server.exitCode!==null)throw Error('服务启动失败，退出码 '+server.exitCode);
   return fetch(base+'/api/health').then(r=>r.ok,()=>false);
@@ -25,10 +25,12 @@ async function start(){
 }
 async function stop(){
  if(server.exitCode===null&&server.signalCode===null){
-  const done=once(server,'close');
-  if(process.platform==='win32')server.disconnect();
-  else server.kill();
-  await done;
+  // Match the desktop supervisor. Ending stdin lets the service flush its
+  // projects and release the profile before the next process opens it.
+  const done=once(server,'exit');
+  server.stdin.end();
+  const [code,signal]=await done;
+  assert.equal(code,0,'工作台退出异常 · '+(signal??code));
  }
  server=null;
 }
@@ -45,7 +47,7 @@ const job=(doc,id)=>api(project(doc)+'/jobs/'+id);
 const queue=(doc,kind,extra={})=>api(paint(doc)+'/'+kind,{revision:doc.revision,requestId:randomUUID(),...extra},202);
 const completed=(doc,id)=>wait(async()=>{const j=await job(doc,id);if(['failed','cancelled','interrupted'].includes(j.status))throw Error(j.error||j.stage);return j.status==='completed'&&j;},'job '+id);
 const digest=b=>createHash('sha256').update(b).digest('hex');
-const env={...process.env,ARACHNE_REGRESSION_RENDER:'1',ARACHNE_DATA_DIR:dir,ARACHNE_ALLOW_EXTERNAL_DATA:'1'};
+const env={...process.env,ARACHNE_SERVICE_STDIN:'1',ARACHNE_HOST_RESOURCES:'',ARACHNE_REGRESSION_RENDER:'1',ARACHNE_DATA_DIR:dir,ARACHNE_ALLOW_EXTERNAL_DATA:'1'};
 const file=path.resolve(cwd,'../../examples/m01/M-01.arcd'),original=await fs.readFile(file);
 async function open(bytes,preview=false){
  const response=await fetch(base+(preview?'/api/archive-inspect':'/api/projects/paint-import'),{
