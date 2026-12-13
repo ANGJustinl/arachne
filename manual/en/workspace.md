@@ -4,12 +4,12 @@ Modeling (建模), Material (材质) and Drawing (绘制) share a project. Click
 
 ## Choose a project template
 
-Pick a template on the welcome screen or under 文件 → 新建工程. You can change the name and working color space before creating the project.
+Click a template on the welcome screen to start immediately. Name the project the first time you click Save or press `Ctrl + S` (`⌘ + S` on macOS). Autosave runs without prompting. Edited untitled projects appear in Recent Projects (最近的工程). Use 文件 → 新建工程 to set the canvas size or working color space before you start.
 
 - **General (常规)** starts with a cube, a camera and a key light.
 - **Modeling (建模)** starts with an empty scene. Press `Shift + A` in the viewport and choose Mesh (网格) to add an object.
 - **Material creation (材质制作)** opens a preview sphere and the shader editor.
-- **Texture painting (纹理绘制)** lets you import a model, choose a material and keep or discard the source textures. Start painting on the new paint layer.
+- **Texture painting (纹理绘制)** opens a preview sphere with a blank paint layer. To paint your own model, choose Import Model (导入模型), select a material and decide whether to keep its source textures.
 - **Drawing (二维绘制)** creates a transparent canvas with a pixel layer. The default is 2048 × 2048 pixels. Each dimension can range from 1 to 4096 pixels.
 - **Product rendering (产品渲染)** frames your model or a preview sphere in a studio with a ground plane, three lights and a camera set for 2400 × 1800 output.
 

@@ -1524,7 +1524,7 @@ async function verifyModelWorkflows(){
   const page=await browser.newPage({viewport:{width:1400,height:900}});
   await page.goto(origin);
   const welcome=page.locator('.project-welcome');
-  await welcome.getByRole('button',{name:'纹理绘制',exact:true}).click();
+  await welcome.getByRole('button',{name:'导入模型',exact:true}).click();
   const newDialog=page.locator('#new-paint-dialog');
   const modelInput=newDialog.locator('#new-paint-model');
   const modelName=newDialog.locator('#new-paint-name');

@@ -87,7 +87,7 @@ try{
   const watch=tab=>tab.on('pageerror',error=>pageErrors.push(error.message));
   watch(page);
   await page.goto(origin);
-  await page.locator('.project-welcome').getByRole('button',{name:'纹理绘制',exact:true}).click();
+  await page.locator('.project-welcome').getByRole('button',{name:'导入模型',exact:true}).click();
   await page.locator('#new-paint-name').fill('青灰合金 · 原 UV 验收');
   await page.locator('#new-paint-model').setInputFiles(modelPath);
   await page.getByText(path.basename(modelPath),{exact:true}).waitFor();

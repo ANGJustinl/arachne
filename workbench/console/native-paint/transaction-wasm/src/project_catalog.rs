@@ -15,6 +15,8 @@ use std::io::{BufReader, Read};
 struct Head {
     id: String,
     name: String,
+    #[serde(default)]
+    untitled: bool,
     source: Box<RawValue>,
     #[serde(default, deserialize_with = "present")]
     workflow_type: Option<Box<RawValue>>,
@@ -39,6 +41,8 @@ impl Head {
 struct Listed {
     id: String,
     name: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    untitled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     workflow_type: Option<Box<RawValue>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -101,6 +105,7 @@ fn catalog_entry(id: &str, include_source: bool) -> Result<Option<Listed>, Failu
     Ok(Some(Listed {
         id: id.to_owned(),
         name: head.name,
+        untitled: head.untitled,
         workflow_type: head.workflow_type,
         revision: head.revision,
         updated: head.updated,
@@ -198,7 +203,10 @@ pub(crate) fn read_checkpoint(request: &[u8]) -> Result<Vec<u8>, Failure> {
 }
 
 pub(crate) fn save_checkpoint(request: &[u8]) -> Result<Vec<u8>, Failure> {
-    let (id, expected, time, layout): (&str, Option<u64>, &RawValue, Layout) =
+    // The optional fifth field names an untitled project at its first manual save.
+    #[derive(Deserialize)]
+    struct Checkpoint<'a>(&'a str, Option<u64>, &'a RawValue, Layout, #[serde(default)] Option<String>);
+    let Checkpoint(id, expected, time, layout, name) =
         serde_json::from_slice(request).map_err(|_| Failure::Invalid)?;
     recover("")?;
     let Some(mut file) = open_working_project("")? else {
@@ -231,8 +239,25 @@ pub(crate) fn save_checkpoint(request: &[u8]) -> Result<Vec<u8>, Failure> {
         .and_then(|raw| layout.map_raw_source(&raw, true));
     let Some(source) = source else { return Opened::Error("source").encode() };
 
-    // Keep the authored fields as raw JSON. Only the timestamp and paths need
-    // rewriting, so the service never receives or serializes the full draft.
+    // Naming and publishing must succeed together. Advance the revision once so
+    // another open tab cannot write back a pre-naming snapshot.
+    let (encoded_name, encoded_revision);
+    let mut revision = revision;
+    if let Some(name) = name {
+        if field("untitled") != Some("true") || name.trim().is_empty()
+            || name.encode_utf16().count() > 100 || name.chars().any(char::is_control)
+            || revision >= 9_007_199_254_740_991
+        {
+            return Opened::Error("name").encode();
+        }
+        revision += 1;
+        encoded_name = serde_json::value::to_raw_value(&name).map_err(|_| Failure::Invalid)?;
+        encoded_revision = serde_json::value::to_raw_value(&revision).map_err(|_| Failure::Invalid)?;
+        document.insert("name".into(), &encoded_name);
+        document.insert("revision".into(), &encoded_revision);
+        document.shift_remove("untitled");
+    }
+    // Keep the other authored fields as raw JSON.
     document.insert("source".into(), &source);
     document.insert("updated".into(), time);
     let saved = serde_json::to_vec(&document).map_err(|_| Failure::Invalid)?;

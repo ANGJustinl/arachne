@@ -44,24 +44,46 @@ try{
   assert.doesNotMatch(await card.innerText(),/…|\.{3}/);
   assert.equal(await card.locator('button svg').count(),await card.locator('button').count());
   assert.equal(await card.locator('#welcome-templates button').count(),6);
-  for(const [key,{label}] of Object.entries(projectTemplates)){
-    await template(label);
-    assert.equal(await page.locator('#new-paint-template').inputValue(),key);
-    await click('new-paint-close');
+  const saveDialog=page.locator('#project-copy-dialog');
+  async function nameProject(name){
+    await saveDialog.waitFor();
+    assert.equal(await page.locator('#project-copy-title').innerText(),'保存工程');
+    await page.fill('#project-copy-name',name);
+    await click('save-project-copy');
+    await saveDialog.waitFor({state:'hidden'});
+    const saved=await read();
+    assert.equal(saved.name,name);
+    assert.equal(saved.untitled,undefined);
   }
   await template('常规');
   const title='测试工程 · <立方体> · 右侧外壳材质与灯光调整';
-  await page.fill('#new-paint-name',title);
-  await click('new-paint-submit');
+  assert.equal(await page.locator('#new-paint-dialog').isVisible(),false);
   await page.waitForURL(url=>url.searchParams.has('project'));
   const direct=page.url();
   const read=async()=>await (await fetch(origin+'/api/projects/'+new URL(page.url()).searchParams.get('project'))).json();
   const general=await read();
   assert.ok(general.paint.renderCamera);
   assert.equal(general.paint.renderLighting.lights.length,1);
+  assert.equal(general.untitled,true);
+  await click('open-welcome');
+  await page.locator('#welcome-none').waitFor();
+  await close(modal);
+  await click('project-save-button');
+  await close(saveDialog);
+  const autosave=await page.request.post(origin+'/api/projects/'+general.id+'/paint/save-checkpoint',{data:{revision:general.revision}});
+  assert.ok(autosave.ok(),await autosave.text());
+  assert.equal((await read()).untitled,true);
   await page.reload();
   await page.locator('.editor-viewport[data-state=ready]').first().waitFor();
   assert.equal(await card.isVisible(),false);
+  await page.keyboard.press('Control+s');
+  await nameProject(title);
+  assert.equal(page.url(),direct);
+  assert.equal((await read()).id,general.id);
+  const savedAgain=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/paint/save-checkpoint'));
+  await click('project-save-button');
+  assert.ok((await savedAgain).ok());
+  assert.equal(await saveDialog.isVisible(),false);
   await click('open-welcome');
   const recent=card.getByRole('button',{name:title,exact:true});
   await recent.waitFor();
@@ -87,8 +109,6 @@ try{
   await click('welcome-model');await (await chooser).setFiles([]);
   await click('new-paint-close');
   await click('open-welcome');await template('建模');
-  assert.equal(await page.locator('#new-paint-template').inputValue(),'modeling');
-  await click('new-paint-submit');
   await page.waitForURL(url=>url.searchParams.has('project')&&url.href!==direct);
   const ready=page.locator('.editor-viewport[data-state=ready]').first();
   await ready.waitFor();
@@ -108,7 +128,13 @@ try{
   await change('mesh-edit',()=>item('立方体').click());
   await rows.first().waitFor();
   assert.equal(await rows.count(),1);
+  await click('open-welcome');
+  await card.getByRole('button',{name:'未命名 · 建模',exact:true}).waitFor();
+  await close(modal);
+  await click('project-save-button');
+  await nameProject('建模测试');
   await change('undo',()=>canvas.press('Control+z'));
+  assert.equal((await read()).name,'建模测试');
   await rows.first().waitFor({state:'hidden'});
   await ready.waitFor();
   assert.equal(await ready.getAttribute('data-meshes'),'0');
@@ -127,20 +153,12 @@ try{
   await page.setViewportSize({width:1320,height:850});
   for(const key of ['material','texture','drawing','product']){
     const {label,area}=projectTemplates[key];
-    await click('open-welcome');await template(label);
-    if(key==='texture'){
-      assert.ok(await page.locator('#new-paint-submit').isDisabled());
-      await page.locator('#new-paint-model').setInputFiles({name:'样件.glb',mimeType:'model/gltf-binary',buffer:await primitiveGlb('cube')});
-    }
-    if(key==='drawing'){
-      await page.fill('#new-canvas-width','1200');
-      await page.fill('#new-canvas-height','800');
-    }
     const old=page.url();
-    await click('new-paint-submit');
+    await click('open-welcome');await template(label);
     await page.waitForURL(url=>url.href!==old);
     await page.locator('[data-area-mode='+area+'][aria-pressed=true]').waitFor();
-    const {paint}=await read();
+    const {paint,untitled}=await read();
+    assert.equal(untitled,true);
     if(key!=='drawing')await ready.waitFor();
     if(key==='material')await page.locator('.editor-area[data-editor=shader]').waitFor();
     if(key==='texture'){
@@ -149,7 +167,7 @@ try{
     }
     if(key==='drawing'){
       const [image]=Object.values(paint.imageDocuments);
-      assert.deepEqual([image.width,image.height,image.layers[0].kind],[1200,800,'pixel']);
+      assert.deepEqual([image.width,image.height,image.layers[0].kind],[2048,2048,'pixel']);
       await page.getByLabel('图像文档画布',{exact:true}).waitFor();
     }
     if(key==='product'){
@@ -162,6 +180,18 @@ try{
     }
     console.log(label+'通过');
   }
+  const original=await read();
+  await page.keyboard.press('Control+Shift+s');
+  await saveDialog.waitFor();
+  assert.equal(await page.locator('#project-copy-title').innerText(),'另存为工程');
+  await page.fill('#project-copy-name','产品副本');
+  await click('save-project-copy');
+  await saveDialog.waitFor({state:'hidden'});
+  const copy=await read();
+  assert.notEqual(copy.id,original.id);
+  assert.equal(copy.name,'产品副本');
+  assert.equal(copy.untitled,undefined);
+  assert.ok((await page.request.get(origin+'/api/projects/'+original.id).then(r=>r.json())).untitled);
   const imported=await fetch(origin+'/api/projects/model-import?name=product&projectTemplate=product',{
     method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:await primitiveGlb('cylinder')
   });

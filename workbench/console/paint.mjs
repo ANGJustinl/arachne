@@ -126,12 +126,12 @@ export async function createPaint({sourceProjectId,name,modelTemplate,workingCol
   if(projectTemplate!==undefined){
     if(typeof projectTemplate!=='string'||!Object.hasOwn(projectTemplates,projectTemplate))throw Error('不支持的工程模板');
     if(sourceProjectId||modelTemplate!==undefined)throw Error('请选择一种模型来源');
-    if(projectTemplate==='texture')throw Error('请先选择要绘制的模型');
     const {shape,label}=projectTemplates[projectTemplate];
     const next=structuredClone(await primitiveRegistration(shape??'empty'));
     if(working)next.paint.workingColorSpace=working;
     await initializeTemplate(next,projectTemplate,canvas);
-    return forkProject(next.id,next,title||label+'工程');
+    if(!title)next.untitled=true;
+    return forkProject(next.id,next,title||'未命名 · '+label);
   }
   if(modelTemplate!==undefined){
     if(sourceProjectId)throw Error('请选择一种模型来源');
@@ -156,7 +156,8 @@ export async function savePaintCopy(doc,request){
   if(doc.revision!==revision)throw revisionError(doc);
   const title=typeof name==='string'?name.trim():'';
   if(!title||title.length>100||/[\u0000-\u001f\u007f]/.test(title))throw Error('请输入有效的工程名称');
-  return forkProject(doc.id,doc,title,{copyPaintAssets:true});
+  const {untitled,...snapshot}=doc;
+  return forkProject(doc.id,snapshot,title,{copyPaintAssets:true});
 }
 // The original stack stays in its on-disk location. A secondary stack shares
 // project assets and runs through the same commands, compositor and history.

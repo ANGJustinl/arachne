@@ -245,7 +245,7 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
   }
   function syncTemplate(model){
     const key=template.value;
-    hint.textContent=projectTemplates[key].hint;
+    hint.textContent=key==='texture'?'导入模型，选择涂装材质和源贴图':projectTemplates[key].hint;
     byId('clear-new-paint-model').textContent=key==='texture'?'清除':'使用模板';
     hint.hidden=!!modelFormat||!!model;
     for(const input of [width,height])input.closest('label').hidden=input.disabled=key!=='drawing'||!!model;
@@ -386,5 +386,11 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
     if(!canOpen()){notice?.('请结束当前操作后再导入工程或模型');return;}
     show(type,files);
   },{capture:true});
-  return initialTemplate=>show('model',undefined,undefined,initialTemplate);
+  return {
+    configure:key=>show('model',undefined,undefined,key),
+    async start(key){
+      if(!canOpen())return;
+      if(await create('',null,null,null,key,true,'y','srgb'))activateTemplate(key);
+    }
+  };
 }

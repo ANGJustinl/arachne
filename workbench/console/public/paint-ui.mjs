@@ -275,7 +275,11 @@ function syncModelExportControl(){
 function renderLastProjectSave(){
   const time=$('project-last-save'),savedAt=doc&&checkpoint?.savedAt;
   let label='—';
-  if(savedAt){
+  if(doc?.untitled){
+    label='未命名';
+    time.removeAttribute('datetime');
+    time.title='首次手动保存时命名';
+  }else if(savedAt){
     const date=new Date(savedAt),seconds=Math.max(0,Math.floor((Date.now()-date.getTime())/1000));
     label=seconds<10?'刚刚保存':seconds<60?seconds+' 秒前':seconds<3600?Math.floor(seconds/60)+' 分钟前':
       seconds<86400?Math.floor(seconds/3600)+' 小时前':Math.floor(seconds/86400)+' 天前';
@@ -298,10 +302,10 @@ function renderProjectState(){
   const projectError=projectSaveErrors.get(doc?.id)||checkpointError;
   const failure=strokeError||projectError||checkpointReadError||layoutError;
   const failureLabel=strokeError?'笔触未保存':projectError?'工程保存失败':checkpointReadError?'无法读取保存状态':'布局未保存';
-  const dirty=!!doc&&doc.revision!==checkpoint?.revision;
+  const dirty=!!doc&&(doc.untitled||doc.revision!==checkpoint?.revision);
   const state=!doc?'empty':pending?'saving':failure?'error':desktopWorkspace?.saving?'saving':dirty?'draft':'saved';
   const label={empty:'',saving:pending?'正在保存…':'正在保存布局…',
-    error:failureLabel,draft:'未保存到正式工程',saved:'已保存'}[state];
+    error:failureLabel,draft:doc?.untitled?'未命名工程':'未保存到正式工程',saved:'已保存'}[state];
   status.parentElement.toggleAttribute('data-dirty',dirty);
   $('project-save-button').toggleAttribute('data-dirty',dirty);
   status.dataset.state=state;if(status.textContent!==label)status.textContent=label;
@@ -2787,7 +2791,8 @@ async function runNow(action,errorOutput=null,{backgroundStroke=false,lightweigh
   }
 }
 async function projects(){
-  return (await api('/api/projects')).filter(project=>project.workflowType==='pbr_paint');
+  // An untouched template has nothing to recover and should not crowd the project lists.
+  return (await api('/api/projects')).filter(project=>project.workflowType==='pbr_paint'&&(!project.untitled||project.revision>0));
 }
 function readSaveCheckpoint(id){
   return api('/api/projects/'+id+'/paint/save-checkpoint',undefined,AbortSignal.timeout(checkpointReadDelay));
@@ -2851,20 +2856,23 @@ $('open-project-details').onclick=()=>{
 $('close-project-dialog').onclick=()=>projectDialog.close();
 const projectCopy=$('project-copy-dialog'),copyName=$('project-copy-name'),copySave=$('save-project-copy');
 const copyClose=$('close-project-copy'),copyError=$('project-copy-error');
-let copySource=null,copyId=null,copyPending=false;
-function openProjectCopy(){
-  if(!doc||!canOpenProjectDialog())return false;
+let copySource=null,copyId=null,copyPending=false,firstSave=false;
+function openProjectCopy({nameCurrent=false}={}){
+  if(!doc||checkpointSaving||projectCopy.open||(!nameCurrent&&!canOpenProjectDialog()))return false;
+  firstSave=nameCurrent;
   copySource=doc.id;copyId=null;copyPending=false;
-  copyName.value=doc.name.slice(0,95)+' · 副本';
+  $('project-copy-title').textContent=firstSave?'保存工程':'另存为工程';
+  copyName.value=firstSave?doc.name.replace(/^未命名 · /,'')+'工程':doc.name.slice(0,95)+' · 副本';
   copyName.disabled=copySave.disabled=copyClose.disabled=false;
-  copySave.textContent='另存并打开';
+  copySave.textContent=firstSave?'保存':'另存并打开';
   copyError.textContent='';
-  $('project-copy-source').textContent='源工程　'+doc.name;
+  $('project-copy-source').hidden=firstSave;
+  $('project-copy-source').textContent=firstSave?'':'源工程　'+doc.name;
   document.querySelectorAll('.paint-menu[open]').forEach(menu=>menu.open=false);
   projectCopy.showModal();copyName.focus();copyName.select();
   return true;
 }
-$('open-project-copy').onclick=openProjectCopy;
+$('open-project-copy').onclick=()=>openProjectCopy();
 copyClose.onclick=()=>projectCopy.close();
 projectCopy.addEventListener('cancel',event=>{if(copyPending)event.preventDefault();});
 $('project-copy-form').onsubmit=async event=>{
@@ -2872,8 +2880,15 @@ $('project-copy-form').onsubmit=async event=>{
   if(copyPending||doc?.id!==copySource)return;
   copyPending=copyName.disabled=copySave.disabled=copyClose.disabled=true;
   copyError.textContent='';
-  copySave.textContent=copyId?'正在打开…':'正在复制…';
+  copySave.textContent=firstSave?'正在保存…':copyId?'正在打开…':'正在复制…';
   try{
+    if(firstSave){
+      const name=copyName.value.trim();
+      if(!name){copyError.textContent='请输入工程名称';return;}
+      if(await saveWorkbench({name}))projectCopy.close();
+      else copyError.textContent=checkpointError||'请完成当前编辑后再保存工程';
+      return;
+    }
     const success=await run(async()=>{
       if(!copyId)copyId=(await post('save-copy',{name:copyName.value})).id;
       await load(copyId);
@@ -2882,7 +2897,7 @@ $('project-copy-form').onsubmit=async event=>{
   }finally{
     copyPending=copySave.disabled=copyClose.disabled=false;
     copyName.disabled=!!copyId;
-    copySave.textContent=copyId?'打开副本':'另存并打开';
+    copySave.textContent=firstSave?'保存':copyId?'打开副本':'另存并打开';
     if(projectCopy.open)(copyId?copySave:copyName).focus();
   }
 };
@@ -4360,7 +4375,7 @@ async function refreshSaveCheckpoint(){
     }
   }
 }
-async function saveWorkbench({automatic=false}={}){
+async function saveWorkbench({automatic=false,name}={}){
   if(!doc||checkpointSaving)return false;
   const id=doc.id;
   checkpointRead=null;checkpointSaving=true;checkpointError='';renderProjectState();
@@ -4375,7 +4390,12 @@ async function saveWorkbench({automatic=false}={}){
       if(desktopWorkspace&&await desktopWorkspace.flush()===false)return false;
     }
     if(doc?.id!==id)return false;
-    checkpoint=await api(route()+'/save-checkpoint',{revision:doc.revision});
+    checkpoint=await api(route()+'/save-checkpoint',{revision:doc.revision,name});
+    if(name!==undefined){
+      const next={...doc,name:checkpoint.name,revision:checkpoint.revision,updated:checkpoint.savedAt};
+      delete next.untitled;
+      if(applyDocumentUpdate(next))notifyNativeProject(window,doc);
+    }
     checkpointReadError='';
     return true;
   }catch(error){
@@ -4401,7 +4421,10 @@ setInterval(()=>{
 Object.defineProperty(window,'arachneNativeHost',{value:createNativeWorkbench({window,document,imageCommand:(action,focused)=>areaSystem?.imageCommand(action,focused),
   editorCommand:(action,focused)=>areaSystem?.editorCommand(action,focused),
   openImportedProject:id=>{welcome.dismiss();return canOpenProjectDialog()&&run(()=>load(id));},
-  save:()=>void saveWorkbench(),flush:async()=>{
+  save:()=>{
+    if(doc?.untitled)openProjectCopy({nameCurrent:true});
+    else void saveWorkbench();
+  },flush:async()=>{
   if(areaSystem?.areas.save()===false)return false;
   if(desktopWorkspace)return desktopWorkspace.flush();
 },status:()=>{

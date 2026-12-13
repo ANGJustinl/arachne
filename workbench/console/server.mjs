@@ -411,7 +411,7 @@ const server=http.createServer(async(req,res)=>{
     const paintInput=paintWrite?await body(req,operation==='assets'?64*1024*1024+65536:undefined):undefined;
     if(action==='paint'&&operation==='save-checkpoint'&&parts.length===5){
       if(req.method==='GET')send(res,200,readProjectCheckpoint(id));
-      else if(paintWrite)send(res,200,saveProjectCheckpoint(id,paintInput?.revision));
+      else if(paintWrite)send(res,200,saveProjectCheckpoint(id,paintInput?.revision,paintInput?.name));
       else send(res,405,{error:'方法不支持'});
       return;
     }

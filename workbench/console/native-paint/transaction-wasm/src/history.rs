@@ -706,6 +706,11 @@ fn restore_with(
         current_source
     };
     restored.insert("source".into(), source);
+    // Naming is project metadata, not an edit to the scene or layers.
+    if restored.contains_key("untitled") && !current_doc.contains_key("untitled") {
+        restored.shift_remove("untitled");
+        restored.insert("name".into(), current_doc.get("name").copied()?);
+    }
     let revision;
     if let Some(updated) = updated {
         revision = next_revision(&current_doc)?;

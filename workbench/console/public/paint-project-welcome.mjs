@@ -15,7 +15,7 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
     const button=document.createElement('button');
     button.type='button';button.textContent=label;
     button.dataset.icon=icon;button.title=hint;
-    button.onclick=()=>{dismiss();newProject(key);};
+    button.onclick=()=>{dismiss();void newProject.start(key);};
     byId('welcome-templates').append(button);
   }
   for(const button of card.querySelectorAll('[data-icon]'))
@@ -28,7 +28,7 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
     byId('welcome-'+id).onclick=()=>{dismiss();byId(target).click();};
   }
   byId('welcome-model').onclick=()=>{
-    dismiss();newProject('texture');
+    dismiss();newProject.configure('texture');
     if(byId('new-paint-dialog').open)byId('choose-new-paint-model').click();
   };
 

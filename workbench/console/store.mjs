@@ -34,6 +34,7 @@ function checkpoint(id,operation,request){
     case 'missing': throw Object.assign(Error('找不到该工程'),{status:404});
     case 'document': throw Object.assign(Error('工程文件损坏，无法读取保存记录'),{status:422});
     case 'workflow': throw Object.assign(Error('制作操作不存在'),{status:404});
+    case 'name': throw Error('请为未命名工程输入有效名称');
     case 'source': throw Error('登记路径无效或越出工作区');
   }
   if(result.conflict!==undefined)
@@ -41,15 +42,21 @@ function checkpoint(id,operation,request){
   return result;
 }
 
-export function saveProjectCheckpoint(id,expected){
+export function saveProjectCheckpoint(id,expected,name){
+  if(name!==undefined){
+    if(typeof name!=='string'||!name.trim())throw Error('请输入工程名称');
+    name=name.trim();
+  }
   flushProject(id);
   const valid=Number.isSafeInteger(expected)&&expected>=0;
-  const {revision,savedAt,cleanupWarning}=checkpoint(id,'publish-formal',
-    [id,valid?expected:null,new Date().toISOString(),workspacePathLayout()]);
+  const args=[id,valid?expected:null,new Date().toISOString(),workspacePathLayout()];
+  if(name!==undefined)args.push(name);
+  const {revision,savedAt,cleanupWarning}=checkpoint(id,'publish-formal',args);
   if(cleanupWarning)console.warn('工程已保存，无法清理恢复草稿',cleanupWarning);
   const hot=hotProjects.get(id);
-  if(hot&&!hot.pending.length)hot.diskStamp=projectFileState(id)?.version??null;
-  return {revision,savedAt};
+  if(name!==undefined)hotProjects.delete(id);
+  else if(hot&&!hot.pending.length)hot.diskStamp=projectFileState(id)?.version??null;
+  return name===undefined?{revision,savedAt}:{revision,savedAt,name};
 }
 function projectFileState(id){
   recoverProjectTransaction(projectDir(id));
