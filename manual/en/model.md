@@ -26,7 +26,7 @@ Right-click a mesh in Object mode. Compare flat, smooth and auto smooth shading 
 
 ## Import SVG outlines
 
-Group closed solid fills under SVG groups with IDs. Convert text, strokes and instances to outlines. Choose 文件 → 新建工程 → 纹理绘制 → 选择模型. Set thickness and bevel for each part, orbit the preview to inspect holes, then pick a material for painting.
+Group closed solid fills under SVG groups with IDs. Convert text, strokes and instances to outlines. Choose 文件 → 导入模型 → SVG 轮廓. Set thickness and bevel for each part, orbit the preview to inspect holes, then pick a material for painting.
 
 {{development}}
 

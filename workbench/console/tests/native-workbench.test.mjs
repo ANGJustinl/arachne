@@ -22,6 +22,16 @@ test('native menu invokes only known, enabled workbench commands and respects di
   f.modal(true);assert.equal(f.bridge.command('openProject'),false);assert.equal(f.bridge.command('save'),false);
   assert.equal(f.bridge.command("unknown');danger()"),false);assert.deepEqual(f.calls,['new','open-paint-import']);
 });
+test('native template commands dispatch to the same six menu items',()=>{
+  const f=fixture();
+  for(const key of ['general','modeling','material','texture','drawing','product']){
+    const id='file-new-'+key;
+    f.controls.set(id,{click(){f.calls.push(id);}});
+    assert.equal(f.bridge.command('newProject:'+key),true);
+    assert.equal(f.calls.at(-1),id);
+  }
+  assert.equal(f.bridge.command('newProject:unknown'),false);
+});
 test('native command search and workspace layouts use the same UI availability',()=>{
   const f=fixture();
   assert.equal(f.bridge.command('migrateModel'),false);

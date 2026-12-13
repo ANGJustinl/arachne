@@ -41,7 +41,13 @@
   </button>
   <nav class="app-menus" aria-label="应用菜单">
     <details class="paint-menu" name="paint-menubar-menu"><summary>文件</summary><div class="paint-menu-content">
-      <button id="new" type="button">新建工程</button>
+      <div class="paint-menu-branch">
+        <button id="file-new-trigger" type="button" aria-haspopup="menu" aria-controls="file-new-options" aria-expanded="false">新建工程</button>
+        <div id="file-new-options" class="paint-menu-content" role="menu" aria-labelledby="file-new-trigger" hidden>
+          <hr role="separator">
+          <button id="new" type="button" role="menuitem" aria-haspopup="dialog" title="设置工程名称、画布尺寸和工作色彩空间">自定义</button>
+        </div>
+      </div>
       <button id="open-projects" type="button" aria-haspopup="dialog">打开工程</button>
       <button id="save-workbench" type="button">保存工程 <kbd data-shortcut="Mod+S" aria-hidden="true">⌘ / Ctrl + S</kbd></button>
       <button id="open-paint-import" type="button" aria-haspopup="dialog">打开工程文件</button>

@@ -152,7 +152,7 @@ function syncBusyControls(){
   $('open-settings').disabled=busy;
   for(const input of $('layers').querySelectorAll('.layer-inline-opacity input[type=range],.layer-inline-blend select'))input.disabled=busy||input.hasAttribute('data-layer-locked');
   $('open-welcome').disabled=busy;
-  for(const control of $('welcome-card').querySelectorAll('button'))control.disabled=busy;
+  for(const control of document.querySelectorAll('#welcome-card button,#file-new-options button'))control.disabled=busy;
   for(const control of [...areaButtons,$('upload'),$('open-image-file')])control.disabled=busy||!doc;
   for(const control of addLayerControls)control.disabled=busy||!canAddLayer();
   syncModelExportControl();
@@ -2903,7 +2903,6 @@ $('project-copy-form').onsubmit=async event=>{
 };
 const projectPicker=setupProjectPicker({list:projects,current:()=>doc?.id,open:(id,error)=>run(()=>load(id),error),canOpen:canOpenProjectDialog});
 $('open-projects').onclick=projectPicker;
-setupCommandPicker({canOpen:canOpenProjectDialog});
 setupPaintColorPicker();
 document.addEventListener('keydown',event=>{
   if(event.defaultPrevented||event.repeat||compositionKey(event))return;
@@ -2993,6 +2992,7 @@ const newProjectFromTemplate=setupProjectFiles({canOpen:canOpenProjectDialog,not
     await load(project.id);
   },error)
 });
+setupCommandPicker({canOpen:canOpenProjectDialog});
 $('create-paint-backup').onclick=()=>run(async()=>{
   const job=await post('backup',{requestId:crypto.randomUUID()});
   pendingBackupId=job.id;

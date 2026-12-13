@@ -3,6 +3,12 @@ import Darwin
 import Foundation
 import WebKit
 
+let projectTemplateCommands = [
+    ("常规", "newProject:general"), ("建模", "newProject:modeling"),
+    ("材质制作", "newProject:material"), ("纹理绘制", "newProject:texture"),
+    ("二维绘制", "newProject:drawing"), ("产品渲染", "newProject:product")
+]
+
 struct NativeDownloadTarget {
     private struct Revision: Equatable {
         let device: dev_t
@@ -249,7 +255,7 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
     func perform(_ command: String) {
         // The enum is fixed here, so no user string is interpolated into JS.
         let allowed = ["newProject", "openProject", "openImageFile", "saveProjectCopy", "projectDetails", "importArchive", "searchCommands", "workspaceLayouts", "createBackup", "downloadBackup", "export", "history", "renderSettings", "renderTasks", "settings", "save", "undo", "redo", "cut", "copy", "paste", "selectAll", "copyMerged", "pasteInPlace"]
-        guard allowed.contains(command), sameOrigin(webView.url) else { NSSound.beep(); return }
+        guard allowed.contains(command) || projectTemplateCommands.contains(where: { $0.1 == command }), sameOrigin(webView.url) else { NSSound.beep(); return }
         webView.evaluateJavaScript("window.arachneNativeHost?.command('\(command)', {nativeEdit:true}) ?? false") { value, error in
             if value as? String == "native-text",
                let action = ["cut":"cut:", "copy":"copy:", "paste":"paste:", "selectAll":"selectAll:"][command],

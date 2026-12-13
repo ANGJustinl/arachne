@@ -9,6 +9,7 @@ import {downloadTarget} from './download-target.mjs';
 import {importProjectFile,projectFileArgument} from './project-file.mjs';
 import {checkRendererClose} from './close-check.mjs';
 import {titleMenuIcons,nativeExtraIcons} from '../workspace/workbench/console/public/title-menu-icons.mjs';
+import {projectTemplates} from '../workspace/workbench/console/public/project-templates.mjs';
 import menuGlyphs from './menu-icons.json' with {type:'json'};
 
 const userRoot=desktopUserRoot();
@@ -66,7 +67,11 @@ function buildMenus(){
   const separator={type:'separator'};
   const menu=[
     {label:'文件',submenu:[
-      command('新建工程…','newProject','CmdOrCtrl+N'),command('打开工程…','openProject','CmdOrCtrl+O'),command('打开图像…','openImageFile'),
+      {label:'新建工程',submenu:[
+        ...Object.entries(projectTemplates).map(([key,{label}])=>command(label,'newProject:'+key)),
+        separator,command('自定义','newProject','CmdOrCtrl+N')
+      ]},
+      command('打开工程…','openProject','CmdOrCtrl+O'),command('打开图像…','openImageFile'),
       command('打开工程文件…','importArchive'),separator,command('保存工程','save','CmdOrCtrl+S'),
       command('另存为工程…','saveProjectCopy','CmdOrCtrl+Shift+S'),command('导出工程文件 (.arcd)','createBackup'),command('下载工程文件…','downloadBackup'),
       command('工程详情…','projectDetails'),command('导出…','export','CmdOrCtrl+Alt+E'),separator,

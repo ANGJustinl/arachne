@@ -513,6 +513,7 @@ function prepareTexturedModel(){
 
 async function chooseTextured(reopened,file){
   await reopened.getByText('文件',{exact:true}).filter({visible:true}).first().click();
+  await reopened.locator('#file-new-trigger').press('ArrowRight');
   await reopened.locator('#new').click();
   const dialog=reopened.locator('#new-paint-dialog');
   await dialog.getByRole('button',{name:'工程模板',exact:true}).click();
@@ -1829,6 +1830,7 @@ assert im.getextrema()[3]==(0,255)`,pngPath]);
   console.log('PASS native example creation and eight-channel 4K bake without Blender or writes to sample sources');
 
   await reopened.locator('summary').filter({hasText:/^文件$/}).click();
+  await reopened.locator('#file-new-trigger').press('ArrowRight');
   await reopened.locator('#new').click();
   const templateDialog=reopened.locator('#new-paint-dialog');
   await templateDialog.getByRole('button',{name:'工程模板',exact:true}).click();

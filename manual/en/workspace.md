@@ -4,7 +4,7 @@ Modeling (建模), Material (材质) and Drawing (绘制) share a project. Click
 
 ## Choose a project template
 
-Click a template on the welcome screen to start immediately. Name the project the first time you click Save or press `Ctrl + S` (`⌘ + S` on macOS). Autosave runs without prompting. Edited untitled projects appear in Recent Projects (最近的工程). Use 文件 → 新建工程 to set the canvas size or working color space before you start.
+Choose one of the six templates on the welcome screen or under 文件 → 新建工程 to start immediately. Name the project the first time you click Save or press `Ctrl + S` (`⌘ + S` on macOS). Autosave runs without prompting. Edited untitled projects appear in Recent Projects (最近的工程). Use 文件 → 新建工程 → 自定义 to set the canvas size or working color space before you start.
 
 - **General (常规)** starts with a cube, a camera and a key light.
 - **Modeling (建模)** starts with an empty scene. Press `Shift + A` in the viewport and choose Mesh (网格) to add an object.

@@ -1,7 +1,10 @@
 import {workspaceIcons} from './workspace-icons.mjs';
+import {projectTemplates} from './project-templates.mjs';
 
 export const titleMenuIcons={
-  new:'fileNew','open-projects':'folder','save-workbench':'save','open-paint-import':'folder',
+  'file-new-trigger':'fileNew',new:'settings',
+  ...Object.fromEntries(Object.entries(projectTemplates).map(([key,{icon}])=>['file-new-'+key,icon])),
+  'open-projects':'folder','save-workbench':'save','open-paint-import':'folder',
   'update-project-model':'refresh','open-project-copy':'save','open-project-details':'info',
   'file-import-trigger':'download','import-model-glb':'object','import-model-gltf':'object','import-model-obj':'meshObject','import-model-svg':'penPath',
   'open-image-file':'image','open-delivery':'exportFile','model-export':'exportFile','create-paint-backup':'copy',

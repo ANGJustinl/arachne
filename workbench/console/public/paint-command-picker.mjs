@@ -1,9 +1,13 @@
 import {createSearchPicker,filterSearch,searchTerms} from './search-picker.mjs';
 import {compositionKey} from './text-input.mjs';
 import {currentEditorCommands} from './editor-commands.mjs';
+import {projectTemplates} from './project-templates.mjs';
 
 const commands=[
-  {target:'new',name:'新建工程',group:'文件',keys:'create project'},
+  ...Object.entries(projectTemplates).map(([key,{label}])=>({
+    target:'file-new-'+key,name:'新建工程 · '+label,group:'文件',keys:'create project '+key
+  })),
+  {target:'new',name:'新建工程 · 自定义',group:'文件',keys:'create project custom'},
   ...[['glb','GLB'],['gltf','glTF'],['obj','OBJ'],['svg','SVG 轮廓']].map(([id,label])=>({
     target:'import-model-'+id,name:'导入模型 · '+label,group:'文件',keys:'import model'
   })),

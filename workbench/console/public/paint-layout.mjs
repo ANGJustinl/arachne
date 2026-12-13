@@ -316,46 +316,56 @@ export function setupPaintLayout({surfaceIsEditing}){
       uv.contains(target)&&!target.closest('button,input')?uv:null;
     pointerView?.focus({preventScroll:true});
   },true);
-  const importTrigger=$('file-import-trigger'),importOptions=$('file-import-options');
-  const importBranch=importTrigger.parentElement;
-  let importHoverTimer;
-  const setImportOpen=open=>{
-    clearTimeout(importHoverTimer);
-    importOptions.hidden=!open;
-    importTrigger.setAttribute('aria-expanded',String(open));
-  };
-  importTrigger.onclick=event=>{
-    const open=importOptions.hidden;
-    setImportOpen(open);
-    if(open&&!event.detail)importOptions.querySelector('button:enabled')?.focus();
-  };
-  importBranch.onpointerenter=event=>{
-    if(event.pointerType==='mouse'&&importOptions.hidden)importHoverTimer=setTimeout(()=>setImportOpen(true),180);
-  };
-  importBranch.onpointerleave=event=>{
-    clearTimeout(importHoverTimer);
-    if(event.pointerType==='mouse'&&!importOptions.contains(document.activeElement))setImportOpen(false);
-  };
-  importBranch.onfocusout=event=>{if(!importBranch.contains(event.relatedTarget))setImportOpen(false);};
-  importBranch.onkeydown=event=>{
-    const {key}=event;
-    if((key==='Escape'||key==='ArrowLeft')&&!importOptions.hidden){
-      importTrigger.focus({preventScroll:true});
-      setImportOpen(false);
-    }else if(key==='ArrowDown'||key==='ArrowUp'||key==='ArrowRight'&&event.target===importTrigger){
-      const items=[...importOptions.querySelectorAll('button:enabled')],step=key==='ArrowUp'?-1:1;
-      const index=items.indexOf(event.target);
-      setImportOpen(true);
-      items[(index<0?(step>0?0:items.length-1):index+step+items.length)%items.length]?.focus();
-    }else return;
-    event.preventDefault();event.stopPropagation();
-  };
-  const fileMenu=importBranch.closest('.paint-menu');
-  fileMenu.addEventListener('toggle',()=>{if(!fileMenu.open)setImportOpen(false);});
   for(const menu of document.querySelectorAll('.paint-menu')){
     const trigger=menu.querySelector('summary');
+    let closeBranch;
+    for(const branch of menu.querySelectorAll('.paint-menu-branch')){
+      const button=branch.querySelector('button'),options=branch.querySelector('[role=menu]');
+      let hoverTimer;
+      function close(){
+        clearTimeout(hoverTimer);
+        options.hidden=true;
+        button.setAttribute('aria-expanded','false');
+        if(closeBranch===close)closeBranch=null;
+      }
+      function open(){
+        clearTimeout(hoverTimer);
+        if(!menu.open)return;
+        if(closeBranch!==close)closeBranch?.();
+        closeBranch=close;
+        options.hidden=false;
+        button.setAttribute('aria-expanded','true');
+      }
+      button.onclick=event=>{
+        if(!options.hidden){close();return;}
+        open();
+        if(!event.detail)options.querySelector('button:enabled')?.focus();
+      };
+      branch.onpointerenter=event=>{
+        if(event.pointerType==='mouse'&&options.hidden)hoverTimer=setTimeout(open,180);
+      };
+      branch.onpointerleave=event=>{
+        clearTimeout(hoverTimer);
+        if(event.pointerType==='mouse'&&!options.contains(document.activeElement))close();
+      };
+      branch.onfocusout=event=>{if(!branch.contains(event.relatedTarget))close();};
+      branch.onkeydown=event=>{
+        const {key}=event;
+        if((key==='Escape'||key==='ArrowLeft')&&!options.hidden){
+          button.focus({preventScroll:true});
+          close();
+        }else if(key==='ArrowDown'||key==='ArrowUp'||key==='ArrowRight'&&event.target===button){
+          const items=[...options.querySelectorAll('button:enabled')],step=key==='ArrowUp'?-1:1;
+          const index=items.indexOf(event.target);
+          open();
+          items[(index<0?(step>0?0:items.length-1):index+step+items.length)%items.length]?.focus();
+        }else return;
+        event.preventDefault();event.stopPropagation();
+      };
+      menu.addEventListener('toggle',()=>{if(!menu.open)close();});
+    }
     menu.onclick=event=>{
-      if(!menu.open||importTrigger.contains(event.target)||!event.target.closest('.paint-menu-content button:enabled,.paint-menu-content a'))return;
+      if(!menu.open||event.target.closest('.paint-menu-branch>button')||!event.target.closest('.paint-menu-content button,.paint-menu-content a'))return;
       if(menu.contains(document.activeElement))trigger.focus({preventScroll:true});
       menu.open=false;
     };

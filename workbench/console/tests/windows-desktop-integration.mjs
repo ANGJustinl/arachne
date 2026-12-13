@@ -145,7 +145,8 @@ try{
   assert.deepEqual(await page.evaluate(()=>[typeof window.require,typeof window.arachneDesktop.notifyProject]),
     ['undefined','function']);
   await desktop.evaluate(({Menu,BrowserWindow})=>{
-    const item=Menu.getApplicationMenu().items.find(group=>group.label==='文件').submenu.items[0];
+    const templates=Menu.getApplicationMenu().items.find(group=>group.label==='文件').submenu.items[0].submenu;
+    const item=templates.items.find(entry=>entry.label==='自定义');
     item.click(item,BrowserWindow.getAllWindows()[0],{});
   });
   await page.locator('#new-paint-dialog[open]').waitFor();

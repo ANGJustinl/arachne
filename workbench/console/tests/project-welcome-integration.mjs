@@ -192,6 +192,39 @@ try{
   assert.equal(copy.name,'产品副本');
   assert.equal(copy.untitled,undefined);
   assert.ok((await page.request.get(origin+'/api/projects/'+original.id).then(r=>r.json())).untitled);
+  const file=page.locator('.app-menus summary').filter({hasText:/^文件$/});
+  const trigger=page.locator('#file-new-trigger'),options=page.locator('#file-new-options');
+  await file.click();
+  await trigger.hover();await options.waitFor();
+  assert.deepEqual(await options.getByRole('menuitem').allInnerTexts(),[...Object.values(projectTemplates).map(t=>t.label),'自定义']);
+  assert.equal(await options.locator('button svg').count(),7);
+  await page.locator('#file-import-trigger').hover();
+  await page.locator('#file-import-options').waitFor();
+  assert.equal(await options.isVisible(),false);
+  await trigger.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await options.locator('button:focus').innerText(),'建模');
+  await page.keyboard.press('Escape');
+  assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+  assert.ok(await trigger.isVisible());
+  await trigger.press('Enter');
+  await options.getByRole('menuitem',{name:'自定义'}).click();
+  await close(page.locator('#new-paint-dialog'));
+  for(const [key,{label,area}] of Object.entries(projectTemplates)){
+    const old=page.url();
+    await file.click();await trigger.press('ArrowRight');
+    await options.getByRole('menuitem',{name:label,exact:true}).click();
+    await page.waitForURL(url=>url.href!==old);
+    await page.locator('[data-area-mode='+area+'][aria-pressed=true]').waitFor();
+    await page.waitForFunction(()=>!document.querySelector('#open-welcome').disabled);
+    assert.equal(await trigger.isVisible(),false);
+    assert.equal(await page.locator('#new-paint-dialog').isVisible(),false);
+    const draft=await read();
+    assert.equal(draft.untitled,true);
+    assert.equal(draft.name,'未命名 · '+label);
+    if(key==='drawing')await page.getByLabel('图像文档画布',{exact:true}).waitFor();
+  }
+  console.log('文件菜单六种模板直达、自定义、悬停切换、方向键及 Esc 通过');
   const imported=await fetch(origin+'/api/projects/model-import?name=product&projectTemplate=product',{
     method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:await primitiveGlb('cylinder')
   });

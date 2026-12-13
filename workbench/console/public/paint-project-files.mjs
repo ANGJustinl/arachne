@@ -358,6 +358,18 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
     }else importDialog.open(files);
   }
 
+  async function start(key){
+    if(!canOpen()){notice?.('请结束当前操作后再新建工程');return;}
+    if(await create('',null,null,null,key,true,'y','srgb'))activateTemplate(key);
+  }
+  const options=byId('file-new-options');
+  for(const [key,{label,hint}] of Object.entries(projectTemplates)){
+    const button=document.createElement('button');
+    button.id='file-new-'+key;button.type='button';button.setAttribute('role','menuitem');
+    button.textContent=label;button.title=hint;
+    button.onclick=()=>start(key);
+    options.insertBefore(button,options.querySelector('hr'));
+  }
   byId('new').onclick=()=>show('model');
   for(const button of byId('file-import-options').querySelectorAll('[data-model-format]'))
     button.onclick=()=>show('model',undefined,button.dataset.modelFormat);
@@ -386,11 +398,5 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
     if(!canOpen()){notice?.('请结束当前操作后再导入工程或模型');return;}
     show(type,files);
   },{capture:true});
-  return {
-    configure:key=>show('model',undefined,undefined,key),
-    async start(key){
-      if(!canOpen())return;
-      if(await create('',null,null,null,key,true,'y','srgb'))activateTemplate(key);
-    }
-  };
+  return {configure:key=>show('model',undefined,undefined,key),start};
 }

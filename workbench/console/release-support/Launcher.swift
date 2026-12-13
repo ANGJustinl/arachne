@@ -56,7 +56,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
         app.addItem(.separator());app.addItem(withTitle:"隐藏阿拉克涅",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
         app.addItem(withTitle:"退出阿拉克涅",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         let file=group("文件")
-        command(file,"新建工程…","newProject","n");command(file,"打开工程…","openProject","o");command(file,"打开图像…","openImageFile")
+        let templates=NSMenu(title:"新建工程")
+        file.addItem(withTitle:templates.title,action:nil,keyEquivalent:"").submenu=templates
+        for (label,action) in projectTemplateCommands { command(templates,label,action) }
+        templates.addItem(.separator());command(templates,"自定义","newProject","n")
+        command(file,"打开工程…","openProject","o");command(file,"打开图像…","openImageFile")
         command(file,"打开工程文件…","importArchive")
         file.addItem(.separator());command(file,"保存工程","save","s")
         command(file,"另存为工程…","saveProjectCopy","s",[.command,.shift])
