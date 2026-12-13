@@ -167,7 +167,7 @@ fn edit(
 #[serde(tag = "action", rename_all = "camelCase")]
 pub(super) enum Request {
     Catalog,
-    Curve { clip: Value, index: usize, count: u32 },
+    Curve { clip: Value, index: usize, count: u32, view: Option<[f64; 2]> },
     Sample { clip: Value, frame: f64 },
     Frames { clip: Value, frame: f64, step: f64, count:u32 },
     Edit {
@@ -217,7 +217,7 @@ pub(super) fn normalize_archive(state: Object, catalog: &Catalog) -> Result<Obje
 impl Request {
     pub(super) fn apply(self, catalog: &Catalog) -> Result<Value> {
         match self {
-            Self::Curve { clip, index, count } => crate::animation::Clip::read(clip)?.curve(index,count),
+            Self::Curve { clip, index, count, view } => crate::animation::Clip::read(clip)?.curve(index,count,view),
             Self::Frames { clip, frame, step, count } => {
                 let c=crate::animation::Clip::read(clip)?;
                 if !(1..=128).contains(&count){return Err("动画采样批次无效".into());}

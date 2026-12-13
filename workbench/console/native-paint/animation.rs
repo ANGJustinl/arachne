@@ -333,15 +333,23 @@ impl Clip {
         Ok(clip)
     }
     #[cfg(target_arch = "wasm32")]
-    pub fn curve(&self, index: usize, count: u32) -> Result<Value, String> {
+    pub fn curve(&self, index: usize, count: u32, view: Option<[f64; 2]>) -> Result<Value, String> {
         let t = self.tracks.first().ok_or("请选择轨道")?;
         if index >= t.keys[0].values.len() || !(2..=4096).contains(&count) {
             return Err("曲线参数无效".into());
         }
+        // The display window may extend beyond either end of the authored clip.
+        let [first, last] = view.unwrap_or([self.start as f64, self.end as f64]);
+        if !first.is_finite()
+            || !last.is_finite()
+            || first > last
+            || first < -1_000_000.
+            || last > 1_000_000.
+        {
+            return Err("无效的曲线显示范围".into());
+        }
         Ok(json!((0..count)
-            .map(|i| t
-                .at(self.start as f64
-                    + (self.end - self.start) as f64 * i as f64 / (count - 1) as f64)[index])
+            .map(|i| t.at(first + (last - first) * i as f64 / (count - 1) as f64)[index])
             .collect::<Vec<_>>()))
     }
     pub fn sample(&self, frame: f64) -> Value {

@@ -10,18 +10,24 @@ const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const trackIcons={bone:'move',ik:'fit',shape:'object',camera:'renderCamera',object:'object',material:'material',light:'lightSun'};
 const opacityIcon='<svg class="chrome-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m2 7 8-4 8 4-8 4zM2 10l8 4 8-4M2 13l8 4 8-4"/></svg>';
 
-// Keep the frame under the pointer fixed until the window hits a clip edge.
-// Integer limits give the curve sampler and the ruler the same endpoints.
-export function frameWindow(clip,range,factor,anchor){
-  const full=clip.end-clip.start;
-  const width=range.end-range.start;
-  const span=clamp(Math.round(width/factor),Math.min(4,full),full);
-  const start=clamp(Math.round(range.start+(width-span)*anchor),clip.start,clip.end-span);
-  return {start,end:start+span};
+// Keep fractional view coordinates. Only authoring and seeking snap to frames.
+const viewLimit=1_000_000;
+function windowAt(first,width){
+  const start=clamp(first,-viewLimit,viewLimit-width);
+  return {start,end:start+width};
 }
-export function moveWindow(clip,range,offset){
-  const shift=clamp(Math.round(offset),clip.start-range.start,clip.end-range.end);
-  return {start:range.start+shift,end:range.end+shift};
+export function fitWindow(clip){
+  const width=Math.max(8,(clip.end-clip.start)*1.12);
+  return windowAt((clip.start+clip.end-width)/2,width);
+}
+export function frameWindow(clip,range,factor,anchor){
+  const width=range.end-range.start;
+  if(width<=0)return frameWindow(clip,fitWindow(clip),factor,anchor);
+  const next=clamp(width/factor,2,viewLimit);
+  return windowAt(range.start+(width-next)*anchor,next);
+}
+export function moveWindow(_clip,range,offset){
+  return windowAt(range.start+offset,range.end-range.start);
 }
 function el(tag,cls,label){
   const n=document.createElement(tag);n.className=cls;if(label)n.textContent=label;return n;
@@ -41,9 +47,7 @@ export function mountSheet(ctx,s,groups){
   side.append(sound);
   const canvas=el('canvas','motion-sheet'),g=canvas.getContext('2d');
   canvas.tabIndex=0;canvas.setAttribute('aria-label','关键帧时间轴');
-  const empty=action('插入首个关键帧',s.save,workspaceIcons.plus);
-  empty.className='motion-empty';empty.append('插入首个关键帧',el('kbd','','I'));
-  const plot=el('div','motion-plot');plot.append(canvas,empty,wave);body.append(side,plot);
+  const plot=el('div','motion-plot');plot.append(canvas,wave);body.append(side,plot);
   const footer=el('div','motion-foot'),clock=el('span','motion-clock'),help=el('span','motion-help');
   const zoom=el('div','motion-zoom'),reset=action('显示全部帧 · Home',fit,workspaceIcons.fit);
   const percent=action('恢复 100% 缩放',fit);
@@ -54,9 +58,10 @@ export function mountSheet(ctx,s,groups){
   const expanded=new Set();
   const selected=(t,n)=>s.selection.has(keyId(t,n))||s.selection.has(keyId(t,n,t.axis));
   const x=n=>left+(n-range.start)*span;
-  const inverse=px=>clamp(Math.round((px-left)/span)+range.start,range.start,range.end);
+  const inverse=px=>Math.round(range.start+(px-left)/span);
+  const anchorAt=px=>clamp((px-left)/(w-left),0,1);
   const visible=n=>n>=range.start&&n<=range.end;
-  function fit(){range={start:s.clip.start,end:s.clip.end};hover=null;draw();}
+  function fit(){range=fitWindow(s.clip);hover=null;draw();}
   function scale(factor,anchor){
     if(!range)return;
     const position=visible(s.frame)?(s.frame-range.start)/Math.max(1,range.end-range.start):.5;
@@ -136,8 +141,9 @@ export function mountSheet(ctx,s,groups){
       }
       if(hint)help.append(el('span','motion-curve-tip',hint));
     }
-    percent.textContent=Math.round(100*Math.max(1,end-start)/Math.max(1,range.end-range.start))+'%';
-    empty.hidden=!!s.clip.tracks.length||!!filter.value||!s.current.target||s.playing||!!s.missing;
+    const full=fitWindow(s.clip);
+    const zoom=100*(full.end-full.start)/(range.end-range.start);
+    percent.textContent=zoom<.01?'<0.01%':Number(zoom.toFixed(zoom<1?2:zoom<10?1:0))+'%';
   }
   function rect(x,y,w,h,color){g.fillStyle=color;g.fillRect(x,y,w,h);}
   function line(x1,y1,x2,y2,color,width=1){
@@ -187,7 +193,7 @@ export function mountSheet(ctx,s,groups){
     const low=h-17,high=top+18;
     if(!cache||cache.t!==t||cache.index!==component||cache.count!==count||cache.range!==range){
       const axes=groups[t.kind].map(([,i])=>i).filter(i=>Math.floor(i/3)===Math.floor(component/3));
-      const series=axes.map(i=>({i,values:animationCurve({...s.clip,...range,tracks:[t],preview:undefined,markers:[]},i,count)}));
+      const series=axes.map(i=>({i,values:animationCurve({...s.clip,tracks:[t],preview:undefined,markers:[]},i,count,[range.start,range.end])}));
       const values=series.flatMap(o=>o.values);
       let min=Math.min(...values),max=Math.max(...values);
       const pad=Math.max(.05,(max-min)*.17);
@@ -236,18 +242,20 @@ export function mountSheet(ctx,s,groups){
   }
   function ruler(here){
     const {start,end}=range;
-    const step=[1,2,5,10,20,25,50,100,200,500,1000,2000,5000,10000,20000,50000,100000].find(i=>i*span>54)||100000;
+    const unit=10**Math.max(0,Math.floor(Math.log10(68/span)));
+    const step=unit*[1,2,5,10].find(i=>i*unit*span>=68);
     const minor=step%5===0?step/5:step%2===0?step/2:step;
     const mark=n=>Math.round(x(n))+.5;
     const play=visible(here)?mark(here):null;
     rect(0,0,w,top,'#303031');
+    shadeOutside(g,top,s.clip.start,s.clip.end,'#0004');
     for(let i=Math.ceil(start/minor)*minor;i<=end;i+=minor){
       const px=mark(i),major=i%step===0;
       line(px,top-(major?7:4),px,top,major?'#929297':'#626267');
       line(px,top,px,h,major?'#ffffff13':'#ffffff05');
       if(major){
         const width=g.measureText(i).width;
-        if(play===null||Math.abs(px-play)>width/2+22)text(i,px-width/2,16,'#bfc0c4');
+        if(px>=left+width/2&&px<=w-width/2&&(play===null||Math.abs(px-play)>width/2+22))text(i,px-width/2,16,'#bfc0c4');
       }
     }
     line(0,top-.5,w,top-.5,'#171718');
@@ -259,7 +267,13 @@ export function mountSheet(ctx,s,groups){
     line(px,top-4,px,h,'#69a6ed',1.5);
     g.fillStyle='#477abd';g.beginPath();g.roundRect(bx,2,box,21,4);g.fill();
     g.beginPath();g.moveTo(px-5,22);g.lineTo(px,28);g.lineTo(px+5,22);g.fill();
-    text(here,px-g.measureText(here).width/2,17,'#fff');
+    text(here,bx+(box-g.measureText(here).width)/2,17,'#fff');
+  }
+  function shadeOutside(context,height,first,last,color,y=0){
+    const a=clamp(x(first),left,w),b=clamp(x(last),left,w);
+    context.fillStyle=color;
+    context.fillRect(left,y,a-left,height-y);
+    context.fillRect(b,y,w-b,height-y);
   }
   let waveKey,previousAudio;
   function drawWave(){
@@ -286,6 +300,7 @@ export function mountSheet(ctx,s,groups){
         c.fillRect(x(a.start)+i*scale,lane*(row+.5)-amp,Math.max(1,scale),1+2*amp);
       }
     });
+    shadeOutside(c,height,s.clip.start,s.clip.end,'#0005');
   }
   wave.onpointerdown=e=>{if(e.button===0)s.seek(inverse(e.offsetX));};
   function draw(reason){
@@ -296,13 +311,12 @@ export function mountSheet(ctx,s,groups){
     }
     g.setTransform(ratio,0,0,ratio,0,0);g.font='12px system-ui';
     const token=[s.document?.id,s.clip.start,s.clip.end].join('/');
-    if(token!==limits){range={start:s.clip.start,end:s.clip.end};limits=token;drag=null;}
+    if(token!==limits){range=fitWindow(s.clip);limits=token;drag=null;}
     if(reason==='frame'&&!visible(s.frame)&&!drag){
       range=moveWindow(s.clip,range,s.frame-Math.round((range.end+range.start)/2));
     }
-    const pad=Math.max(18,Math.ceil(g.measureText(range.end).width/2)+8);
-    left=graph?Math.min(76,w*.25):pad;
-    span=Math.max(1,w-left-pad)/Math.max(1,range.end-range.start);
+    left=graph?Math.min(76,w*.25):0;
+    span=(w-left)/(range.end-range.start);
     drawWave();syncList(reason==='all');handles=[];points=[];
     const here=drag?.n!=null?drag.next:s.frame;
     rect(0,0,w,h,'#212122');
@@ -312,9 +326,14 @@ export function mountSheet(ctx,s,groups){
     });
     g.restore();
     ruler(here);
+    shadeOutside(g,h,s.clip.start,s.clip.end,'#0005',top);
+    for(const edge of [s.clip.start,s.clip.end])if(visible(edge)){
+      const px=Math.floor(x(edge))+.5;
+      line(px,top-4,px,h,'#87b5d75c');
+    }
     if(s.clip.preview){
       const [a,b]=s.clip.preview;
-      rect(0,top,x(a),h,'#0005');rect(x(b),top,w-x(b),h,'#0005');
+      shadeOutside(g,h,a,b,'#0004',top);
       rect(x(a),top-2,x(b)-x(a),2,'#e3ab57');
     }
     g.save();g.beginPath();g.rect(0,top,w,h-top);g.clip();
@@ -361,26 +380,32 @@ export function mountSheet(ctx,s,groups){
     }
     playhead(here);status();
   }
-  canvas.onwheel=e=>{
+  plot.onwheel=e=>{
     e.preventDefault();
     if(!range||drag)return;
-    const dx=e.shiftKey?e.deltaY:e.deltaX;
-    if(e.shiftKey||Math.abs(dx)>Math.abs(e.deltaY)){
-      range=moveWindow(s.clip,range,dx/span);hover=null;draw();
+    const unit=e.deltaMode===1?16:e.deltaMode===2?w:1;
+    const horizontal=Math.abs(e.deltaX)>Math.abs(e.deltaY);
+    if(!e.ctrlKey&&(e.shiftKey||horizontal)){
+      const dx=horizontal?e.deltaX:e.deltaY;
+      range=moveWindow(s.clip,range,dx*unit/span);hover=null;draw();
     }else if(e.deltaY){
-      scale(e.deltaY<0?1.25:.8,clamp((e.offsetX-left)/(span*Math.max(1,range.end-range.start)),0,1));
+      const delta=e.deltaY*unit*(e.ctrlKey?4:1);
+      scale(1.25**clamp(-delta/100,-3,3),anchorAt(e.offsetX));
     }
   };
   canvas.onkeydown=e=>{if(e.key==='Home'){e.preventDefault();fit();}};
-  canvas.onauxclick=e=>{if(e.button===1)e.preventDefault();};
+  plot.onauxclick=e=>{if(e.button===1)e.preventDefault();};
   const hit=(p,px,py)=>Math.hypot(px-p.px,py-p.py)<=8;
+  plot.addEventListener('pointerdown',e=>{
+    if(e.button!==1||!range||drag||s.exporting)return;
+    e.preventDefault();canvas.setPointerCapture(e.pointerId);canvas.focus();s.stop();hover=null;
+    drag={pan:e.clientX,y:e.clientY,scroll:list.scrollTop,range,span,anchor:e.ctrlKey?anchorAt(e.offsetX):null};
+    canvas.style.cursor=e.ctrlKey?'ew-resize':'grabbing';
+  },true);
   canvas.onpointerdown=e=>{
     if(s.exporting||!range||e.button===2||drag)return;
     const {offsetX:px,offsetY:py}=e;
     canvas.setPointerCapture(e.pointerId);canvas.focus();s.stop();hover=null;
-    if(e.button===1){
-      e.preventDefault();drag={pan:px,range};canvas.style.cursor='grabbing';return;
-    }
     if(py>h-18){
       const m=s.clip.markers?.find(m=>Math.abs(x(m.frame)-px)<=8);
       if(m){s.seek(m.frame);return;}
@@ -436,10 +461,18 @@ export function mountSheet(ctx,s,groups){
       drag.handle=[clamp((e.offsetX-drag.baseX)/drag.width,.001,.5),(drag.baseY-e.offsetY)*drag.scalar];
       draw();return;
     }
-    if(drag.pan!=null){range=moveWindow(s.clip,drag.range,(drag.pan-e.offsetX)/span);draw();return;}
+    if(drag.pan!=null){
+      const dx=e.clientX-drag.pan;
+      if(drag.anchor!=null)range=frameWindow(s.clip,drag.range,2**(dx/180),drag.anchor);
+      else{
+        range=moveWindow(s.clip,drag.range,-dx/drag.span);
+        if(!graph)list.scrollTop=drag.scroll+drag.y-e.clientY;
+      }
+      draw();return;
+    }
     if(drag.ease){drag.ease[drag.j]=clamp((e.offsetY-drag.low)/(drag.high-drag.low),0,1);draw();}
     else if(drag.n!=null){
-      drag.next=snapFrame(inverse(e.offsetX),s.clip,e.altKey?'off':s.snap,s.frame,9/span);
+      drag.next=snapFrame(clamp(inverse(e.offsetX),s.clip.start,s.clip.end),s.clip,e.altKey?'off':s.snap,s.frame,9/span);
       if(drag.scalar&&s.selection.size===1){
         const [,,min,max]=groups[s.current.kind].find(([,i])=>i===component);
         drag.value=clamp(drag.initial+(drag.py-e.offsetY)*drag.scalar,min,max);

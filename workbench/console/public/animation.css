@@ -20,7 +20,7 @@
 #workspace .area-header .motion-bar button.motion-output{
   display:flex;align-items:center;gap:5px;padding:0 9px;margin-left:4px;background:#414143;
 }
-.motion-output svg,.motion-zoom svg,.motion-empty svg,.motion-track svg,.motion-search svg{width:16px;height:16px;flex:none}
+.motion-output svg,.motion-zoom svg,.motion-track svg,.motion-search svg{width:16px;height:16px;flex:none}
 .motion-body{display:flex;min-height:0;flex:1;--motion-side:clamp(142px,16%,224px);--motion-row:27px;--motion-ruler:29px}
 .motion-side{display:flex;flex:none;flex-direction:column;width:var(--motion-side);background:#282829;border-right:1px solid #131314}
 .motion-search{display:flex;align-items:center;flex:none;gap:5px;padding:3px 8px;height:var(--motion-ruler);background:#303031;border-bottom:1px solid #171718;color:#aaa}
@@ -44,21 +44,13 @@
 .motion-none{padding:12px;font-size:12px;color:#aaa}
 .motion-plot{position:relative;min-width:0;flex:1}
 .motion-sheet{display:block;width:100%;height:100%;position:absolute;inset:0;outline:none;touch-action:none;cursor:crosshair}
-#workspace button.motion-empty{
-  position:absolute;left:50%;top:calc(50% + 23px);transform:translate(-50%,-50%);
-  display:flex;align-items:center;gap:5px;border:0;box-shadow:none;background:#303032;color:#c6c6c9;
-  padding:6px 11px;font-size:12px;border-radius:5px;
-}
-#workspace button.motion-empty:hover{background:#424244;color:#fff}
-#workspace button.motion-empty[hidden],.motion-bar [hidden]{display:none}
-.motion-plot{container-type:size}
-@container (max-height:112px){#workspace button.motion-empty{display:none}}
+.motion-bar [hidden]{display:none}
 .motion-foot{padding:0 8px 0 10px;min-height:24px;color:#c3c3c6;background:#2b2b2c;font:12px system-ui;flex:none;gap:14px;border-top:1px solid #161617}
 .motion-clock{font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:pre}
 .motion-clock.missing{color:#ecb369}
 .motion-help{margin-left:auto;gap:12px}
 .motion-help>span{gap:5px}
-.motion-foot kbd,.motion-empty kbd{background:#1d1d1e;font:11px system-ui;border:0;border-radius:3px;min-width:16px;text-align:center;padding:1px 4px;color:#ddd}
+.motion-foot kbd{background:#1d1d1e;font:11px system-ui;border:0;border-radius:3px;min-width:16px;text-align:center;padding:1px 4px;color:#ddd}
 .motion-zoom{gap:2px}
 #workspace .motion-zoom button{display:grid;place-items:center;color:#c8c8ca;height:20px;min-height:0;min-width:22px;background:none;padding:0 3px;font:14px system-ui;border:0;box-shadow:none}
 #workspace .motion-zoom button:nth-child(2){font-size:11px;min-width:44px;font-variant-numeric:tabular-nums}

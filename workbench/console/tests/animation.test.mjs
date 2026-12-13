@@ -1,23 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
-import {frameWindow,moveWindow} from '../public/animation-sheet.mjs';
+import {fitWindow,frameWindow,moveWindow} from '../public/animation-sheet.mjs';
 import {channelKey,arrangeKeys,splitKeys,keyId} from '../public/animation-keys.mjs';
 import {applyProjectRender,sampleAnimation,animationFrames,animationCurve,restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
 import {drawPose,animatedLights} from '../public/animation-view.mjs';
 import {keyed,blankClip} from '../public/animation-session.mjs';
 import {leaves,workspacePreset} from '../public/workspace-state.mjs';
 
-test('timeline zoom anchors the pointer and pan stops at both clip edges',()=>{
+test('timeline navigation preserves fractional anchors beyond both clip edges',()=>{
   const clip={start:1,end:121};
   const zoom=frameWindow(clip,clip,2,.25);
   assert.deepEqual(zoom,{start:16,end:76});
-  assert.deepEqual(moveWindow(clip,zoom,-300),{start:1,end:61});
-  assert.deepEqual(moveWindow(clip,zoom,300),{start:61,end:121});
-  assert.deepEqual(frameWindow(clip,zoom,.1,.75),clip);
-  assert.deepEqual(frameWindow(clip,clip,100,1),{start:117,end:121});
+  assert.deepEqual(moveWindow(clip,zoom,-300),{start:-284,end:-224});
+  assert.deepEqual(moveWindow(clip,zoom,300),{start:316,end:376});
+  assert.deepEqual(moveWindow(clip,zoom,.125),{start:16.125,end:76.125});
+  assert.deepEqual(frameWindow(clip,zoom,.1,.75),{start:-389,end:211});
+  assert.deepEqual(frameWindow(clip,clip,100,1),{start:119,end:121});
+  const home=fitWindow(clip);
+  assert(home.start<clip.start&&home.end>clip.end);
+  const anchor=.217,at=r=>r.start+(r.end-r.start)*anchor;
+  const out=frameWindow(clip,home,.65,anchor);
+  assert(Math.abs(at(out)-at(home))<1e-9);
+  assert(Math.abs(frameWindow(clip,out,1/.65,anchor).start-home.start)<1e-9);
   const single={start:0,end:0};
-  assert.deepEqual(frameWindow(single,single,2,.5),single);
+  assert.deepEqual(frameWindow(single,single,2,.5),{start:-2,end:2});
+  assert.deepEqual(clip,{start:1,end:121});
 });
 
 const insert=(clip,target,frame,v)=>keyed(clip,target,{frame,values:v,interpolation:'linear'});
@@ -36,6 +44,9 @@ test('key replacement, saved clip and curve share the sampling kernel',()=>{
   assert.deepEqual(paint.animation,b);
   assert.equal(sampleAnimation(b,6)[0].values[0],.5);
   assert.deepEqual(animationCurve({...b,end:11},0,3),[0,.5,1]);
+  assert.deepEqual(animationCurve(b,0,5,[-4,16]),[0,0,.5,1,1]);
+  assert.deepEqual(animationCurve(b,0,3,[3.5,8.5]),[.25,.5,.75]);
+  assert.throws(()=>animationCurve(b,0,3,[4,-4]));
   assert.deepEqual(restoreArchivedPaint(paint).animation,b);
   assert.throws(()=>applyProjectRender(paint,{op:'animation',clip:{...b,fps:0}}));
   assert.throws(()=>sampleAnimation(insert(b,target,2,[1.1]),2));
