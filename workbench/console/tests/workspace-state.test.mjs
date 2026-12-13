@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {area,split,leaves,validateLayout,workspacePreset,splitArea,changeEditor,joinAreas,joinable,adjacentAreas,swapAreas,areaRects,migrateLayerEditors,workspaceLayoutFile,parseWorkspaceLayoutFile,adoptWorkspaceLayouts} from '../public/workspace-state.mjs';
+import {area,split,leaves,validateLayout,workspacePreset,splitArea,changeEditor,closeArea,joinAreas,joinable,adjacentAreas,swapAreas,areaRects,migrateLayerEditors,workspaceLayoutFile,parseWorkspaceLayoutFile,adoptWorkspaceLayouts} from '../public/workspace-state.mjs';
 import {createProjectState} from '../public/project-state.mjs';import {createEditorRegistry} from '../public/editor-registry.mjs';
 import {createViewportProjectViews} from '../public/viewport-project-views.mjs';
 import {cameraGuideMode,cameraGuideModes} from '../public/render-camera-frame.mjs';
@@ -65,6 +65,21 @@ test('split preserves editor views without aliasing; merge works across original
   assert.ok(joinable(quadrants,'tl').some(n=>n.id==='tr'));const original=JSON.stringify(quadrants),merged=joinAreas(quadrants,'tl','tr');
   assert.equal(leaves(merged).length,3);const top=areaRects(merged).find(r=>r.area.id==='tl');assert.equal(top.w,1);assert.equal(top.h,.5);assert.equal(JSON.stringify(quadrants),original);
   assert.throws(()=>joinAreas(quadrants,'tl','br'),/相邻/);
+});
+test('closing an area expands its sibling without losing nested layouts or editor state',()=>{
+  const view=area('viewport','view'),layers=area('layers','layers',{scroll:20}),props=area('properties','props');
+  const side=split('y',layers,props,.4),tree=split('x',view,side,.7);
+  const expanded=closeArea(tree,'view');
+  assert.deepEqual(expanded,side);
+  assert.equal(expanded.first,layers);
+  assert.equal(expanded.second,props);
+  const reduced=closeArea(tree,'props');
+  assert.equal(reduced.ratio,.7);
+  assert.equal(reduced.second,layers);
+  assert.equal(closeArea(reduced,'layers'),view);
+  assert.equal(leaves(tree).length,3);
+  assert.throws(()=>closeArea(view,'view'),/至少保留一个区域/);
+  assert.throws(()=>closeArea(tree,'missing'),/编辑器区域/);
 });
 test('area swaps keep editor identity and state while moving into existing rectangles',()=>{
   const view=area('viewport','view',{camera:{eye:[1,2,3]}}),nodes=area('shader','nodes',{zoom:.63});

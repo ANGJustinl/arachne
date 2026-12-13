@@ -1,4 +1,4 @@
-import {editorNames,workspacePreset,validateLayout,leaves,findNode,replaceNode,area,split,splitArea,changeEditor,joinAreas,areaRelations,swapAreas,migrateLayerEditors,workspaceNames,workspaceLayoutFile,parseWorkspaceLayoutFile,adoptWorkspaceLayouts} from './workspace-state.mjs';
+import {editorNames,workspacePreset,validateLayout,leaves,findNode,replaceNode,area,split,splitArea,changeEditor,closeArea,joinAreas,areaRelations,swapAreas,migrateLayerEditors,workspaceNames,workspaceLayoutFile,parseWorkspaceLayoutFile,adoptWorkspaceLayouts} from './workspace-state.mjs';
 import {dragWorkspaceCorner,dragWorkspaceDivider,stepWorkspaceDivider,workspaceDividerBorder} from './uv-selection-geometry.mjs';
 import {areaIcons,areaCaptions,chromeMenu,openChromeMenu} from './area-chrome.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
@@ -168,7 +168,12 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
       }
     });
     const maximizeItem=item('最大化区域',()=>maximize(id),'maximize'),shortcut=el('kbd','','Ctrl Space');shortcut.setAttribute('aria-hidden','true');maximizeItem.append(shortcut);
-    menu.addEventListener('toggle',()=>{maximizeItem.hidden=maximized===id;});
+    const closeItem=item('关闭区域',()=>mutate(tree=>closeArea(tree,id)),'close');
+    menu.addEventListener('toggle',()=>{
+      maximizeItem.hidden=maximized===id;
+      closeItem.disabled=layouts[name].kind==='area';
+      closeItem.title=closeItem.disabled?'至少保留一个区域':'关闭当前区域，由相邻区域补位';
+    });
     menu.append(summary,content);chromeMenu(menu,content);return menu;
   }
   function maximize(id){

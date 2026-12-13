@@ -35,6 +35,35 @@ impl Node {
         }
     }
 
+    // Collapse only the removed leaf's parent, preserving the sibling's internal splits.
+    fn without_area(self, target: &str) -> Option<Self> {
+        match self {
+            Self::Area { ref id } if id == target => None,
+            Self::Area { .. } => Some(self),
+            Self::Split {
+                id,
+                axis,
+                ratio,
+                first,
+                second,
+            } => {
+                let Some(first) = first.without_area(target) else {
+                    return Some(*second);
+                };
+                let Some(second) = second.without_area(target) else {
+                    return Some(first);
+                };
+                Some(Self::Split {
+                    id,
+                    axis,
+                    ratio,
+                    first: Box::new(first),
+                    second: Box::new(second),
+                })
+            }
+        }
+    }
+
     fn swap_ids(&mut self, a: &str, b: &str) {
         match self {
             Self::Area { id } if id == a => b.clone_into(id),
@@ -285,6 +314,9 @@ enum Action {
     Neighbors {
         id: String,
     },
+    Close {
+        id: String,
+    },
     Join {
         keep: String,
         remove: String,
@@ -332,6 +364,10 @@ pub(super) fn process(input: &[u8]) -> Result<Value, &'static str> {
                 }
             }
             Ok(json!({"adjacent":adjacent,"fullEdge":full_edge}))
+        }
+        Action::Close { id } => {
+            tree.leaf_mut(&id).ok_or("请选择要关闭的编辑器区域")?;
+            Ok(json!(tree.without_area(&id).ok_or("至少保留一个区域")?))
         }
         Action::Join { keep, remove } => {
             let invalid = "只能合并共享完整边的相邻区域";

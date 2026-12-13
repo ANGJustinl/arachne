@@ -20,6 +20,7 @@ export const areaIcons={
   library:svg('<rect x="2.8" y="3.2" width="6" height="6" rx="1.2" fill="currentColor"/><rect x="11.2" y="3.2" width="6" height="6" rx="1.2"/><rect x="2.8" y="11.6" width="6" height="5.2" rx="1.2"/><rect x="11.2" y="11.6" width="6" height="5.2" rx="1.2"/>'),
   console:svg('<rect x="2.5" y="4.1" width="15" height="11.8" rx="1.7"/><path d="m5.7 7.6 2.5 2.3-2.5 2.3M10.5 12.2h3.7"/>'),
   maximize:workspaceIcons.orthographic,
+  close:svg('<path d="M4.5 4.5l11 11m0-11-11 11"/>'),
   restore:svg('<path d="M3 8h5V3m9 9h-5v5M8 8 3 3m9 9 5 5"/>'),
   collection:svg('<path d="M3 7h14v9H3ZM6 7V4h8v3M3 10h14M8 12h4"/>'),
   pause:svg('<path d="M7 5v10m6-10v10" stroke-width="2.5"/>'),
