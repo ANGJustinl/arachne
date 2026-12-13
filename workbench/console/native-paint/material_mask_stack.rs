@@ -1,6 +1,7 @@
 //! Replay the authored material mask stack over one tile of registered UVs.
 
 mod spatial;
+mod adjust;
 mod ink;
 mod weather;
 use crate::mask::{replay_material_mask, Mask};
@@ -72,6 +73,10 @@ enum Edge {
 enum Op {
     Fill { value:f32, color:String },
     Paint { brushes:Vec<ink::Stroke> },
+    Hsl { hue: f32, saturation: f32, lightness: f32 },
+    GradientMap { shadows: String, midtones: String, highlights: String, midpoint: f32 },
+    ReplaceColor { from: String, to: String, tolerance: f32, softness: f32 },
+    DirectionalBlur { radius: usize, angle: f32 },
     Blur { radius: usize },
     Sharpen { radius: usize, amount: f32 },
     Dilate { radius: usize },
@@ -175,6 +180,10 @@ impl MaskPlan {
             // Color effects only edit the layer's own coverage. Erasing in a
             // paint effect reveals the result of the preceding operations.
             match &effect.op {
+                Op::Hsl {..} | Op::GradientMap {..} | Op::ReplaceColor {..} => {
+                    adjust::apply(&effect.op, rgba, effect.opacity as f32);
+                    continue;
+                }
                 Op::Levels {settings} => {
                     let component = match effect.channel.as_deref() {
                         Some("red") => Some(0), Some("green") => Some(1), Some("blue") => Some(2), _ => None,
@@ -221,8 +230,8 @@ impl MaskPlan {
         Ok(())
     }
 
-    pub(crate) fn levels_only(&self) -> bool {
-        self.effects.iter().all(|e| matches!(e.op, Op::Levels { .. }))
+    pub(crate) fn pointwise_only(&self) -> bool {
+        self.effects.iter().all(|e| matches!(e.op, Op::Levels { .. } | Op::Hsl {..} | Op::GradientMap {..} | Op::ReplaceColor {..}))
     }
 
     pub(crate) fn active(&self) -> bool {
@@ -589,7 +598,8 @@ fn effect_field<T: Coverage>(
     let source = match *op {
         Op::Fill {value,..} => Field::Single(vec![value;ids.len()]),
         Op::Paint {..} => return None, // uses per-texel alpha in stack()
-        Op::Blur { .. } | Op::Sharpen { .. } | Op::Dilate { .. }
+        Op::Hsl {..} | Op::GradientMap {..} | Op::ReplaceColor {..} => return None,
+        Op::DirectionalBlur { .. } | Op::Blur { .. } | Op::Sharpen { .. } | Op::Dilate { .. }
         | Op::Erode { .. } | Op::Outline { .. } => {
             Field::Single(spatial::filter(op, current, ids, scene.atlas_count)?)
         }

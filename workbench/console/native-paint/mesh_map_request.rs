@@ -40,7 +40,8 @@ pub(crate) enum Plan {
         image: String,
         layer_id: Option<String>,
         mode: String,
-        color: Option<String>,
+        colors: Vec<String>,
+        tolerance: u8,
     },
 }
 
@@ -49,7 +50,7 @@ pub(crate) fn validate(operation: &str, request: &Value) -> Result<Plan, &'stati
     let allowed: &[&str] = match operation {
         "mesh-normal" => &["revision", "resolution", "front", "rear", "createLayer"],
         "mesh-bake" => &["revision", "resolution", "idSource"],
-        "mesh-mask" => &["revision", "image", "layerId", "mode", "color"],
+        "mesh-mask" => &["revision", "image", "layerId", "mode", "color", "colors", "tolerance"],
         _ => return Err("不支持的属性"),
     };
     if !request
@@ -98,22 +99,28 @@ pub(crate) fn validate(operation: &str, request: &Value) -> Result<Plan, &'stati
         _ => {
             let image = request["image"].as_str().ok_or(MASK)?;
             let mode = request["mode"].as_str().ok_or(MASK)?;
-            let color = request["color"].as_str();
-            if !matches!(mode, "cavity" | "convex" | "concave" | "id")
-                || mode == "id"
-                    && !color.is_some_and(|color| {
-                        color.len() == 7
-                            && color.starts_with('#')
-                            && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-                    })
-            {
-                return Err(MASK);
-            }
+            let (colors, tolerance) = match mode {
+                "id" => {
+                    let colors: Vec<String> = match (request.get("colors"), request.get("color")) {
+                        (Some(list), None) => serde_json::from_value(list.clone()).map_err(|_| MASK)?,
+                        (None, Some(single)) => vec![single.as_str().ok_or(MASK)?.to_owned()],
+                        _ => return Err(MASK),
+                    };
+                    let tolerance = match request.get("tolerance") {
+                        Some(n) => u8::try_from(n.as_u64().ok_or(MASK)?).map_err(|_| MASK)?,
+                        None => 0,
+                    };
+                    crate::id_selection::Selection::new(&colors, tolerance)?;
+                    (colors, tolerance)
+                }
+                "cavity" | "convex" | "concave" => (vec![], 0),
+                _ => return Err(MASK),
+            };
             Plan::MeshMask {
                 image: image.into(),
                 layer_id: request["layerId"].as_str().map(str::to_owned),
                 mode: mode.into(),
-                color: color.map(str::to_owned),
+                colors, tolerance,
             }
         }
     })

@@ -699,8 +699,20 @@
       <button type="button" data-bake>烘焙 AO、曲率和 ID</button>
       <label>提取范围<select name="mode"><option value="cavity">积灰 · AO 暗部</option><option value="convex">露漆 · 凸边</option><option value="concave">凹槽 · 凹边</option><option value="id">分色 · 颜色 ID</option></select></label>
       <label>来源贴图<select name="image"></select></label>
-      <img data-preview alt="网格贴图预览" hidden>
-      <label data-pick hidden>ID 颜色<input type="color" name="pick" value="#ffffff" title="点击 ID 贴图取色，或直接选择颜色"></label>
+      <div class="mesh-id-images">
+        <img data-preview alt="网格贴图预览" hidden>
+        <canvas hidden width="256" height="256" aria-label="所选 ID 蒙版预览"></canvas>
+      </div>
+      <div data-pick hidden>
+        <div class="mesh-id-controls">
+          <label>ID 颜色<input type="color" name="pick" value="#ffffff" title="选择颜色后点添加"></label>
+          <button type="button" data-add-id>添加</button>
+          <label>容差<input name="tolerance" type="range" min="0" max="255" value="0"></label>
+          <button type="button" data-clear-id>清空</button>
+        </div>
+        <div data-swatches aria-label="已选 ID 颜色"></div>
+        <small>点击左图累加取色，点色块移除。右图白色为选中区域。</small>
+      </div>
     </div>
     <footer class="paint-form-footer"><output role="status"></output><button class="primary" type="submit">应用到蒙版</button></footer>
   </form>

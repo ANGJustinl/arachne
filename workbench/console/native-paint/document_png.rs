@@ -890,6 +890,10 @@ fn mesh_mask_value(mode: u8, light: u8) -> u8 {
 
 /// Extract a grayscale mask from the default image of a mesh bake PNG.
 pub fn extract_mesh_mask(path: &Path, mode: &str, color: Option<&str>) -> Result<Vec<u8>, &'static str> {
+    extract_mesh_selection(path,mode,&color.into_iter().map(str::to_owned).collect::<Vec<_>>(),0)
+}
+
+pub(crate) fn extract_mesh_selection(path: &Path, mode: &str, colors: &[String], tolerance:u8) -> Result<Vec<u8>, &'static str> {
     let mode = match mode {
         "id" => 0,
         "cavity" => 1,
@@ -897,15 +901,7 @@ pub fn extract_mesh_mask(path: &Path, mode: &str, color: Option<&str>) -> Result
         "concave" => 3,
         _ => return Err("网格蒙版类型无效"),
     };
-    let mut rgb = [0; 3];
-    if mode == 0 {
-        let hex = color.and_then(|v| v.strip_prefix('#'))
-            .filter(|v| v.len() == 6 && v.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            .ok_or("网格蒙版颜色无效")?;
-        for (i, channel) in rgb.iter_mut().enumerate() {
-            *channel = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap();
-        }
-    }
+    let ids = (mode == 0).then(|| crate::id_selection::Selection::new(colors,tolerance)).transpose()?;
     let mut png = open_raster(path).map_err(|_| "无法读取网格贴图 PNG")?;
     let (width, height) = (png.info().width, png.info().height);
     if width == 0 || height == 0 || width > 8192 || height > 8192 {
@@ -914,8 +910,8 @@ pub fn extract_mesh_mask(path: &Path, mode: &str, color: Option<&str>) -> Result
     let mut mask = vec![MaybeUninit::uninit(); width as usize * height as usize];
     let table: [u8; 256] = std::array::from_fn(|i| mesh_mask_value(mode, i as u8));
     let pixel = |[r, g, b, a]: [u8; 4]| {
-        if mode == 0 {
-            255 * u8::from([r, g, b] == rgb && a != 0)
+        if let Some(selection) = &ids {
+            selection.mask([r,g,b,a])
         } else {
             // Keep the original integer luminance, including hidden RGB.
             table[luma_byte([r, g, b]) as usize]

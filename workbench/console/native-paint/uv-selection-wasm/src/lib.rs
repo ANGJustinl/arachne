@@ -90,6 +90,8 @@ mod render_material_plan;
 mod paint_fingerprint;
 mod thumbnail_preview;
 mod material_stack;
+#[path = "../../id_selection.rs"]
+mod id_selection;
 mod paint_stroke;
 mod model_aliases;
 mod model_binding;
@@ -454,6 +456,20 @@ mod wasm {
         let bytes = unsafe { std::slice::from_raw_parts(name, length) };
         let channel = if bytes.is_empty() { None } else { std::str::from_utf8(bytes).ok() };
         *out = super::live_textures::channel_format(channel, outline);
+    }
+
+    /// # Safety
+    /// Pixels and JSON occupy disjoint allocated ranges.
+    #[no_mangle]
+    pub unsafe extern "C" fn preview_mesh_ids(pixels: *mut [u8;4], count: usize, params: *const u8, len: usize) -> bool {
+        let bytes = unsafe { std::slice::from_raw_parts(params, len) };
+        let Ok((colors,tolerance)) = serde_json::from_slice::<(Vec<String>,u8)>(bytes) else { return false };
+        let Ok(ids) = super::id_selection::Selection::new(&colors,tolerance) else { return false };
+        for pixel in unsafe { std::slice::from_raw_parts_mut(pixels,count) } {
+            let level=ids.mask(*pixel);
+            *pixel=[level,level,level,255];
+        }
+        true
     }
 
     /// # Safety

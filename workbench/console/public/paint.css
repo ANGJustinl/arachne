@@ -651,3 +651,25 @@ body:has(#mask-editor.surface-mask[open]) #viewport canvas{cursor:crosshair}
 #mesh-map-dialog [data-pickable]{cursor:crosshair}
 :is(#mesh-map-dialog,#normal-bake-dialog) [hidden]{display:none}
 :is(#mesh-map-dialog,#normal-bake-dialog) output{flex:1;color:var(--chrome-text)}
+
+.material-gradient-strip{height:14px;border-radius:4px;margin:3px 0}
+.mesh-id-images,.mesh-id-controls,.mask-compare-channels,#mesh-map-dialog [data-swatches]{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#mesh-map-dialog .paint-form-footer{height:auto;min-height:44px}
+.mesh-id-images{justify-content:center;flex-wrap:nowrap}
+.mesh-id-images:has([data-preview][hidden]){display:none}
+#mesh-map-dialog .mesh-id-images :is([data-preview],canvas){width:min(48%,26dvh);height:auto;aspect-ratio:1}
+#mesh-map-dialog .mesh-id-controls label{display:flex;align-items:center;gap:6px}
+#mesh-map-dialog .mesh-id-controls .workspace-range-field{width:clamp(78px,24vw,147px)}
+#mesh-map-dialog [data-swatches]{margin:7px 0}
+#mesh-map-dialog [data-swatches] button{width:23px;height:23px;min-height:23px;padding:0;border:0;border-radius:5px}
+#mesh-map-dialog [data-swatches] button:hover::after{content:'×';color:#fff;text-shadow:0 1px 3px #000}
+#mesh-map-dialog small,.mask-comparison output{color:var(--chrome-text)}
+.mask-compare-channels button[aria-pressed=true]{background:var(--blue,#416fae);color:white}
+.mask-compare-split{--divider:50%;position:relative;width:min(100%,60dvh);aspect-ratio:1;justify-self:center;background:#141414}
+.mask-compare-split canvas,.mask-compare-split input{position:absolute;inset:0;width:100%;height:100%;margin:0}
+.mask-compare-split canvas+canvas{clip-path:inset(0 0 0 var(--divider))}
+.mask-compare-split input{opacity:0;cursor:ew-resize}
+.mask-compare-split::before,.mask-compare-split::after{content:'';position:absolute;z-index:1;left:var(--divider);transform:translateX(-50%);pointer-events:none}
+.mask-compare-split::before{width:2px;height:100%;background:white;box-shadow:0 0 3px #111}
+.mask-compare-split::after{content:'‹ ›';top:calc(50% - 13px);width:26px;text-align:center;line-height:26px;border-radius:50%;background:#eee;color:#161616}
+.mask-compare-split:focus-within::after{background:#9fc6ff}

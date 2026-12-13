@@ -11,7 +11,20 @@ import {paintAnchorSources} from '../public/paint-layer-tree.mjs';
 import {smartMaterialPlacement} from '../public/smart-material-placement.mjs';
 import {newMaskEffect} from '../public/paint-mask-effects.mjs';
 import {validateProjectPaint} from '../paint.mjs';
-import {applyMaterialLayers} from '../public/uv-selection-geometry.mjs';
+import {applyMaterialLayers,previewMeshIds} from '../public/uv-selection-geometry.mjs';
+import {planMeshMapOperation} from '../project-transaction.mjs';
+
+test('ID selection accepts legacy colors and shares tolerant multi-pick preview rules',()=>{
+ const plan=data=>planMeshMapOperation('mesh-mask',{image:'ids',mode:'id',...data});
+ const colors=['#ff4000','#0000ff'];
+ assert.deepEqual(plan({color:colors[0]}).colors,colors.slice(0,1));
+ assert.throws(()=>plan({colors:[]}));
+ assert.throws(()=>plan({colors,tolerance:256}));
+ const params=plan({colors,tolerance:2});
+ const image={data:Uint8ClampedArray.of(255,64,0,255, 2,2,255,255, 0,3,255,255, 0,0,255,0)};
+ previewMeshIds(image,params.colors,params.tolerance);
+ assert.deepEqual([...image.data.filter((_,i)=>i%4===0)],[255,255,0,0]);
+});
 
 test('effect drops use bottom-up order, skip unchanged slots and enforce the copy limit',()=>{
   assert.equal(effectDestination(3,0,2,true,false),2);
@@ -131,7 +144,7 @@ test('color filters and weathering masks validate independently and accept lower
  const base={color:'#283343',metallic:.1,roughness:.6};
  const common={visible:true,opacity:1,values:base,channels:{color:true,metallic:false,roughness:true}};
  const source={...common,id:'number',name:'编号',kind:'fill',anchorPoint:true,
-   layerEffects:['blur','sharpen','dilate','erode'].map(newMaskEffect)};
+   layerEffects:['blur','sharpen','dilate','erode','hsl','gradientMap','replaceColor','directionalBlur'].map(newMaskEffect)};
  const top={...common,id:'wear',name:'磨损',kind:'fill',maskEffects:[
    {...newMaskEffect('anchor'),source:source.id,channel:'coverage',blend:'replace'},
    ...['outline','chipping','rust','oil','dust'].map(newMaskEffect)]};
@@ -141,6 +154,16 @@ test('color filters and weathering masks validate independently and accept lower
  source.kind='decal';
  assert.deepEqual(paintAnchorSources(layers,top),[source]);
  source.kind='fill';
+ for(const [kind,key,value] of [['hsl','saturation',101],['gradientMap','midpoint',1],['replaceColor','from','red'],['directionalBlur','angle',181]]){
+   const filter=source.layerEffects.find(e=>e.kind===kind),original=filter[key];
+   filter[key]=value;
+   assert.throws(()=>validateProjectPaint(doc));
+   filter[key]=original;
+   top.maskEffects.push(filter);
+   if(kind==='directionalBlur')assert.deepEqual(validateProjectPaint(doc),[0,1]);
+   else assert.throws(()=>validateProjectPaint(doc),/颜色调整/);
+   top.maskEffects.pop();
+ }
  source.layerEffects[0].radius=1.5;
  assert.throws(()=>validateProjectPaint(doc),/参数无效/);
  source.layerEffects=[newMaskEffect('dust')];

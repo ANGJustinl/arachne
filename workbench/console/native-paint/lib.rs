@@ -277,6 +277,7 @@ mod tiff_word_fax;
 mod tiff_ycbcr;
 mod icc;
 mod icc_pixels;
+mod id_selection;
 mod mesh_ids;
 mod mesh_bake;
 mod mesh_map_request;

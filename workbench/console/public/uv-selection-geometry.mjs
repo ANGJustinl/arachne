@@ -1611,6 +1611,15 @@ function withKernelBytes(bytes,invoke){
   }finally{kernel.release(pointer,bytes.length);}
 }
 
+export function previewMeshIds(image,colors,tolerance){
+  return withKernelBytes(encoder.encode(JSON.stringify([colors,tolerance])),(params,len)=>
+    withKernelBytes(image.data,(ptr,size)=>{
+      if(!kernel.preview_mesh_ids(ptr,size/4,params,len))throw Error('ID 颜色或容差无效');
+      image.data.set(new Uint8Array(kernel.memory.buffer,ptr,size));
+      return image;
+    }));
+}
+
 function projectReply(entry,request,read,contents,tail){
   requireKernel();
   const input=encoder.encode(JSON.stringify(request));

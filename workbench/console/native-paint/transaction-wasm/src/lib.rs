@@ -20,6 +20,9 @@ mod registered_viewport;
 #[path = "../../mesh_map_request.rs"]
 mod mesh_map_request;
 #[cfg(target_arch = "wasm32")]
+#[path = "../../id_selection.rs"]
+mod id_selection;
+#[cfg(target_arch = "wasm32")]
 mod mesh_map_plan;
 #[cfg(target_arch = "wasm32")]
 mod model_cache;

@@ -127,7 +127,8 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             "fill":"填充效果", "paint":"绘制效果",
             "invert":"反相", "levels":"色阶", "height":"位置渐变", "facing":"表面朝向",
             "edgeWear":"边缘磨损", "surfaceNoise":"表面噪声", "anchor":"引用锚点",
-            "blur":"模糊", "sharpen":"锐化", "dilate":"膨胀", "erode":"腐蚀", "outline":"提取轮廓",
+            "hsl":"色相 / 饱和度（HSL）", "gradientMap":"渐变映射", "replaceColor":"颜色替换",
+            "directionalBlur":"方向模糊", "blur":"模糊", "sharpen":"锐化", "dilate":"膨胀", "erode":"腐蚀", "outline":"提取轮廓",
             "chipping":"斑驳掉漆", "rust":"锈蚀", "oil":"油污", "dust":"积灰"
         },
         "maskBlends":[["replace","替换"],["multiply","相乘"],["add","相加"],["subtract","相减"],["max","取大"],["min","取小"]],
@@ -146,6 +147,8 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             ]
         },
         "maskDefaults":{
+            "gradientMap":{"shadows":"#122039","midtones":"#bf7157","highlights":"#fff3cd","midpoint":0.5,"blend":"replace"},
+            "replaceColor":{"from":"#ff8000","to":"#3789da","tolerance":10,"softness":5,"blend":"replace"},
             "fill":{"value":1,"color":"#ffffff","blend":"replace"},
             "paint":{"brushes":[],"blend":"replace"},
             "levels":{"black":0.15,"white":0.85,"gamma":1,"outBlack":0,"outWhite":1,"blend":"replace"},
@@ -163,6 +166,13 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     for kind in ["blur","dilate","erode","outline"] {
         generators[kind] = json!([radius]);
     }
+    generators["directionalBlur"] = json!([radius,
+        {"key":"angle","label":"角度 (°)","value":0,"min":-180,"max":180,"step":"any","dragSpeed":1}]);
+    generators["hsl"] = json!([
+        {"key":"hue","label":"色相 (°)","value":0,"min":-180,"max":180,"step":"any","dragSpeed":1},
+        {"key":"saturation","label":"饱和度 (%)","value":0,"min":-100,"max":100,"step":"any","dragSpeed":0.5},
+        {"key":"lightness","label":"明度 (%)","value":0,"min":-100,"max":100,"step":"any","dragSpeed":0.5}
+    ]);
     generators["sharpen"] = json!([radius,
         {"key":"amount","label":"锐化强度","value":1,"min":0,"max":4,"step":"any"}]);
     let seed = generators["surfaceNoise"][3].clone();
@@ -276,6 +286,20 @@ fn check_mask_effects(effects: &Value) -> Result<(), &'static str> {
         let common = |key: &str| matches!(key, "kind" | "id" | "enabled" | "opacity" | "blend");
         let kind = effect["kind"].as_str().unwrap_or_default();
         match kind {
+            "gradientMap" => {
+                fields(effect, |key| common(key) || matches!(key,"shadows"|"midtones"|"highlights"|"midpoint"))?;
+                if !["shadows","midtones","highlights"].iter().all(|k|color(&effect[k]))
+                    || !in_range(&effect["midpoint"],0.01,0.99) {
+                    return Err("渐变颜色或中点无效");
+                }
+            }
+            "replaceColor" => {
+                fields(effect, |key| common(key) || matches!(key,"from"|"to"|"tolerance"|"softness"))?;
+                if !color(&effect["from"]) || !color(&effect["to"])
+                    || !in_range(&effect["tolerance"],0.,100.) || !in_range(&effect["softness"],0.,100.) {
+                    return Err("替换颜色或容差无效");
+                }
+            }
             "fill" => {
                 fields(effect, |key| common(key) || matches!(key,"value"|"color"))?;
                 if !unit(&effect["value"]) || !color(&effect["color"]) {
@@ -445,7 +469,7 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
     if let Some(effects) = layer.get("layerEffects") {
         check_mask_effects(effects)?;
         if kind == "group" || effects.as_array().unwrap().iter().any(|e| {
-            !matches!(e["kind"].as_str(), Some("blur" | "sharpen" | "dilate" | "erode" | "fill" | "paint" | "levels"))
+            !matches!(e["kind"].as_str(), Some("hsl" | "gradientMap" | "replaceColor" | "directionalBlur" | "blur" | "sharpen" | "dilate" | "erode" | "fill" | "paint" | "levels"))
                 || e["blend"] != "replace"
         }) {
             return Err("不支持的图层颜色效果或合成方式".into());
@@ -453,6 +477,9 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
     }
     if let Some(effects) = layer.get("maskEffects") {
         check_mask_effects(effects)?;
+        if effects.as_array().unwrap().iter().any(|e| matches!(e["kind"].as_str(),Some("hsl"|"gradientMap"|"replaceColor"))) {
+            return Err("颜色调整仅限图层效果".into());
+        }
         if effects.as_array().unwrap().iter().any(|e| e["kind"]=="levels" && e.get("channel").is_some()) {
             return Err("蒙版色阶只能调节灰度".into());
         }

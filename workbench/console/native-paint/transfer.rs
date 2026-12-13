@@ -73,6 +73,11 @@ macro_rules! sample_curve {
 sample_curve!(sample, f32);
 sample_curve!(sample_f64, f64);
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn encode_srgb(value: f32) -> f32 {
+    sample::<SRGB, true>(value, [0.0; 3])
+}
+
 pub(crate) fn decode_srgb64(value: f64) -> f64 {
     sample_f64::<SRGB, false>(value, [0.0; 3])
 }

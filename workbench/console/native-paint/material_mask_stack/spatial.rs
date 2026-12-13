@@ -12,7 +12,8 @@ enum Pass {
 
 pub(super) fn radius(op: &Op, side: usize) -> usize {
     let r = match *op {
-        Op::Blur { radius }
+        Op::DirectionalBlur { radius, .. }
+        | Op::Blur { radius }
         | Op::Sharpen { radius, .. }
         | Op::Dilate { radius }
         | Op::Erode { radius }
@@ -100,6 +101,48 @@ pub(super) fn filter<T: Coverage>(
     for (&id, &value) in ids.iter().zip(values) {
         source[id as usize - first] = value.into() as f32;
     }
+    if let Op::DirectionalBlur { angle, .. } = *op {
+        let (dy, dx) = angle.to_radians().sin_cos();
+        let offsets: Vec<_> = (1..=r)
+            .map(|i| {
+                (
+                    (dx * i as f32).round() as isize,
+                    (dy * i as f32).round() as isize,
+                )
+            })
+            .collect();
+        return Some(
+            ids.iter()
+                .map(|&id| {
+                    let i = id - first as isize;
+                    let w = side as isize;
+                    let (mut sum, mut n) = (source[i as usize], 1);
+                    for sign in [-1, 1] {
+                        let mut previous = i;
+                        for &(x, y) in &offsets {
+                            if !(0..w).contains(&(i % w + sign * x)) {
+                                break;
+                            }
+                            let at = i + sign * (x + w * y);
+                            if at == previous {
+                                continue;
+                            }
+                            let Some(&v) = source.get(at as usize) else {
+                                break;
+                            };
+                            if v.is_nan() {
+                                break;
+                            }
+                            sum += v;
+                            n += 1;
+                            previous = at;
+                        }
+                    }
+                    sum / n as f32
+                })
+                .collect(),
+        );
+    }
     let run = |mode| {
         let mut mid = vec![f32::NAN; source.len()];
         let mut result = vec![f32::NAN; source.len()];
@@ -138,6 +181,9 @@ mod tests {
         let mut x = [0f32; 25];
         x[12] = 1.;
         let run = |op, x: &[f32]| filter(&op, x, &ids, 25).unwrap();
+        let line = |angle| run(Op::DirectionalBlur { radius: 1, angle }, &x);
+        assert_eq!((line(0.)[11], line(0.)[7]), (1. / 3., 0.));
+        assert_eq!((line(90.)[11], line(90.)[7]), (0., 1. / 3.));
         let large = run(Op::Dilate { radius: 1 }, &x);
         assert_eq!(large.iter().sum::<f32>(), 9.);
         assert_eq!(run(Op::Erode { radius: 1 }, &large), x);

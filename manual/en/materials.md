@@ -37,6 +37,12 @@ Right-click a layer folder and choose 保存为智能材质. Double-click it in 
 
 **Channel levels**　Right-click a layer and choose 添加图层效果 → 色阶. Choose a channel such as roughness, set the input black and white points, adjust gamma and set the output range. Add separate effects for individual RGB components. Masks use grayscale levels. The histogram samples eligible UV texels in a 256 px isolated preview before the effect. Normal vectors are excluded.
 
+**Color adjustments and directional blur**　Right-click a color layer and choose 添加图层效果 for HSL, gradient mapping or color replacement. Map shadows, midtones and highlights separately. For replacement, set tolerance and feather the transition. Directional blur also works on masks. A 0° angle blurs horizontally, 90° vertically. Radius scales with texture resolution.
+
+**Select multiple IDs**　Bake object IDs under 蒙版 → 网格贴图 and select 分色 · 颜色 ID. Click the source to add up to 32 colors. Click a swatch to remove it. Tolerance sets the maximum difference per RGB component from 0 (exact) to 255. White in the right preview marks selected pixels. Transparent pixels are excluded. Applying replaces the grayscale map and keeps existing mask effects.
+
+**Compare masks**　Choose 蒙版对比 in mask properties, pick a channel and drag the divider. The left side shows the composite with the mask disabled and the right side shows it enabled. Previewing leaves the project unchanged.
+
 **Fill and paint**　Add a fill or paint effect to the color or mask stack. Fill sets a solid color or gray value. Click 视口绘制 to paint directly on the model. The eraser only removes strokes from this effect. Color effects operate within existing color coverage. Finish the UV layout first as effect strokes use the current UVs.
 
 Choose a channel above the stack and hover over a thumbnail for a larger preview. A dash indicates a disabled channel. All channels shows the first enabled channel on each layer. Switch between the layer and its mask in the inspector header.

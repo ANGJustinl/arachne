@@ -80,7 +80,7 @@ impl Layer {
         let mut ids = Vec::new();
         let mut rgba = Vec::new();
         // Pointwise corrections must not erase the other two channels in UV gutters.
-        let pointwise = filters.plan.levels_only();
+        let pointwise = filters.plan.pointwise_only();
         for (i, p) in isolated.iter().enumerate() {
             if !filters.input_only {
                 result[i][3..].copy_from_slice(&p[3..]);

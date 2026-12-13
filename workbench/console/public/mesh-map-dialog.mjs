@@ -1,3 +1,4 @@
+import {previewMeshIds} from './uv-selection-geometry.mjs';
 import {setSelectValue,syncSelectMenu} from './paint-select.mjs';
 import {isSelectionAsset} from './uv-selection-region.mjs';
 
@@ -6,15 +7,54 @@ export function createMeshMapDialog({read,api,refresh,assetUrl}){
   const {resolution,idSource,mode,image,pick}=form.elements;
   const bake=form.querySelector('[data-bake]'),apply=form.querySelector('[type=submit]');
   const preview=form.querySelector('img'),status=form.querySelector('output'),pickRow=form.querySelector('[data-pick]');
-  const group=()=>mode.value==='cavity'?'ao':mode.value==='id'?'id':'curvature';
+  const {tolerance}=form.elements,swatches=form.querySelector('[data-swatches]');
+  const resultCanvas=form.querySelector('canvas'),ctx=resultCanvas.getContext('2d',{willReadFrequently:true});
+  const add=form.querySelector('[data-add-id]'),clear=form.querySelector('[data-clear-id]');
+  const colors=new Set();
   let origin,layerId,controller,maps;
+  function updateMask(){
+    const size=resultCanvas.width;
+    ctx.fillStyle='#111';ctx.fillRect(0,0,size,size);
+    if(!preview.complete||!preview.naturalWidth||resultCanvas.hidden||!colors.size)return;
+    const ratio=size/Math.max(preview.naturalWidth,preview.naturalHeight);
+    const w=Math.max(1,Math.round(preview.naturalWidth*ratio)),h=Math.max(1,Math.round(preview.naturalHeight*ratio));
+    ctx.clearRect(0,0,size,size);
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(preview,Math.floor((size-w)/2),Math.floor((size-h)/2),w,h);
+    ctx.putImageData(previewMeshIds(ctx.getImageData(0,0,size,size),[...colors],Number(tolerance.value)),0,0);
+  }
+  function updateColors(){
+    swatches.replaceChildren();
+    for(const hex of colors){
+      const chip=document.createElement('button');
+      chip.type='button';chip.style.backgroundColor=hex;chip.title='移除 '+hex.toUpperCase();
+      chip.setAttribute('aria-label',chip.title);
+      chip.onclick=()=>{if(!controller){colors.delete(hex);updateColors();}};
+      swatches.append(chip);
+    }
+    apply.disabled=!!controller||!image.value||(mode.value==='id'&&!colors.size);
+    clear.disabled=!!controller||!colors.size;
+    updateMask();
+  }
+  function addColor(){
+    if(controller)return;
+    if(colors.size>=32&&!colors.has(pick.value)){status.textContent='最多可选 32 色';return;}
+    colors.add(pick.value);
+    updateColors();
+  }
+  add.onclick=addColor;
+  clear.onclick=()=>{colors.clear();updateColors();};
+  tolerance.oninput=updateMask;
+  preview.onload=updateMask;
+  const group=()=>mode.value==='cavity'?'ao':mode.value==='id'?'id':'curvature';
   function showPreview(){
     const id=image.value;
     preview.hidden=!id;
     if(id)preview.src=assetUrl(id);else preview.removeAttribute('src');
     pickRow.hidden=mode.value!=='id';
     preview.toggleAttribute('data-pickable',!pickRow.hidden);
-    apply.disabled=!id||!!controller;
+    resultCanvas.hidden=!id||pickRow.hidden;
+    colors.clear();updateColors();
   }
   function chooseMap(){
     const kind=group(),prefix={ao:'环境遮蔽 AO',curvature:'曲率',id:'ID.png'};
@@ -30,7 +70,7 @@ export function createMeshMapDialog({read,api,refresh,assetUrl}){
   }
   mode.onchange=chooseMap;image.onchange=showPreview;
   preview.onclick=event=>{
-    if(pickRow.hidden||!preview.complete||!preview.naturalWidth)return;
+    if(controller||pickRow.hidden||!preview.complete||!preview.naturalWidth)return;
     const rect=preview.getBoundingClientRect(),scale=Math.min(rect.width/preview.naturalWidth,rect.height/preview.naturalHeight);
     const x=Math.floor((event.clientX-rect.left-(rect.width-preview.naturalWidth*scale)/2)/scale);
     const y=Math.floor((event.clientY-rect.top-(rect.height-preview.naturalHeight*scale)/2)/scale);
@@ -41,6 +81,7 @@ export function createMeshMapDialog({read,api,refresh,assetUrl}){
     if(!a){status.textContent='这里没有有效的 ID';return;}
     pick.value='#'+[r,g,b].map(n=>n.toString(16).padStart(2,'0')).join('');
     status.textContent='已取样 '+pick.value.toUpperCase();
+    addColor();
   };
   async function execute(action,payload){
     if(controller)return;
@@ -48,7 +89,7 @@ export function createMeshMapDialog({read,api,refresh,assetUrl}){
       status.textContent='工程已变化，请重新打开网格贴图';return;
     }
     controller=new AbortController();
-    for(const field of [resolution,idSource,mode,image,pick,bake,apply])field.disabled=true;
+    for(const field of [resolution,idSource,mode,image,pick,tolerance,add,clear,bake,apply])field.disabled=true;
     status.textContent=action==='mesh-bake'?'正在烘焙网格贴图…':'正在提取蒙版…';
     try{
       const result=await api('/api/projects/'+origin.id+'/paint/'+action,{revision:origin.revision,...payload},controller.signal);
@@ -61,14 +102,14 @@ export function createMeshMapDialog({read,api,refresh,assetUrl}){
       status.textContent=controller.signal.aborted?'已取消':error.message;
     }finally{
       controller=null;
-      for(const field of [resolution,idSource,mode,image,pick,bake])field.disabled=false;
-      apply.disabled=!image.value;
+      for(const field of [resolution,idSource,mode,image,pick,tolerance,add,bake])field.disabled=false;
+      updateColors();
     }
   }
   bake.onclick=()=>execute('mesh-bake',{resolution:Number(resolution.value),idSource:idSource.value});
   form.onsubmit=event=>{
     event.preventDefault();
-    void execute('mesh-mask',{image:image.value,layerId,mode:mode.value,...(mode.value==='id'?{color:pick.value}:{})});
+    void execute('mesh-mask',{image:image.value,layerId,mode:mode.value,...(mode.value==='id'?{colors:[...colors],tolerance:Number(tolerance.value)}:{})});
   };
   const close=()=>{if(controller)controller.abort();else dialog.close();};
   form.querySelector('[data-close]').onclick=close;

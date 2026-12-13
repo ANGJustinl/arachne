@@ -14,6 +14,7 @@ import {compositionKey} from './text-input.mjs';
 import {connectPaintSettings,policyRevisionKey} from './paint-desktop-settings.mjs';
 import {setupProjectFiles} from './paint-project-files.mjs';
 import {textureExportPresets} from './texture-export-presets.mjs';
+import {compareMaterialMask} from './material-mask-compare.mjs';
 import {maskEffectLabels,maskEffectBlends,maskEffectBlendLabel,maskEffectLimit,maskGeneratorFields,newMaskEffect} from './paint-mask-effects.mjs';
 import {setupTaskMonitor} from './paint-task-monitor.mjs';
 import {filterSearch,searchTerms} from './search-picker.mjs';
@@ -98,8 +99,9 @@ function selectedEffectId(){
 }
 let paintTarget='material';
 const channelShortLabels={color:'色',metallic:'金',roughness:'粗',normal:'法',height:'高',emission:'发',alpha:'透',ao:'遮'};
-const colorFilterKinds=['blur','sharpen','dilate','erode'];
-const colorEffectKinds=['levels','fill','paint',...colorFilterKinds];
+const colorFilterKinds=['blur','directionalBlur','sharpen','dilate','erode'];
+const colorAdjustments=['hsl','gradientMap','replaceColor'];
+const colorEffectKinds=['levels',...colorAdjustments,'fill','paint',...colorFilterKinds];
 function layerEffectKinds(l){
   return l.channels?.color?colorEffectKinds:levelChannels(l).length?['levels']:[];
 }
@@ -959,6 +961,20 @@ function appendMaskEffectParameters(body,effect,label,mode,sources,change,numeri
     const source=sources.find(item=>item.id===effect.source);
     if(source)body.append(relationButton('定位来源 · '+source.name,()=>jumpMaterialLayer(source)));
     if(summary)summary.textContent=sources.find(layer=>layer.id===effect.source)?.name||summary.textContent;
+  }else if(effect.kind==='gradientMap'){
+    const strip=element('div');
+    strip.className='material-gradient-strip';
+    strip.style.background='linear-gradient(90deg in srgb-linear,'+effect.shadows+','+effect.midtones+' '+(100*effect.midpoint)+'%,'+effect.highlights+')';
+    body.append(strip,field('暗部','color',effect.shadows,shadows=>change({shadows})),
+      field('中间色','color',effect.midtones,midtones=>change({midtones})),
+      field('亮部','color',effect.highlights,highlights=>change({highlights})),
+      numeric('midpoint','中点',{min:.01,max:.99,dragSpeed:.005}),
+      button('反转渐变',()=>change({shadows:effect.highlights,highlights:effect.shadows,midpoint:Number((1-effect.midpoint).toFixed(8))})));
+  }else if(effect.kind==='replaceColor'){
+    body.append(field('源颜色','color',effect.from,from=>change({from})),
+      field('目标颜色','color',effect.to,to=>change({to})),
+      numeric('tolerance','容差 (%)',{min:0,max:100,dragSpeed:.5}),
+      numeric('softness','羽化 (%)',{min:0,max:100,dragSpeed:.5}));
   }else if(effect.kind==='levels'){
     if(color)body.append(field('色阶通道','select',effect.channel||'color',channel=>change({channel}),
       {choices:levelChannels(l,effect.channel||'color')}));
@@ -1010,7 +1026,7 @@ function renderEffectStack(form,l,editTarget,liveField,color=false){
       if(l.id===selected&&effectProp(paintTarget)===prop)activeEffect={layerId:l.id,effectId:effect.id,prop};
       if(!color&&kind==='paint'&&!hasLayerMask(l))return editTarget({maskEffects:[effect],maskBase:0,maskEnabled:true});
       return applyEffects([...effects,effect]);
-    },{choices:[['','添加效果…'],...Object.entries(maskEffectLabels).filter(([kind])=>!color||layerEffectKinds(l).includes(kind))]});
+    },{choices:[['','添加效果…'],...Object.entries(maskEffectLabels).filter(([kind])=>color?layerEffectKinds(l).includes(kind):!colorAdjustments.includes(kind))]});
     add.classList.add('mask-effects-add');add.firstChild.remove();header.append(add);
   }
   for(const [index,effect] of [...effects.entries()].reverse()){
@@ -1329,6 +1345,7 @@ function renderProperties(form=$('properties'),scope=null){
     if(!l.mask)mask.append(field('蒙版底色','select',String(l.maskBase??1),value=>editTarget({maskBase:Number(value)}),
       {choices:[['1','白色 · 显示'],['0','黑色 · 遮盖']]}));
     if(hasLayerMask(l))mask.append(field('使用蒙版','checkbox',l.maskEnabled!==false,maskEnabled=>editTarget({maskEnabled})));
+    if(hasLayerMask(l))mask.append(localButton('蒙版对比',()=>compareMaterialMask(doc,l)));
     mask.append(localButton('网格贴图…',()=>{if(!busy)meshMaps.open(l);}));
     mask.append(button('编辑图片蒙版…',()=>maskEditor.open(maskOptions(l))));
     mask.append(localButton(areaSystem?'在三维视口中绘制蒙版':workArea==='drawing'?'在画布上绘制蒙版':'在模型上绘制蒙版',()=>{

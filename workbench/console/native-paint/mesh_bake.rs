@@ -1,7 +1,7 @@
 //! Bake mesh maps from the registered UV samples used by material painting.
 
 use crate::asset_png::{stage_asset, Asset};
-use crate::document_png::{encode, extract_mesh_mask};
+use crate::document_png::{encode, extract_mesh_selection};
 use crate::glb_registration::{Hierarchy, Replay};
 use crate::glb_surface_cache::{load_surface_frames, member, ATLAS};
 use crate::material_mask::{bake_mesh_atlases, crease_angles};
@@ -356,15 +356,17 @@ pub fn prepare_mesh_operation(folder: &Path, mut output: impl Write) -> Result<(
                 serde_json::from_slice(&fs::read(folder.join("coverage.json"))?)?;
             (vec![("normal", "高模 · 切线法线".into())], Some(coverage))
         }
-        Plan::MeshMask { mode, color, .. } => {
+        Plan::MeshMask { mode, colors, tolerance, .. } => {
             let file = image_file.ok_or("请选择有效的网格贴图与取样方式")?;
-            let png = extract_mesh_mask(&file, &mode, color.as_deref())?;
+            let png = extract_mesh_selection(&file, &mode, &colors, tolerance)?;
             fs::write(folder.join("mask.png"), png)?;
+            let selection = if colors.len()==1 && tolerance==0 { colors[0].clone() }
+                else { format!("{} 色 ID · 容差 {tolerance}", colors.len()) };
             let name = match mode.as_str() {
                 "cavity" => "积灰",
                 "convex" => "凸边",
                 "concave" => "凹槽",
-                "id" => color.as_deref().ok_or("请选择有效的网格贴图与取样方式")?,
+                "id" => selection.as_str(),
                 _ => return Err("请选择有效的网格贴图与取样方式".into()),
             };
             (vec![("mask", format!("蒙版 · {name}"))], None)
