@@ -17,6 +17,8 @@ Choose one of the six templates on the welcome screen or under 文件 → 新建
 
 Choose 文件 → 打开最近的工程 and click a project name to switch. The menu lists up to 10 projects and marks the current one with a check. Reopening an older project moves it to the top even if you make no edits. Use 文件 → 打开工程 to search for older projects.
 
+Choose 清空最近记录 at the bottom of the submenu to clear the recent list here and on the welcome screen. The current project stays open. All projects and edited drafts remain available under 文件 → 打开工程.
+
 ## Find an object
 
 In Modeling, type a part name in the outliner on the right. For M-01, search for 右前 to find front-right leg parts. Expand the collection, select an object name and press `F` over the viewport to frame it.

@@ -266,7 +266,7 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
 
     func perform(_ command: String) {
         // Recent commands contain only a validated project ID, never the display name.
-        let allowed = ["newProject", "openProject", "openImageFile", "saveProjectCopy", "projectDetails", "importArchive", "searchCommands", "workspaceLayouts", "createBackup", "downloadBackup", "export", "history", "renderSettings", "renderTasks", "settings", "save", "undo", "redo", "cut", "copy", "paste", "selectAll", "copyMerged", "pasteInPlace"]
+        let allowed = ["newProject", "openProject", "clearRecentProjects", "openImageFile", "saveProjectCopy", "projectDetails", "importArchive", "searchCommands", "workspaceLayouts", "createBackup", "downloadBackup", "export", "history", "renderSettings", "renderTasks", "settings", "save", "undo", "redo", "cut", "copy", "paste", "selectAll", "copyMerged", "pasteInPlace"]
         guard allowed.contains(command) || projectTemplateCommands.contains(where: { $0.1 == command }) || recentCommands.contains(command), sameOrigin(webView.url) else { NSSound.beep(); return }
         webView.evaluateJavaScript("window.arachneNativeHost?.command('\(command)', {nativeEdit:true}) ?? false") { value, error in
             if value as? String == "native-text",

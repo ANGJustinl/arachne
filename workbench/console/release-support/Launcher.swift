@@ -178,6 +178,12 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
         if recentMenu.items.isEmpty {
             recentMenu.addItem(withTitle:"暂无最近的工程",action:nil,keyEquivalent:"").isEnabled=false
         }
+        recentMenu.addItem(.separator())
+        let clear=recentMenu.addItem(withTitle:"清空最近记录",action:#selector(nativeCommand(_:)),keyEquivalent:"")
+        clear.target=self
+        clear.representedObject="clearRecentProjects"
+        clear.isEnabled = !projects.isEmpty
+        clear.toolTip="只清空最近记录，保留所有工程"
     }
     @objc func nativeCommand(_ sender:NSMenuItem) {
         guard let action=sender.representedObject as? String else{return}

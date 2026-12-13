@@ -5,7 +5,7 @@ import {projectTemplates} from './project-templates.mjs';
 // through the same buttons, keyboard handlers and revision checks as the Web UI.
 const commands={
   ...Object.fromEntries(Object.keys(projectTemplates).map(key=>['newProject:'+key,'file-new-'+key])),
-  newProject:'new',openImageFile:'open-image-file',openProject:'open-projects',saveProjectCopy:'open-project-copy',projectDetails:'open-project-details',
+  clearRecentProjects:'clear-recent-projects',newProject:'new',openImageFile:'open-image-file',openProject:'open-projects',saveProjectCopy:'open-project-copy',projectDetails:'open-project-details',
   importArchive:'open-paint-import',searchCommands:'open-command-picker',workspaceLayouts:'open-workspace-layouts',createBackup:'create-paint-backup',downloadBackup:'download-paint-backup',
   export:'open-delivery',history:'open-history',renderTasks:'open-task-monitor',renderSettings:'open-render-settings',settings:'open-settings'};
 
@@ -52,7 +52,7 @@ export function createNativeWorkbench({window,document,status,flush,imageCommand
     if(!id||(modal&&modal.id!=='welcome-dialog'))return false;
     const element=document.getElementById(id);
     if(!element||element.disabled||element.hidden)return false;
-    modal?.close();
+    if(name!=='clearRecentProjects')modal?.close();
     element.click();return true;
   }
   function prepareToClose(){

@@ -83,6 +83,12 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
     }
     void refresh('',startup);
   }
+  window.addEventListener('arachne-recents-cleared',()=>{
+    ++request;
+    items.replaceChildren();
+    none.hidden=false;
+    if(!current()){resume.hidden=true;resume.onclick=null;resume.title='';}
+  });
   byId('open-welcome').onclick=()=>show();
   dialog.addEventListener('close',()=>{
     if(!dialog.open){request++;screen.append(card);}

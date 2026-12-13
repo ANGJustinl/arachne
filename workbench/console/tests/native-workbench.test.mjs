@@ -33,6 +33,14 @@ test('native recent commands require an enabled listed project and respect dialo
   assert.equal(f.bridge.command('openRecent:abc-123'),false);
   assert.deepEqual(f.calls,[id]);
 });
+test('clearing recent history uses its own command and is disabled when empty',()=>{
+  const f=fixture(),id='clear-recent-projects';
+  f.controls.set(id,{click(){f.calls.push(id);}});
+  assert.equal(f.bridge.command('clearRecentProjects'),true);
+  f.controls.get(id).disabled=true;
+  assert.equal(f.bridge.command('clearRecentProjects'),false);
+  assert.deepEqual(f.calls,[id]);
+});
 test('native template commands dispatch to the same six menu items',()=>{
   const f=fixture();
   for(const key of ['general','modeling','material','texture','drawing','product']){

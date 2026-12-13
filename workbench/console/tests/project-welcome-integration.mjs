@@ -34,6 +34,7 @@ try{
   const file=page.locator('.app-menus summary').filter({hasText:/^文件$/});
   const recentTrigger=page.locator('#file-recent-trigger'),recents=page.locator('#file-recent-options');
   const recentItems=recents.getByRole('menuitem');
+  const clearRecent=recents.getByRole('menuitem',{name:'清空最近记录',exact:true});
   const template=name=>card.getByRole('button',{name,exact:true}).click();
   const close=async dialog=>{
     await dialog.waitFor();
@@ -47,6 +48,7 @@ try{
   await file.click();await recentTrigger.press('ArrowRight');
   await recents.getByText('暂无最近的工程').waitFor();
   assert.ok(await recentItems.first().isDisabled());
+  assert.ok(await clearRecent.isDisabled());
   await file.click();
   assert.doesNotMatch(await card.innerText(),/…|\.{3}/);
   assert.equal(await card.locator('button svg').count(),await card.locator('button').count());
@@ -155,7 +157,7 @@ try{
   await page.waitForURL(direct);await ready.waitFor();
   await page.reload();await ready.waitFor();
   await file.click();await recentTrigger.hover();await recents.waitFor();
-  assert.deepEqual(await recentItems.allTextContents(),[title,'建模测试']);
+  assert.deepEqual(await recentItems.allTextContents(),[title,'建模测试','清空最近记录']);
   assert.equal(await recentItems.first().getAttribute('aria-current'),'true');
   await recents.getByRole('menuitem',{name:'建模测试'}).click();
   await page.waitForURL(modeling);await ready.waitFor();
@@ -219,7 +221,7 @@ try{
   assert.equal(await options.locator('button svg').count(),7);
   await recentTrigger.hover();await recents.waitFor();
   assert.equal(await options.isVisible(),false);
-  assert.deepEqual(await recentItems.allTextContents(),['产品副本',title,'建模测试']);
+  assert.deepEqual(await recentItems.allTextContents(),['产品副本',title,'建模测试','清空最近记录']);
   await page.locator('#file-import-trigger').hover();
   await recents.waitFor({state:'hidden'});
   await page.locator('#file-import-options').waitFor();
@@ -255,6 +257,32 @@ try{
   assert.ok(imported.ok,studio.error);
   assert.equal(studio.paint.renderLighting.lights.length,3);
   assert.ok(studio.paint.renderCamera);
+
+  await page.goto(direct);await ready.waitFor();
+  const catalog=async()=>await (await page.request.get(origin+'/api/projects')).json();
+  const before=await catalog(),active=await read();
+  await file.click();await recentTrigger.press('ArrowRight');
+  await clearRecent.click();
+  await recents.waitFor({state:'hidden'});
+  assert.equal(page.url(),direct);
+  assert.deepEqual(await read(),active);
+  assert.deepEqual(await catalog(),before);
+  await page.reload();await ready.waitFor();
+  await file.click();await recentTrigger.press('ArrowRight');
+  await recents.getByText('暂无最近的工程').waitFor();
+  assert.ok(await clearRecent.isDisabled());
+  await file.click();
+  await click('open-welcome');await page.locator('#welcome-none').waitFor();
+  assert.equal(await page.locator('#welcome-recent-items button').count(),0);
+  await click('welcome-open');
+  const all=page.locator('#open-project-dialog');
+  await all.getByText(title,{exact:true}).waitFor();
+  await all.getByText('建模测试',{exact:true}).click();
+  await page.waitForURL(modeling);await ready.waitFor();
+  await file.click();await recentTrigger.press('ArrowRight');
+  await recents.getByText('建模测试',{exact:true}).waitFor();
+  assert.deepEqual(await recentItems.allTextContents(),['建模测试','清空最近记录']);
+  console.log('清空最近记录、刷新后保持空列表、保留全部工程与重新打开通过');
   assert.deepEqual(errors,[]);
   console.log('开始界面通过首次启动、模板、新建、指定工程、会话恢复、文件入口、窄屏和失效链接检查');
 }finally{

@@ -8,32 +8,44 @@ function updatedAt(project){
 
 // A read-only visit should move a project up without touching the project file.
 const historyKey='arachne-recent-projects-v1';
-function visits(){
-  try{return new Map(JSON.parse(localStorage.getItem(historyKey)));}
-  catch{return new Map();}
+function historyState(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(historyKey));
+    // Older versions stored just the visit pairs and filled gaps from the catalog.
+    return {opened:new Map(Array.isArray(saved)?saved:saved?.visits),cleared:saved?.cleared===true};
+  }catch{return {opened:new Map(),cleared:false};}
 }
-export function rememberProjectOpen(id){
-  const opened=visits();
+function writeHistory(visits,cleared){
+  localStorage.setItem(historyKey,JSON.stringify({visits,cleared}));
+}
+export function rememberProjectOpen(id,restoring=false){
+  const {opened,cleared}=historyState();
+  if(cleared&&restoring)return;
   opened.delete(id);
   opened.set(id,Date.now());
-  try{localStorage.setItem(historyKey,JSON.stringify([...opened].slice(-100)));}catch{}
+  try{writeHistory([...opened].slice(-100),cleared);}catch{}
 }
 
-export function recentProjects(items){
-  const opened=visits(),time=p=>opened.get(p.id)||updatedAt(p);
-  return [...items].sort((a,b)=>time(b)-time(a)||a.name.localeCompare(b.name));
+function orderedProjects(items,recentOnly){
+  const {opened,cleared}=historyState(),time=p=>opened.get(p.id)||updatedAt(p);
+  const visible=recentOnly&&cleared?items.filter(p=>opened.has(p.id)):[...items];
+  return visible.sort((a,b)=>time(b)-time(a)||a.name.localeCompare(b.name));
 }
+export const recentProjects=items=>orderedProjects(items,true);
 
 export function setupRecentProjectMenu({list,current,open,canOpen,notice}){
   const options=document.getElementById('file-recent-options');
   const menu=options.closest('.paint-menu');
+  const clear=document.getElementById('clear-recent-projects'),divider=options.querySelector('hr');
   let request=0,last;
   async function refresh(){
     const token=++request;
     let projects=[],empty='暂无最近的工程';
     try{projects=recentProjects(await list()).slice(0,10);}
     catch{empty='工程列表暂时不可用';}
-    if(token!==request)return;
+    if(token===request)render(projects,empty);
+  }
+  function render(projects,empty='暂无最近的工程'){
     const entries=projects.map(p=>({id:p.id,name:p.name,current:p.id===current()}));
     const signature=JSON.stringify([entries,empty]);
     if(last===signature)return;
@@ -60,12 +72,25 @@ export function setupRecentProjectMenu({list,current,open,canOpen,notice}){
       button.type='button';button.setAttribute('role','menuitem');button.disabled=true;
       button.textContent=empty;rows.push(button);
     }
-    options.replaceChildren(...rows);
+    clear.disabled=!projects.length;
+    options.replaceChildren(...rows,divider,clear);
     if(focused)(document.getElementById(focused)||document.getElementById('file-recent-trigger')).focus();
     window.webkit?.messageHandlers?.arachne?.postMessage({type:'recentProjects',entries});
   }
+  clear.onclick=()=>{
+    try{writeHistory([],true);}
+    catch{notice('无法清空最近记录，请检查本地存储权限');return;}
+    ++request;
+    render([]);
+    window.dispatchEvent(new Event('arachne-recents-cleared'));
+  };
   menu.addEventListener('toggle',()=>{if(menu.open)void refresh();});
-  window.addEventListener('storage',event=>{if(event.key===historyKey)void refresh();});
+  window.addEventListener('storage',event=>{
+    if(event.key!==historyKey)return;
+    void refresh();
+    const {opened,cleared}=historyState();
+    if(cleared&&!opened.size)window.dispatchEvent(new Event('arachne-recents-cleared'));
+  });
   return refresh;
 }
 
@@ -134,7 +159,7 @@ export function setupProjectPicker({list,current,open,canOpen}){
     dialog.showModal();
     void list().then(items=>{
       if(!dialog.open||token!==request)return;
-      projects=recentProjects(items);
+      projects=orderedProjects(items,false);
       render();
       search.disabled=false;
       if(document.activeElement===close||document.activeElement===dialog)search.focus();

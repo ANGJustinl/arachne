@@ -2798,7 +2798,7 @@ async function projects(){
 function readSaveCheckpoint(id){
   return api('/api/projects/'+id+'/paint/save-checkpoint',undefined,AbortSignal.timeout(checkpointReadDelay));
 }
-async function load(id,{initialLayer}={}){
+async function load(id,{initialLayer,restoring=false}={}){
   if(checkpointSaving||hasPendingProjectWrites())throw Error('正在保存工程，请稍后再切换');
   if(areaSystem?.strokeSaveStatus().some(item=>item.pending))throw Error('请先保存或放弃待保存的笔触，再切换工程');
   if(maskEditor.isOpen())throw Error('请先保存或取消当前蒙版');
@@ -2840,7 +2840,7 @@ async function load(id,{initialLayer}={}){
   setSelectValue($('source'),'live');surfaceTools.setMode('orbit');
   render();
   showView(view);
-  rememberProjectOpen(id);
+  rememberProjectOpen(id,restoring);
   void refreshRecentProjects();
   if(usesLegacyBlend(next)){
     $('legacy-model-message').textContent=legacyBlendNotice;
@@ -4500,7 +4500,9 @@ await run(async()=>{
   const id=launchParams.has('project')?launchParams.get('project'):rememberedWorkbench.projectId||launchParams.get('starter');
   let problem='';
   if(id){
-    try{await load(id);return;}
+    const restoring=!launchParams.has('project')||launchParams.get('welcome')==='1'||
+      performance.getEntriesByType('navigation')[0]?.type==='reload';
+    try{await load(id,{restoring});return;}
     catch(error){
       if(![400,404,422].includes(error.status))throw error;
       problem=error.message;
