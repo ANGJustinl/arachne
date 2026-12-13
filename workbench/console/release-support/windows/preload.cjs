@@ -1,7 +1,10 @@
 const {contextBridge,ipcRenderer}=require('electron');
 
 contextBridge.exposeInMainWorld('arachneDesktop',Object.freeze({
-  ...(process.platform==='win32'?{openTitleMenu:(group,items,x,y,sequence)=>ipcRenderer.invoke('arachne:title-menu',group,items,x,y,sequence)}:{}),
+  ...(process.platform==='win32'?{
+    openTitleMenu:(group,items,x,y,sequence)=>ipcRenderer.invoke('arachne:title-menu',group,items,x,y,sequence),
+    fileCommand:label=>ipcRenderer.send('arachne:file-command',label)
+  }:{}),
   notifyProject:(id,name)=>ipcRenderer.send('arachne:project',id,name),
   writeImageClipboard:bytes=>ipcRenderer.invoke('arachne:clipboard-image',bytes),
   readImageClipboard:()=>ipcRenderer.invoke('arachne:read-clipboard-image'),

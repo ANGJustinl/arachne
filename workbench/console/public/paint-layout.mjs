@@ -339,7 +339,7 @@ export function setupPaintLayout({surfaceIsEditing}){
       button.onclick=event=>{
         if(!options.hidden){close();return;}
         open();
-        if(!event.detail)options.querySelector('button:enabled')?.focus();
+        if(!event.detail)options.querySelector('button:enabled:not([aria-disabled=true])')?.focus();
       };
       branch.onpointerenter=event=>{
         if(event.pointerType==='mouse'&&options.hidden)hoverTimer=setTimeout(open,180);
@@ -355,7 +355,7 @@ export function setupPaintLayout({surfaceIsEditing}){
           button.focus({preventScroll:true});
           close();
         }else if(key==='ArrowDown'||key==='ArrowUp'||key==='ArrowRight'&&event.target===button){
-          const items=[...options.querySelectorAll('button:enabled')],step=key==='ArrowUp'?-1:1;
+          const items=[...options.querySelectorAll('button:enabled:not([aria-disabled=true])')],step=key==='ArrowUp'?-1:1;
           const index=items.indexOf(event.target);
           open();
           items[(index<0?(step>0?0:items.length-1):index+step+items.length)%items.length]?.focus();

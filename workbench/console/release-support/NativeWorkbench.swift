@@ -202,7 +202,7 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
                       let name=entry["name"] as? String, name.count<=200 else { return nil }
                 return (id,name,entry["current"] as? Bool ?? false)
             }
-            recentCommands=Set(projects.map { "openRecent:"+$0.0 })
+            recentCommands=Set(projects.flatMap { ["openRecent:"+$0.0, "removeRecent:"+$0.0] })
             onRecentProjects?(projects)
             return
         }

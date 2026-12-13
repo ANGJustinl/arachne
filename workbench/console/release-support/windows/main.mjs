@@ -104,16 +104,22 @@ function bindTitleMenus(win){
     }
     return {icon:icons.get(key)};
   }
+  ipcMain.on('arachne:file-command',(event,label)=>{
+    if(win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||
+       !sameOrigin(event.senderFrame?.url))return;
+    if(label==='显示工程目录')void shell.openPath(service.data);
+    if(label==='退出')app.quit();
+  });
   ipcMain.handle('arachne:title-menu',async(event,group,items,x,y,sequence)=>{
     const trusted=()=>!win.isDestroyed()&&event.sender===win.webContents&&
       event.senderFrame===win.webContents.mainFrame&&sameOrigin(win.webContents.getURL());
-    if(!trusted()||!['文件','编辑','渲染','窗口'].includes(group)||!Array.isArray(items)||
+    if(!trusted()||!['编辑','渲染','窗口'].includes(group)||!Array.isArray(items)||
       ![x,y].every(Number.isFinite)||!Number.isSafeInteger(sequence))return;
     const template=(rows,depth)=>rows.slice(0,80).flatMap(item=>{
       if(item.separator)return [{type:'separator'}];
       if(typeof item.label!=='string')return [];
       const label=item.label.slice(0,100).replaceAll('&','&&');
-      const artwork=glyph(typeof item.id==='string'&&item.id.startsWith('recent-project-')?'object':titleMenuIcons[item.id]);
+      const artwork=glyph(titleMenuIcons[item.id]);
       if(Array.isArray(item.children)&&depth===0)return [{label,...artwork,enabled:item.enabled!==false,submenu:template(item.children,1)}];
       if(!Number.isSafeInteger(item.index))return [];
       return [{label,...artwork,enabled:item.enabled!==false,
@@ -125,7 +131,7 @@ function bindTitleMenus(win){
     });
     const entries=template(items,0);
     while(entries.at(-1)?.type==='separator')entries.pop();
-    const extra={文件:['显示工程目录','退出'],编辑:['剪切','复制','粘贴','全选'],窗口:['最小化','切换全屏','关闭窗口']}[group];
+    const extra={编辑:['剪切','复制','粘贴','全选'],窗口:['最小化','切换全屏','关闭窗口']}[group];
     if(extra){
       const native=Menu.getApplicationMenu().items.find(item=>item.label===group).submenu;
       entries.push({type:'separator'});

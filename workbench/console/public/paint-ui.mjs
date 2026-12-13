@@ -21,7 +21,7 @@ import {setupWorkspaceLayouts} from './paint-workspace-layouts.mjs';
 import {setupCommandPicker} from './paint-command-picker.mjs';
 import {setupRenderCameraBatch} from './render-camera-batch.mjs';
 import {setupPaintColorPicker} from './paint-color-picker.mjs';
-import {setupProjectPicker,setupRecentProjectMenu,rememberProjectOpen} from './paint-project-picker.mjs';
+import {setupProjectPicker,setupRecentProjectMenu,rememberProjectOpen,removeRecent} from './paint-project-picker.mjs';
 import {paintChannels,channelSpecs,effectiveValues,channelBlendChoices,layerChannelBlend} from './paint-channels.mjs';
 import {installPaintTooltips} from './paint-tooltips.mjs';
 import {setupPaintAreas} from './paint-area-adapter.mjs';
@@ -4423,7 +4423,7 @@ setInterval(()=>{
      !areaSystem?.strokeSaveStatus().some(item=>item.pending))
     void saveWorkbench({automatic:true});
 },1000);
-Object.defineProperty(window,'arachneNativeHost',{value:createNativeWorkbench({window,document,imageCommand:(action,focused)=>areaSystem?.imageCommand(action,focused),
+Object.defineProperty(window,'arachneNativeHost',{value:createNativeWorkbench({window,document,removeRecent,imageCommand:(action,focused)=>areaSystem?.imageCommand(action,focused),
   editorCommand:(action,focused)=>areaSystem?.editorCommand(action,focused),
   openImportedProject:id=>{welcome.dismiss();return canOpenProjectDialog()&&run(()=>load(id));},
   save:()=>{

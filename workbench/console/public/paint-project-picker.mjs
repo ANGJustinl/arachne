@@ -1,5 +1,6 @@
 import {createSearchPicker,filterSearch,searchTerms} from './search-picker.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
+import {createContextActions} from './area-chrome.mjs';
 
 const dateFormat=new Intl.DateTimeFormat('zh-CN',{dateStyle:'short',timeStyle:'short',hour12:false});
 function updatedAt(project){
@@ -12,26 +13,55 @@ function historyState(){
   try{
     const saved=JSON.parse(localStorage.getItem(historyKey));
     // Older versions stored just the visit pairs and filled gaps from the catalog.
-    return {opened:new Map(Array.isArray(saved)?saved:saved?.visits),cleared:saved?.cleared===true};
-  }catch{return {opened:new Map(),cleared:false};}
+    return {opened:new Map(Array.isArray(saved)?saved:saved?.visits),cleared:saved?.cleared===true,removed:new Set(saved?.removed)};
+  }catch{return {opened:new Map(),cleared:false,removed:new Set()};}
 }
-function writeHistory(visits,cleared){
-  localStorage.setItem(historyKey,JSON.stringify({visits,cleared}));
+function writeHistory(visits,cleared,removed=[]){
+  localStorage.setItem(historyKey,JSON.stringify({visits,cleared,removed:[...removed]}));
 }
 export function rememberProjectOpen(id,restoring=false){
-  const {opened,cleared}=historyState();
-  if(cleared&&restoring)return;
+  const {opened,cleared,removed}=historyState();
+  if(restoring&&(cleared||removed.has(id)))return;
+  removed.delete(id);
   opened.delete(id);
   opened.set(id,Date.now());
-  try{writeHistory([...opened].slice(-100),cleared);}catch{}
+  try{writeHistory([...opened].slice(-100),cleared,removed);}catch{}
 }
 
 function orderedProjects(items,recentOnly){
-  const {opened,cleared}=historyState(),time=p=>opened.get(p.id)||updatedAt(p);
-  const visible=recentOnly&&cleared?items.filter(p=>opened.has(p.id)):[...items];
+  const {opened,cleared,removed}=historyState(),time=p=>opened.get(p.id)||updatedAt(p);
+  const visible=recentOnly?items.filter(p=>cleared?opened.has(p.id):!removed.has(p.id)):[...items];
   return visible.sort((a,b)=>time(b)-time(a)||a.name.localeCompare(b.name));
 }
 export const recentProjects=items=>orderedProjects(items,true);
+
+export function removeRecent(id){
+  const {opened,cleared,removed}=historyState();
+  opened.delete(id);
+  // A catalog entry can predate visit tracking. Keep it out of the fallback list too.
+  if(!cleared)removed.add(id);
+  writeHistory([...opened],cleared,removed);
+  window.dispatchEvent(new Event('arachne-recents-changed'));
+}
+
+let recentActions;
+export function bindRecentActions(button,{id}){
+  const show=(event,keyboard=false)=>{
+    event.preventDefault();event.stopPropagation();
+    recentActions??=createContextActions('最近工程操作',()=>{
+      const welcome=document.getElementById('welcome-dialog').open||!document.getElementById('empty').hidden;
+      document.getElementById(welcome?'welcome-error':'status').textContent='无法移除最近记录，请检查本地存储权限';
+    },'recent-project-actions');
+    const host=button.closest('dialog[open],.paint-menu-branch')||document.body;
+    recentActions.open(event,null,[{
+      label:'从最近记录中移除',icon:'eraser',title:'仅移除这条记录，保留工程',run:()=>removeRecent(id)
+    }],{host,anchor:keyboard?button:undefined});
+  };
+  button.oncontextmenu=event=>show(event);
+  button.onkeydown=event=>{
+    if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')show(event,true);
+  };
+}
 
 export function setupRecentProjectMenu({list,current,open,canOpen,notice}){
   const options=document.getElementById('file-recent-options');
@@ -57,8 +87,9 @@ export function setupRecentProjectMenu({list,current,open,canOpen,notice}){
       button.innerHTML=workspaceIcons.object;
       label.textContent=name;button.append(label);
       button.title=[name,projectDate(projects[index]),id].filter(Boolean).join('\n');
+      bindRecentActions(button,projects[index]);
       if(active){
-        button.disabled=true;button.setAttribute('aria-current','true');
+        button.setAttribute('aria-disabled','true');button.setAttribute('aria-current','true');
       }
       button.onclick=()=>{
         if(id===current())return;
@@ -80,16 +111,12 @@ export function setupRecentProjectMenu({list,current,open,canOpen,notice}){
   clear.onclick=()=>{
     try{writeHistory([],true);}
     catch{notice('无法清空最近记录，请检查本地存储权限');return;}
-    ++request;
-    render([]);
-    window.dispatchEvent(new Event('arachne-recents-cleared'));
+    window.dispatchEvent(new Event('arachne-recents-changed'));
   };
   menu.addEventListener('toggle',()=>{if(menu.open)void refresh();});
+  window.addEventListener('arachne-recents-changed',()=>void refresh());
   window.addEventListener('storage',event=>{
-    if(event.key!==historyKey)return;
-    void refresh();
-    const {opened,cleared}=historyState();
-    if(cleared&&!opened.size)window.dispatchEvent(new Event('arachne-recents-cleared'));
+    if(event.key===historyKey)window.dispatchEvent(new Event('arachne-recents-changed'));
   });
   return refresh;
 }

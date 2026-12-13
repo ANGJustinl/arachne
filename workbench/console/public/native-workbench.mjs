@@ -12,7 +12,7 @@ const commands={
 const textTarget='textarea,[contenteditable]:not([contenteditable="false"]),input:is(:not([type]),[type=text],[type=search],[type=url],[type=email],[type=tel],[type=password],[type=number])';
 const clipboardActions=new Set(['cut','copy','paste','selectAll']);
 
-export function createNativeWorkbench({window,document,status,flush,imageCommand,editorCommand,save,openImportedProject}){
+export function createNativeWorkbench({window,document,status,flush,imageCommand,editorCommand,save,openImportedProject,removeRecent}){
   const composing=trackTextComposition(document);
   function command(name,{nativeEdit=false}={}){
     if(composing())return false;
@@ -47,11 +47,16 @@ export function createNativeWorkbench({window,document,status,flush,imageCommand
       if(text||modal)return false;
       return imageCommand?.(name,focused)===true;
     }
-    const recent=/^openRecent:([a-zA-Z0-9_-]{1,100})$/.exec(name);
-    const id=recent?'recent-project-'+recent[1]:commands[name];
+    const recent=/^(openRecent|removeRecent):([a-zA-Z0-9_-]{1,100})$/.exec(name);
+    const id=recent?'recent-project-'+recent[2]:commands[name];
     if(!id||(modal&&modal.id!=='welcome-dialog'))return false;
     const element=document.getElementById(id);
     if(!element||element.disabled||element.hidden)return false;
+    if(recent?.[1]==='removeRecent'){
+      if(!removeRecent)return false;
+      removeRecent(recent[2]);return true;
+    }
+    if(element.getAttribute?.('aria-disabled')==='true')return false;
     if(name!=='clearRecentProjects')modal?.close();
     element.click();return true;
   }

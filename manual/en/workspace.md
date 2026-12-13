@@ -17,6 +17,8 @@ Choose one of the six templates on the welcome screen or under 文件 → 新建
 
 Choose 文件 → 打开最近的工程 and click a project name to switch. The menu lists up to 10 projects and marks the current one with a check. Reopening an older project moves it to the top even if you make no edits. Use 文件 → 打开工程 to search for older projects.
 
+Right-click a project on the welcome screen or under 文件 → 打开最近的工程 and choose 从最近记录中移除 to remove just that entry from both lists. Opening the project again puts it back in both lists.
+
 Choose 清空最近记录 at the bottom of the submenu to clear the recent list here and on the welcome screen. The current project stays open. All projects and edited drafts remain available under 文件 → 打开工程.
 
 ## Find an object

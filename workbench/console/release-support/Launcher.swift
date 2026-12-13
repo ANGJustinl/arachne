@@ -7,6 +7,45 @@ let contents=URL(fileURLWithPath:CommandLine.arguments[0]).resolvingSymlinksInPa
 let resources=contents.appendingPathComponent("Resources")
 let nativeTool=resources.appendingPathComponent("workspace/workbench/console/arachne-paint-tools")
 
+// Preserve normal keyboard activation while giving each recent item a secondary click.
+final class RecentProjectRow: NSView {
+    override func draw(_ dirtyRect:NSRect) {
+        guard let item=enclosingMenuItem else {return}
+        let selected=item.isHighlighted
+        if selected {
+            NSColor.selectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect:bounds.insetBy(dx:5,dy:0),xRadius:4,yRadius:4).fill()
+        }
+        let font=NSFont.menuFont(ofSize:0)
+        let style=NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingMiddle
+        let color=selected ? NSColor.selectedMenuItemTextColor : NSColor.labelColor
+        let attrs:[NSAttributedString.Key:Any]=[.font:font,.foregroundColor:color,.paragraphStyle:style]
+        let y=(bounds.height-(item.title as NSString).size(withAttributes:attrs).height)/2
+        if item.state == .on { ("✓" as NSString).draw(at:NSPoint(x:11,y:y),withAttributes:attrs) }
+        (item.title as NSString).draw(in:NSRect(x:28,y:y,width:bounds.width-42,height:bounds.height-y),withAttributes:attrs)
+    }
+    override func mouseDown(with event:NSEvent) {
+        if event.modifierFlags.contains(.control) { rightMouseDown(with:event) }
+    }
+    override func mouseUp(with event:NSEvent) {
+        guard let item=enclosingMenuItem,item.state != .on,!event.modifierFlags.contains(.control),
+              bounds.contains(convert(event.locationInWindow,from:nil)),let action=item.action else {return}
+        item.menu?.cancelTracking()
+        NSApp.sendAction(action,to:item.target,from:item)
+    }
+    override func rightMouseDown(with event:NSEvent) {
+        guard let item=enclosingMenuItem,let command=item.representedObject as? String else {return}
+        let popup=NSMenu()
+        let remove=popup.addItem(withTitle:"从最近记录中移除",action:item.action,keyEquivalent:"")
+        remove.target=item.target
+        remove.representedObject="removeRecent:"+command.dropFirst("openRecent:".count)
+        let point=NSEvent.mouseLocation
+        item.menu?.cancelTracking()
+        DispatchQueue.main.async { popup.popUp(positioning:nil,at:point,in:nil) }
+    }
+}
+
 final class AppDelegate:NSObject,NSApplicationDelegate {
     var worker:Process?
     var workerInput:FileHandle?
@@ -173,7 +212,11 @@ final class AppDelegate:NSObject,NSApplicationDelegate {
             item.target=self
             item.representedObject="openRecent:"+id
             item.state=current ? .on : .off
-            item.isEnabled = !current
+            let width=(name as NSString).size(withAttributes:[.font:NSFont.menuFont(ofSize:0)]).width
+            let row=RecentProjectRow(frame:NSRect(x:0,y:0,width:min(400,ceil(width)+48),height:23))
+            row.autoresizingMask = [.width]
+            row.setAccessibilityLabel(name)
+            item.view=row
         }
         if recentMenu.items.isEmpty {
             recentMenu.addItem(withTitle:"暂无最近的工程",action:nil,keyEquivalent:"").isEnabled=false

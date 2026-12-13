@@ -1,6 +1,6 @@
 import {APP_VERSION} from './app-version.mjs';
 import {projectTemplates} from './project-templates.mjs';
-import {projectDate,recentProjects} from './paint-project-picker.mjs';
+import {bindRecentActions,projectDate,recentProjects} from './paint-project-picker.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
 
 export function setupProjectWelcome({list,open,current,canOpen,newProject}){
@@ -8,7 +8,7 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
   const screen=byId('empty'),dialog=byId('welcome-dialog'),card=byId('welcome-card');
   const error=byId('welcome-error'),items=byId('welcome-recent-items');
   const resume=byId('welcome-resume'),none=byId('welcome-none');
-  let request=0;
+  let request=0,startupView=false;
 
   byId('welcome-version').textContent=APP_VERSION;
   for(const [key,{label,icon,hint}] of Object.entries(projectTemplates)){
@@ -41,6 +41,7 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
 
   async function refresh(problem='',startup=false){
     const token=++request;
+    startupView=startup;
     error.textContent=problem;
     items.replaceChildren();
     none.hidden=true;
@@ -61,6 +62,7 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
         name.textContent=project.name;
         button.title=[project.name,projectDate(project)].filter(Boolean).join('\n');
         button.append(name);item.append(button);items.append(item);
+        bindRecentActions(button,project);
         button.onclick=()=>choose(project.id);
       }
       if(!active&&projects.length){
@@ -83,11 +85,8 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
     }
     void refresh('',startup);
   }
-  window.addEventListener('arachne-recents-cleared',()=>{
-    ++request;
-    items.replaceChildren();
-    none.hidden=false;
-    if(!current()){resume.hidden=true;resume.onclick=null;resume.title='';}
+  window.addEventListener('arachne-recents-changed',()=>{
+    if(dialog.open||!screen.hidden)void refresh('',startupView);
   });
   byId('open-welcome').onclick=()=>show();
   dialog.addEventListener('close',()=>{

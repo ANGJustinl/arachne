@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import {createNativeWorkbench,notifyNativeProject} from '../public/native-workbench.mjs';
 import {compositionKey} from '../public/text-input.mjs';
 
-function fixture(flush,imageCommand,editorCommand){
+function fixture(flush,imageCommand,editorCommand,removeRecent){
   const calls=[],controls=new Map(),listeners=new Map();let modal=false,focused=null,state='ready';
   for(const id of ['new','open-projects','open-paint-import','open-command-picker','open-workspace-layouts','open-delivery','undo','redo'])
     controls.set(id,{disabled:false,hidden:false,click(){calls.push(id);}});
   const document={get activeElement(){return focused;},querySelector:()=>modal?{}:null,getElementById:id=>controls.get(id),execCommand:name=>(calls.push('text-'+name),true),
     addEventListener:(name,listener)=>listeners.set(name,listener)};
-  const bridge=createNativeWorkbench({window:{},document,status:()=>({state}),flush,imageCommand,editorCommand});
+  const bridge=createNativeWorkbench({window:{},document,removeRecent,status:()=>({state}),flush,imageCommand,editorCommand});
   return {bridge,calls,controls,focus:value=>focused=value,modal:value=>modal=value,state:value=>state=value,
     event:(name,target=focused)=>listeners.get(name)({target})};
 }
@@ -32,6 +32,14 @@ test('native recent commands require an enabled listed project and respect dialo
   f.controls.get(id).disabled=false;f.modal(true);
   assert.equal(f.bridge.command('openRecent:abc-123'),false);
   assert.deepEqual(f.calls,[id]);
+});
+test('native removal is limited to a listed ID and never opens the project',()=>{
+  const removed=[],f=fixture(null,null,null,id=>removed.push(id));
+  f.controls.set('recent-project-active',{getAttribute:()=> 'true',click(){throw Error('opened project');}});
+  assert.equal(f.bridge.command('openRecent:active'),false);
+  assert.equal(f.bridge.command('removeRecent:active'),true);
+  assert.equal(f.bridge.command('removeRecent:unknown'),false);
+  assert.deepEqual(removed,['active']);
 });
 test('clearing recent history uses its own command and is disabled when empty',()=>{
   const f=fixture(),id='clear-recent-projects';

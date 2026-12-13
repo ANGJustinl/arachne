@@ -166,8 +166,10 @@ export function createContextActions(label,onError,menuClass,parent){
     button.setAttribute('aria-haspopup','menu');
     button.setAttribute('aria-expanded','false');
     menu.addEventListener('beforetoggle',event=>button.setAttribute('aria-expanded',String(event.newState==='open')));
-  },open(event,title,actions,{search,focusSearch=false,anchor}={}){
+  },open(event,title,actions,{search,focusSearch=false,anchor,host}={}){
     close();closeChild();menu.replaceChildren();filter=null;
+    // A popover inside a modal must belong to that dialog to accept input.
+    if(host&&menu.parentElement!==host)host.append(menu);
     if(title){const heading=document.createElement('div');heading.className='scene-context-title';heading.textContent=title;menu.append(heading);}
     if(search){
       filter=document.createElement('input');filter.type='search';filter.className='node-menu-search';filter.placeholder=search;filter.setAttribute('aria-label',search);menu.append(filter);

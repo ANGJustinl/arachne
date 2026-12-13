@@ -261,7 +261,35 @@ try{
   await page.goto(direct);await ready.waitFor();
   const catalog=async()=>await (await page.request.get(origin+'/api/projects')).json();
   const before=await catalog(),active=await read();
+  const removeEntry=page.getByRole('menuitem',{name:'从最近记录中移除',exact:true});
+  await click('open-welcome');
+  const previous=card.getByRole('button',{name:'建模测试',exact:true});
+  await previous.click({button:'right'});
+  await removeEntry.waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await previous.isVisible());
+  await previous.click({button:'right'});await removeEntry.click();
+  await previous.waitFor({state:'hidden'});
+  await recent.waitFor();
+  assert.ok(await modal.isVisible());
+  await close(modal);
   await file.click();await recentTrigger.press('ArrowRight');
+  await recents.getByText('建模测试',{exact:true}).waitFor({state:'hidden'});
+  const currentRow=recents.locator('[aria-current=true]');
+  await currentRow.click({button:'right',force:true});await removeEntry.click();
+  await recents.waitFor({state:'hidden'});
+  assert.equal(page.url(),direct);
+  assert.deepEqual(await read(),active);
+  assert.deepEqual(await catalog(),before);
+  await page.reload();await ready.waitFor();
+  await click('open-welcome');
+  await card.getByText('产品副本',{exact:true}).waitFor();
+  assert.equal(await previous.count(),0);
+  assert.equal(await recent.count(),0);
+  await close(modal);
+  await file.click();await recentTrigger.press('ArrowRight');
+  assert.deepEqual((await recentItems.allTextContents()).sort(),['产品副本','product','清空最近记录'].sort());
+  console.log('开始界面及文件菜单右键移除、取消、当前工程保留和刷新通过');
   await clearRecent.click();
   await recents.waitFor({state:'hidden'});
   assert.equal(page.url(),direct);
@@ -283,6 +311,22 @@ try{
   await recents.getByText('建模测试',{exact:true}).waitFor();
   assert.deepEqual(await recentItems.allTextContents(),['建模测试','清空最近记录']);
   console.log('清空最近记录、刷新后保持空列表、保留全部工程与重新打开通过');
+
+  // Exercise the Windows caption path without opening a native desktop menu.
+  await page.addInitScript(()=>{
+    window.arachneDesktop={openTitleMenu(){throw Error('文件菜单应在工作台内打开');},notifyProject(){},fileCommand(){}};
+  });
+  await page.reload();await ready.waitFor();
+  await file.click();
+  await page.getByRole('button',{name:'显示工程目录',exact:true}).waitFor();
+  await recentTrigger.press('ArrowRight');
+  await recents.getByText('建模测试',{exact:true}).waitFor();
+  await currentRow.click({button:'right',force:true});await removeEntry.click();
+  await recents.waitFor({state:'hidden'});
+  await click('open-welcome');await page.locator('#welcome-none').waitFor();
+  assert.equal(page.url(),modeling);
+  assert.deepEqual(await catalog(),before);
+  console.log('模拟 Windows 标题栏移除最后一条记录通过');
   assert.deepEqual(errors,[]);
   console.log('开始界面通过首次启动、模板、新建、指定工程、会话恢复、文件入口、窄屏和失效链接检查');
 }finally{

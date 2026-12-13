@@ -1,3 +1,6 @@
+import {workspaceIcons} from './workspace-icons.mjs';
+import {nativeExtraIcons} from './title-menu-icons.mjs';
+
 const openMenu=window.arachneDesktop?.openTitleMenu;
 if(openMenu){
   document.documentElement.dataset.windowsTitlebar='';
@@ -9,6 +12,17 @@ if(openMenu){
   fitCaption();overlay?.addEventListener('geometrychange',fitCaption);
   const title=document.querySelector('.window-project-title');
   const nav=document.querySelector('.app-menus'),menus=[...nav.querySelectorAll(':scope > details > summary')];
+  // Electron's native popup doesn't expose individual right clicks. Keep File
+  // in the workbench so its recent rows use the same actions as the welcome card.
+  const file=nav.querySelector('#file-recent-trigger').closest('details');
+  const fileContent=file.querySelector('.paint-menu-content');
+  for(const label of ['显示工程目录','退出']){
+    const button=document.createElement('button');
+    button.type='button';button.textContent=label;
+    button.insertAdjacentHTML('afterbegin',workspaceIcons[nativeExtraIcons[label]]);
+    button.onclick=()=>window.arachneDesktop.fileCommand(label);
+    fileContent.append(button);
+  }
   let sequence=0,actions=[];
   title.hidden=false;
   const update=()=>{title.textContent=document.title;};
@@ -48,6 +62,15 @@ if(openMenu){
   }
   menus.forEach((summary,i)=>{
     summary.setAttribute('aria-haspopup','menu');summary.setAttribute('aria-expanded','false');
+    if(summary.parentElement===file){
+      file.addEventListener('toggle',()=>summary.setAttribute('aria-expanded',String(file.open)));
+      summary.addEventListener('keydown',event=>{
+        if(event.key!=='ArrowDown')return;
+        event.preventDefault();file.open=true;
+        fileContent.querySelector('button:enabled')?.focus();
+      });
+      return;
+    }
     summary.addEventListener('mousedown',e=>e.preventDefault());
     summary.addEventListener('click',e=>{e.preventDefault();void show(summary);});
     summary.addEventListener('keydown',e=>{
