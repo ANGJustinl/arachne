@@ -87,3 +87,45 @@ for(const format of ['gltf','fbx'])test(format+' exports geometry, skin and morp
   assert.equal(output.skeleton.bones.length,1);assert.equal(output.morphTargetInfluences.length,1);
   near(output.geometry.attributes.skinWeight.getX(0),1);
 });
+
+test('pose assets round trip, respect locks and leave the source timeline alone',async()=>{
+  const {capturePose,applyPose}=await import('../public/animation-edit.mjs');
+  const c={...clip,bones:[upper,{...lower,mixes:{1:0,9:1}}]};
+  const asset=capturePose(c,5,sampleAnimation(c,5),'Reach');
+  const paint={base:{color:'#111111',metallic:0,roughness:.5},layers:[],assets:[]};
+  applyProjectRender(paint,{op:'animation',clip:{...c,poses:[asset]}});
+  const next=applyPose(c,12,paint.animation.poses[0]);
+  near(next.bones[1].mixes[12],.5);
+  assert.deepEqual(next.tracks[0].keys.at(-1).values,[1,0,0]);
+  assert.equal(c.tracks[0].keys.length,1);
+  assert.throws(()=>applyPose({...c,tracks:[{...c.tracks[0],locked:true}]},12,asset),/解锁/);
+  assert.throws(()=>applyProjectRender(paint,{op:'animation',clip:{...c,poses:[{...asset,joints:{gone:asset.joints.R}}]}}),/姿态/);
+});
+test('legacy audio, multiple tracks and sample offsets survive editing',async()=>{
+  const {audioTracks,mixBlock}=await import('../public/animation-audio.mjs');
+  const t={id:'a'.repeat(64),name:'tone',start:1,volume:.5,muted:false,duration:1,peaks:[.2]};
+  const paint={base:{color:'#111111',metallic:0,roughness:.5},layers:[],assets:[]};
+  const save=fields=>applyProjectRender(paint,{op:'animation',clip:{...clip,...fields}});
+  save({audio:t});assert.deepEqual(audioTracks(paint.animation),[t]);
+  const sounds=[t,{...t,start:10,muted:true}];
+  save({sounds});assert.deepEqual(audioTracks(paint.animation),sounds);
+  assert.throws(()=>save({audio:t,sounds}));
+  assert.throws(()=>save({sounds:Array(17).fill(t)}));
+  const buffer={length:3,numberOfChannels:1,getChannelData:()=>[1,.5,-1]};
+  const layers=[{buffer,offset:-1,volume:.5},{buffer,offset:1,volume:1}];
+  assert.deepEqual([...mixBlock(layers,0,4)],[.25,.5,.5,-1,.25,.5,.5,-1]);
+  assert.deepEqual([...mixBlock(layers,2,3)],[.5,-1,0,.5,-1,0]);
+});
+test('WASM exposure combines subframes in linear light and rejects stale history',async()=>{
+  const {createExposure}=await import('../public/uv-selection-geometry.mjs');
+  const exposure=createExposure(1,1,true,true);
+  const frame=new Uint8ClampedArray(4);
+  try{
+    exposure.add([0,0,0,255],.5);exposure.add([255,255,255,255],.5);
+    exposure.finish(frame,.65,true);assert.equal(frame[0],188);
+    exposure.add([180,180,180,255],1);exposure.finish(frame,.65,false);
+    assert(frame[0]>180&&frame[0]<188);
+    exposure.add([180,180,180,255],1);exposure.finish(frame,.65,true);
+    assert.equal(frame[0],180);
+  }finally{exposure.dispose();}
+});

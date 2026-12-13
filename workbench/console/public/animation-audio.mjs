@@ -9,9 +9,26 @@ export function waveform(channels,length,count=2048){
   return peaks;
 }
 const url=id=>new URL('/animation-audio/'+id,location.origin).href;
+export const audioTracks=clip=>clip.sounds?.length?clip.sounds:clip.audio?[clip.audio]:[];
+export const rate=48000;
+
+// Offsets are in the source timeline, independent of export stride.
+export function mixBlock(layers,first,count){
+  const data=new Float32Array(count*2);
+  for(const {buffer,offset,volume} of layers){
+    const from=Math.max(0,offset-first),to=Math.min(count,offset+buffer.length-first);
+    for(let ch=0;ch<2;ch++){
+      const samples=buffer.getChannelData(Math.min(ch,buffer.numberOfChannels-1));
+      for(let i=from;i<to;i++)data[ch*count+i]+=samples[i+first-offset]*volume;
+    }
+  }
+  for(let i=0;i<data.length;i++)data[i]=Math.min(1,Math.max(-1,data[i]));
+  return data;
+}
 export function soundtrack(){
-  let ctx,buffer,key,source,level,token=0;
-  function context(){return ctx??=new AudioContext();}
+  let ctx,token=0;
+  const nodes=[],decoded=new Map();
+  function context(){return ctx??=new AudioContext({sampleRate:rate});}
   async function load(file,start){
     if(file.size>64*1024*1024)throw Error('音频超过 64 MiB，请先裁剪');
     const bytes=await file.arrayBuffer();
@@ -21,28 +38,45 @@ export function soundtrack(){
     const peaks=waveform(Array.from({length:audio.numberOfChannels},(_,i)=>audio.getChannelData(i)),audio.length);
     const store=await caches.open('arachne-soundtrack-v1');
     await store.put(url(id),new Response(file));
-    key=id;buffer=audio;
     return {id,name:file.name,peaks,start,volume:.75,muted:false,duration:audio.duration};
   }
-  function stop(){token++;source?.stop();source?.disconnect();source=null;level?.disconnect();level=null;}
-  async function start(audio,frame,fps,began,until){
-    stop();if(!audio||audio.muted)return;
-    const n=token,c=context();await c.resume();
-    if(audio.id!==key){
-      const response=await (await caches.open('arachne-soundtrack-v1')).match(url(audio.id));
-      if(!response)throw Error('当前浏览器缺少音频，请重新载入音频文件');
-      const decoded=await c.decodeAudioData(await response.arrayBuffer());
-      if(n!==token)return;
-      buffer=decoded;key=audio.id;
+  async function mix(tracks,start,fps,samples,cancelled=()=>false){
+    const layers=[];
+    for(const key of decoded.keys())if(!tracks.some(t=>t.id===key))decoded.delete(key);
+    for(const t of tracks){
+      const offset=Math.round((t.start-start)*rate/fps);
+      if(t.muted||!t.volume||offset>=samples||offset+t.duration*rate<=0)continue;
+      if(cancelled())break;
+      if(!decoded.has(t.id)){
+        const response=await (await caches.open('arachne-soundtrack-v1')).match(url(t.id));
+        if(!response)throw Error('本机缺少音频，请重新载入或静音 · '+t.name);
+        const buffer=await context().decodeAudioData(await response.arrayBuffer());
+        if(cancelled())break;
+        decoded.set(t.id,buffer);
+      }
+      layers.push({buffer:decoded.get(t.id),offset,volume:t.volume});
     }
-    if(n!==token)return;
-    const offset=(frame-audio.start)/fps+(performance.now()-began)/1000;
-    const duration=(until+1-audio.start)/fps-Math.max(0,offset);
-    if(offset>=buffer.duration||duration<=0)return;
-    source=c.createBufferSource();source.buffer=buffer;
-    level=c.createGain();level.gain.value=audio.volume;
-    source.connect(level).connect(c.destination);
-    source.start(c.currentTime+Math.max(0,-offset),Math.max(0,offset),duration);
+    return layers;
   }
-  return {load,start,stop,dispose(){stop();ctx?.close();buffer=null;}};
+  function stop(){
+    token++;
+    for(const [source,level] of nodes.splice(0)){source.stop();source.disconnect();level.disconnect();}
+  }
+  async function start(tracks,frame,fps,began,until){
+    stop();if(!tracks.length)return;
+    const n=token,c=context();await c.resume();
+    const length=(until+1-frame)/fps;
+    const layers=await mix(tracks,frame,fps,length*rate,()=>n!==token);
+    if(n!==token)return;
+    const elapsed=(performance.now()-began)/1000,now=c.currentTime;
+    for(const {buffer,offset,volume} of layers){
+      const when=Math.max(offset/rate,elapsed),skip=when-offset/rate;
+      if(skip>=buffer.duration||when>=length)continue;
+      const source=c.createBufferSource(),level=c.createGain();
+      source.buffer=buffer;level.gain.value=volume;
+      source.connect(level).connect(c.destination);nodes.push([source,level]);
+      source.start(now+(when-elapsed),skip,length-when);
+    }
+  }
+  return {load,start,stop,mix,dispose(){stop();ctx?.close();decoded.clear();}};
 }

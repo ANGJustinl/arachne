@@ -1,6 +1,62 @@
 import {framePlan} from './animation-edit.mjs';
-// A single video track. Timecodes are in milliseconds, each cluster starts on
-// a keyframe. Encoded time comes from frame numbers, never from render speed.
+import {audioTracks,mixBlock,rate} from './animation-audio.mjs';
+import {mp4Header} from './uv-selection-geometry.mjs';
+
+async function encodeSound(audio,clip,start,duration,mp4,cancelled){
+  const samples=Math.round(duration*rate);
+  const layers=await audio.mix(audioTracks(clip),start,clip.fps,samples,cancelled);
+  if(!layers.length)return [];
+  const config={codec:mp4?'mp4a.40.2':'opus',numberOfChannels:2,sampleRate:rate,bitrate:128000};
+  if(!globalThis.AudioEncoder||!(await AudioEncoder.isConfigSupported(config)).supported)
+    throw Error('此浏览器不支持 '+(mp4?'AAC':'Opus')+' 编码，请换格式或取消混入音频');
+  const packets=[],step=mp4?1024:960;
+  let failure;
+  const encoder=new AudioEncoder({output(chunk){
+    const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
+    packets.push({data,time:chunk.timestamp});
+  },error:e=>{failure=e;}});
+  try{
+    encoder.configure(config);
+    for(let i=0;i<samples;i+=step){
+      if(failure)throw failure;
+      if(cancelled())throw Error('已停止导出');
+      const n=Math.min(step,samples-i);
+      const frame=new AudioData({format:'f32-planar',sampleRate:rate,numberOfChannels:2,
+        numberOfFrames:n,timestamp:Math.round(i*1e6/rate),data:mixBlock(layers,i,n)});
+      try{encoder.encode(frame);}finally{frame.close();}
+      while(encoder.encodeQueueSize>64&&!failure&&!cancelled())await new Promise(r=>setTimeout(r,5));
+    }
+    await encoder.flush();
+    if(failure)throw failure;
+    if(!packets.length)throw Error('音频编码失败');
+    return packets;
+  }finally{if(encoder.state!=='closed')encoder.close();}
+}
+
+function movie(width,height,fps,step,count,packets){
+  const chunks=[],sync=[];
+  let avcc,previous=-1;
+  return {
+    output(chunk,metadata){
+      const config=metadata?.decoderConfig?.description;
+      if(config)avcc??=Array.from(new Uint8Array(config));
+      if(chunk.timestamp<=previous)throw Error('当前编码器不支持顺序输出，请改用 WebM');
+      previous=chunk.timestamp;
+      const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
+      chunks.push(data);
+      if(chunk.type==='key')sync.push(chunks.length);
+    },
+    finish(){
+      if(chunks.length!==count||!avcc)throw Error('H.264 编码不完整，请改用 WebM');
+      const priming=Math.max(0,Math.round(-(packets[0]?.time||0)*rate/1e6));
+      const header=mp4Header({width,height,fps,step,avcc,sync,priming,
+        video:chunks.map(c=>c.length),audio:packets.map(p=>p.data.length)});
+      return new Blob([header,...chunks,...packets.map(p=>p.data)],{type:'video/mp4'});
+    }
+  };
+}
+
+// WebM timecodes are relative to each cluster and use milliseconds.
 const bytes=(n,size=1)=>Uint8Array.from({length:size},(_,i)=>Math.floor(n/256**(size-i-1))&255);
 function element(id,body){
   const data=typeof body==='string'?new TextEncoder().encode(body):body;
@@ -11,32 +67,47 @@ function element(id,body){
 }
 const group=(id,...children)=>element(id,new Blob(children));
 const num=(id,n)=>element(id,bytes(n,Math.max(1,Math.ceil(n.toString(16).length/2))));
-function webm(width,height,fps,count){
+function webm(width,height,fps,count,packets){
   const header=group(0x1a45dfa3,num(0x4286,1),num(0x42f7,1),num(0x42f2,4),num(0x42f3,8),
     element(0x4282,'webm'),num(0x4287,2),num(0x4285,2));
   const duration=new DataView(new ArrayBuffer(8));duration.setFloat64(0,count*1000/fps);
   const info=group(0x1549a966,num(0x2ad7b1,1000000),element(0x4d80,'Arachne'),element(0x5741,'Arachne'),
     element(0x4489,new Uint8Array(duration.buffer)));
+  const sampleRate=new DataView(new ArrayBuffer(8));sampleRate.setFloat64(0,rate);
+  const sound=packets.length?[group(0xae,num(0xd7,2),num(0x73c5,2),num(0x83,2),element(0x86,'A_OPUS'),
+    element(0x63a2,Uint8Array.of(79,112,117,115,72,101,97,100,1,2,56,1,128,187,0,0,0,0,0)),
+    num(0x56aa,6500000),num(0x56bb,80000000),group(0xe1,element(0xb5,new Uint8Array(sampleRate.buffer)),num(0x9f,2)))]:[];
   const tracks=group(0x1654ae6b,group(0xae,num(0xd7,1),num(0x73c5,1),num(0x83,1),num(0x23e383,Math.round(1e9/fps)),
-    element(0x86,'V_VP8'),group(0xe0,num(0xb0,width),num(0xba,height))));
+    element(0x86,'V_VP8'),group(0xe0,num(0xb0,width),num(0xba,height))),...sound);
   const parts=[info,tracks],cues=[];
   let offset=info.size+tracks.size,blocks=[],start=0,written=0;
-  function flush(){
+  let cursor=0;
+  function drain(before){
+    while(cursor<packets.length){
+      const {data,time}=packets[cursor],ms=Math.round((time-packets[0].time)/1000);
+      if(ms>=before)break;
+      if(ms-start>30000){flush(false);start=ms;}
+      blocks.push(element(0xa3,new Blob([bytes(130),bytes(ms-start,2),bytes(128),data])));
+      cursor++;
+    }
+  }
+  function flush(cue=true){
     if(!blocks.length)return;
     const cluster=group(0x1f43b675,num(0xe7,start),...blocks);
-    parts.push(cluster);cues.push(group(0xbb,num(0xb3,start),group(0xb7,num(0xf7,1),num(0xf1,offset))));
+    parts.push(cluster);if(cue)cues.push(group(0xbb,num(0xb3,start),group(0xb7,num(0xf7,1),num(0xf1,offset))));
     offset+=cluster.size;blocks=[];
   }
   return {
     output(chunk){
       const time=Math.round(chunk.timestamp/1000),key=chunk.type==='key';
+      drain(time);
       if(key){flush();start=time;}
       const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
       blocks.push(element(0xa3,new Blob([bytes(129),bytes(time-start,2),bytes(key?128:0),data])));
       written++;
     },
     finish(){
-      flush();
+      drain(Infinity);flush();
       if(written!==count)throw Error('视频编码丢帧，请改用 PNG 序列');
       return new Blob([header,group(0x18538067,...parts,group(0x1c53bb6b,...cues))],{type:'video/webm'});
     }
@@ -62,7 +133,7 @@ async function checkpoint(stamp){
     async clear(){await caches.delete(name);}
   };
 }
-export async function exportFrames({type,width,height,clip,progress,cancelled,draw,stamp,options={}}){
+export async function exportFrames({type,width,height,clip,audio,progress,cancelled,draw,stamp,options={}}){
   const {start,end,fps,count,step}=framePlan(clip,options);
   const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;
   let encoder,failure,mux,archive,File,size=0;
@@ -71,12 +142,18 @@ export async function exportFrames({type,width,height,clip,progress,cancelled,dr
   let previous;
   const check=()=>{if(cancelled())throw Error('已停止导出');if(failure)throw failure;};
   try{
-    if(type==='webm'){
+    if(type==='webm'||type==='mp4'){
+      const mp4=type==='mp4';
       const config={codec:'vp8',width,height,framerate:fps,bitrate:Math.max(128000,Math.round(width*height*Math.min(60,fps)*.18))};
+      if(mp4)Object.assign(config,{codec:fps>60?'avc1.420033':'avc1.42002a',latencyMode:'realtime',avc:{format:'avc'}});
       if(!globalThis.VideoEncoder||!(await VideoEncoder.isConfigSupported(config)).supported)
-        throw Error('此浏览器不支持 VP8 编码，请使用 PNG 序列');
-      mux=webm(width,height,fps,count);
-      encoder=new VideoEncoder({output:mux.output,error:e=>{failure=e;}});encoder.configure(config);
+        throw Error('此浏览器不支持 '+(mp4?'H.264':'VP8')+' 编码，请换格式或使用 PNG 序列');
+      const packets=options.sound?await encodeSound(audio,clip,start,count/fps,mp4,cancelled):[];
+      check();
+      mux=mp4?movie(width,height,clip.fps,step,count,packets):webm(width,height,fps,count,packets);
+      encoder=new VideoEncoder({output:(chunk,metadata)=>{
+        try{mux.output(chunk,metadata);}catch(e){failure=e;}
+      },error:e=>{failure=e;}});encoder.configure(config);
     }else{
       const {Zip,ZipPassThrough}=await import('three/addons/libs/fflate.module.js');
       File=ZipPassThrough;
@@ -111,7 +188,7 @@ export async function exportFrames({type,width,height,clip,progress,cancelled,dr
       }
       if(i%8===0)await new Promise(r=>setTimeout(r,0));
     }
-    if(encoder){await encoder.flush();check();download(mux.finish(),'Arachne-'+start+'-'+end+'.webm');}
+    if(encoder){await encoder.flush();check();download(mux.finish(),'Arachne-'+start+'-'+end+'.'+type);}
     else{check();archive.end();check();await cache?.clear();}
   }finally{if(encoder&&encoder.state!=='closed')encoder.close();canvas.width=canvas.height=1;}
 }

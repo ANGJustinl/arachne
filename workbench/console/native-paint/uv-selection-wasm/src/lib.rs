@@ -1811,6 +1811,14 @@ mod wasm {
         reply(&state.describe())
     }
 
+    /// # Safety
+    /// The caller supplies a readable JSON sample table, never the media payload.
+    #[no_mangle]
+    pub unsafe extern "C" fn animation_mp4(pointer: *const u8, length: usize) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        super::animation::mp4::header(bytes).map_or(0,reply_bytes)
+    }
+
     fn reply(value: &impl serde::Serialize) -> u64 {
         reply_bytes(serde_json::to_vec(value).expect("kernel reply is JSON"))
     }

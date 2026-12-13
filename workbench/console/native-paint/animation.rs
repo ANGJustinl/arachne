@@ -1,6 +1,12 @@
 //! The clip is project data. Preview, output and the CLI share frame evaluation.
 #[path = "animation_motion.rs"]
 mod motion;
+#[cfg(any(target_arch = "wasm32", test))]
+#[path = "animation_mp4.rs"]
+pub(crate) mod mp4;
+#[cfg(any(target_arch = "wasm32", test))]
+#[path = "animation_output.rs"]
+pub(crate) mod output;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -24,6 +30,10 @@ pub struct Clip {
     drivers: Vec<motion::Driver>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     audio: Option<motion::Sound>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sounds: Vec<motion::Sound>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    poses: Vec<motion::Pose>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     markers: Vec<Marker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

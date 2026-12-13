@@ -1,5 +1,6 @@
 import {enhanceSelectMenu} from './paint-select.mjs';
-import {poseKeys,reflected} from './animation-edit.mjs';
+import {audioTracks} from './animation-audio.mjs';
+import {poseKeys,reflected,blendAt,capturePose,applyPose} from './animation-edit.mjs';
 import {same} from './animation-session.mjs';
 
 const sections=[['keys','关键帧'],['rig','绑定'],['shapes','形态'],['nla','动作'],['driver','驱动'],['sound','音频'],['io','交换']];
@@ -7,10 +8,11 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
   const bar=el('div','motion-tabs'),panel=el('div','motion-inspector motion-studio editor-scroll');
   panel.hidden=true;ctx.host.prepend(bar);ctx.host.append(panel);
   let tab='keys',currentBone,currentShape,currentStrip=0,currentDriver=0,brush,oldClip,oldId,oldTarget;
-  let currentAction=0,oldFrame;
+  let currentAction=0,oldFrame,currentSound=0,currentPose=0,oldPreview;
   const settings={radius:36,value:1,amount:.015,axis:0,normalize:true,smooth:false,mirror:false};
   const closeBrush=()=>{if(brush){brush.close();brush=null;s.preview();}};
   const visit=key=>{
+    if(s.posePreview)s.previewPose(null);
     closeBrush();tab=key;panel.scrollTop=0;
     for(const child of bar.children)child.setAttribute('aria-pressed',child.dataset.tab===tab);
     inspector.hidden=key!=='keys';panel.hidden=!inspector.hidden;
@@ -102,6 +104,25 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       row(act('所选插帧',()=>pose('key'),true),act('全部插帧',()=>pose('key',true)));
       pick('姿态镜像轴',[[0,'X'],[1,'Y'],[2,'Z']],settings.axis,v=>settings.axis=+v);
       row(act('镜像姿态',()=>pose('mirror')),act('重置姿态',()=>pose('reset')));
+      heading('姿态资产库');
+      const poses=s.clip.poses||[];
+      currentPose=Math.min(currentPose,Math.max(0,poses.length-1));
+      const asset=poses[currentPose];
+      row(act('保存当前姿态',()=>{
+        if(s.posePreview)throw Error('请先应用或退出预览');
+        const entry=capturePose(s.clip,s.frame,s.pose,'姿态 '+(poses.length+1)+' · 第 '+s.frame+' 帧');
+        currentPose=poses.length;
+        return save({poses:[...poses,entry]});
+      }));
+      if(asset){
+        pick('姿态资产',poses.map((p,i)=>[i,p.name]),currentPose,v=>{
+          currentPose=+v;if(s.posePreview)s.previewPose(poses[currentPose]);show();
+        });
+        input('姿态名称',asset.name,name=>name&&save({poses:poses.map(p=>p===asset?{...p,name}:p)}));
+        row(act(s.posePreview?'退出预览':'预览姿态',()=>s.previewPose(s.posePreview?null:asset)),
+          act('应用并插帧',()=>s.write(applyPose(s.clip,s.frame,asset)),true),
+          act('删除姿态',()=>save({poses:poses.filter(p=>p!==asset)})));
+      }
       heading('反向运动学 · IK');
       scalar('IK 链长',active.chain||0,0,16,1,chain=>{
         const tracks=s.clip.tracks.slice();
@@ -111,10 +132,7 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       });
       if(active.chain){
         const mixes=active.mixes||{};
-        const frames=Object.keys(mixes).map(Number);
-        const a=frames.findLast(n=>n<=s.frame)??frames[0],b=frames.find(n=>n>=s.frame)??frames.at(-1);
-        const u=a===b?0:(s.frame-a)/(b-a);
-        let mix=frames.length?mixes[a]+(mixes[b]-mixes[a])*u*u*(3-2*u):active.blend??1;
+        let mix=blendAt(active,s.frame);
         scalar('IK 影响',mix,0,1,.01,v=>{mix=v;});
         row(act('记录 IK 影响',()=>change({mixes:{...mixes,[s.frame]:mix}})),
           act('应用固定影响',()=>change({mixes:{},blend:mix})));
@@ -159,7 +177,10 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       if(!shape&&items.some(b=>b.parent===active.id))throw Error('请先解除子骨骼的父级');
       if(!confirm('删除「'+active.name+'」及关联的动画？'))return;
       const keep=o=>o.target!==active.id;
-      if(await save({[prop]:items.filter(o=>o!==active),tracks:s.clip.tracks.filter(keep),
+      const poses=shape?s.clip.poses:s.clip.poses?.map(p=>{
+        const joints={...p.joints};delete joints[active.id];return {...p,joints};
+      }).filter(p=>Object.keys(p.joints).length);
+      if(await save({poses,[prop]:items.filter(o=>o!==active),tracks:s.clip.tracks.filter(keep),
         actions:(s.clip.actions||[]).filter(o=>keep(o.track)),strips:(s.clip.strips||[]).filter(o=>keep(o.action)),drivers:(s.clip.drivers||[]).filter(o=>keep(o)&&o.source!==active.id)})){
         s.select('object',active.object);
       }
@@ -270,16 +291,26 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     panel.append(file);return act(text,()=>file.click(),true);
   }
   function sound(){
-    const a=s.clip.audio;
-    row(files('载入音频','audio/*',async ([file])=>({audio:await s.audio.load(file,a?.start??s.clip.start)})));
-    if(a){
-      const patch=p=>save({audio:{...a,...p}});
+    const tracks=audioTracks(s.clip);
+    const update=sounds=>save({audio:undefined,sounds});
+    row(files('载入音频','audio/*',async files=>{
+      if(tracks.length+files.length>16)throw Error('最多支持 16 条音轨');
+      const sounds=tracks.slice(),start=s.frame;
+      for(const f of files)sounds.push(await s.audio.load(f,start));
+      currentSound=tracks.length;
+      return {audio:undefined,sounds};
+    },true));
+    if(tracks.length){
+      currentSound=Math.min(currentSound,tracks.length-1);
+      const a=tracks[currentSound];
+      pick('当前音轨',tracks.map((t,i)=>[i,(i+1)+' · '+t.name]),currentSound,v=>{currentSound=+v;show();});
+      const patch=p=>update(tracks.map(t=>t===a?{...a,...p}:t));
       heading(a.name+' · '+a.duration.toFixed(2)+' s');
       scalar('音频起点',a.start,-100000,100000,1,start=>patch({start}));
       scalar('音量',a.volume,0,1,.01,volume=>patch({volume}));
-      row(act(a.muted?'取消静音':'静音',()=>patch({muted:!a.muted})),act('移除音频',()=>save({audio:undefined})));
+      row(act(a.muted?'取消静音':'静音',()=>patch({muted:!a.muted})),act('移除音频',()=>update(tracks.filter(t=>t!==a))));
     }
-    tip('波形随工程保存，原音频缓存在本机浏览器中。仅用于同步预览，视频导出不含音轨。');
+    tip('可多选文件从当前帧开始混音。波形随工程保存，原音频缓存在本机浏览器中。');
   }
   function exchange(){
     heading('交换物体与骨骼动作');
@@ -312,9 +343,9 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     panel.querySelectorAll('select').forEach(n=>enhanceSelectMenu(n));
   }
   return {sync(){
-    if(oldId!==s.document?.id){oldId=s.document?.id;currentBone=currentShape=null;currentDriver=currentStrip=0;}
-    if(oldClip!==s.clip||oldTarget!==s.current||brush&&(s.playing||s.exporting)||tab==='rig'&&!brush&&!s.playing&&oldFrame!==s.frame){
-      oldFrame=s.frame;
+    if(oldId!==s.document?.id){oldId=s.document?.id;currentBone=currentShape=null;currentDriver=currentStrip=currentPose=currentSound=0;}
+    if(oldPreview!==s.posePreview||oldClip!==s.clip||oldTarget!==s.current||brush&&(s.playing||s.exporting)||tab==='rig'&&!brush&&!s.playing&&oldFrame!==s.frame){
+      oldPreview=s.posePreview;oldFrame=s.frame;
       closeBrush();oldClip=s.clip;oldTarget=s.current;
       if(['bone','ik'].includes(oldTarget.kind))currentBone=oldTarget.target;
       if(oldTarget.kind==='shape')currentShape=oldTarget.target;

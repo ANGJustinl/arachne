@@ -151,8 +151,9 @@ dialog.motion-export{color:#eee;background:#2b2b2e;width:min(350px,94vw);border:
 .motion-studio input[type=text]{background:#39393b;border:none;outline:none;box-shadow:none;border-radius:4px;color:#eee;padding:6px;min-width:0}
 .motion-studio h4{overflow-wrap:anywhere}
 .motion-brush{position:absolute;inset:0;z-index:20;width:100%;height:100%;touch-action:none;cursor:crosshair}
-.motion-wave,.motion-sound{height:38px;flex:none;background:#203735}
+.motion-sound>div{overflow:hidden;text-overflow:ellipsis}
+.motion-wave,.motion-sound{height:var(--wave-height,38px);flex:none;background:#203735}
 .motion-sound{font:12px/38px system-ui;color:#97dcc7;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-left:10px}
 .motion-wave{position:absolute;left:0;bottom:0;width:100%;cursor:crosshair}
-.motion-plot:has(.motion-wave:not([hidden])) .motion-sheet{height:calc(100% - 38px)}
+.motion-plot:has(.motion-wave:not([hidden])) .motion-sheet{height:calc(100% - var(--wave-height,38px))}
 .motion-inspector[hidden],.motion-wave[hidden],.motion-sound[hidden]{display:none}

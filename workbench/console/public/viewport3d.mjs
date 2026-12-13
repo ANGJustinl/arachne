@@ -289,7 +289,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
       for(const o of scene.children)if(o.userData.modelingDecorations||o.userData.isSceneHelper)hide(o);
       root.traverseVisible(o=>{if(!includedInRender(o))hide(o);});
     }catch(e){close();throw e;}
-    return {close,async draw(canvas){
+    return {close,async draw(canvas,samples=options.samples){
       if(disposed||root!==(previewModel||model)||cancelled())throw Error('已停止导出');
       if(tracer&&!ready){await tracer.prepareSequence();ready=true;}
       syncProjection(width,height);updateDepthRange();
@@ -311,7 +311,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
         sceneKey=nextKey;
       }
       lightKey=lights;
-      if(tracer)await tracer.sequenceRender(options,cancelled);
+      if(tracer)await tracer.sequenceRender({...options,samples},cancelled);
       const ctx=canvas.getContext('2d'),settings=environment.get();
       ctx.clearRect(0,0,width,height);
       if(!options.transparent&&!tracer&&settings.background==='gradient'){

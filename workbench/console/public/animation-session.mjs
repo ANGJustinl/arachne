@@ -1,7 +1,8 @@
-import {poseKeys} from './animation-edit.mjs';
+import {createExposure} from './uv-selection-geometry.mjs';
+import {poseKeys,applyPose} from './animation-edit.mjs';
 import {channelKey,arrangeKeys,splitKeys,keyId,hasChannel} from './animation-keys.mjs';
 import {animationFrames,sampleAnimation} from './paint-delivery-options.mjs';
-import {soundtrack} from './animation-audio.mjs';
+import {soundtrack,audioTracks} from './animation-audio.mjs';
 import {packCamera} from './animation-view.mjs';
 
 export const labels={camera:'摄像机',object:'物体',light:'灯光',material:'材质',opacity:'图层不透明度',bone:'骨骼 · FK',ik:'末端目标 · IK',shape:'形态键'};
@@ -24,7 +25,7 @@ export function createSession(project,getView,error){
   let mode='orbit',parent='',pose=[],id,revision,playing=false,loop=true,raf=0,disposed=false;
   let generation=0,playback=0,controller,exporting=false,cancelled=false,writing=false,previousView,focus='',missing='';
   let auto=false,tool='',trail=false,batch,paintKey='',resolved,rest,readyTargets;
-  let selection=new Set(),clipboard=[],preCut;
+  let selection=new Set(),clipboard=[],preCut,posePreview=null;
   let joints=new Set(),snap='off';
   let inactiveCache,filter='';
   const audio=soundtrack();
@@ -76,7 +77,7 @@ export function createSession(project,getView,error){
     if(playing){playing=false;tell('play');preview();}
   }
   function sample(step=1,end=clip.end){
-    draft=null;rest=null;
+    draft=null;rest=null;posePreview=null;
     resolved??={...clip,markers:(clip.markers||[]).map(m=>{
       const camera=doc()?.paint.renderBookmarks?.find(b=>b.id===m.bookmark)?.camera;
       return camera?{...m,camera:packCamera(camera)}:m;
@@ -109,6 +110,7 @@ export function createSession(project,getView,error){
       const t={...current,keys,solo:active?.solo};
       next=sampleAnimation({...resolved,tracks:[...clip.tracks.filter(k=>!same(k,current)),t]},frame);
     }
+    if(posePreview)next=sampleAnimation(applyPose(resolved,frame,posePreview),frame);
     const token=++generation;
     controller?.abort();
     const operations=[];
@@ -132,7 +134,7 @@ export function createSession(project,getView,error){
     if(exporting&&missing)throw Error(missing);
     view.animationFrame(next,playing,clip);
     view.animationTools?.(exporting||playing||!current.target?null:{
-      current,pose:next,tool:track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
+      current,pose:next,tool:posePreview||track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
       joints,pickBone:(id,extend)=>{
         if(extend&&joints.has(id)&&joints.size>1){
           joints.delete(id);select('bone',joints.has(current.target)?current.target:[...joints].at(-1),true);
@@ -228,10 +230,11 @@ export function createSession(project,getView,error){
   function play(){
     if(exporting)return;
     if(playing)return stop();
+    if(posePreview)seek(frame);
     const [from,to]=clip.preview||[clip.start,clip.end];
     if(frame>=to||frame<from)seek(from);
     const run=++playback,base=frame,began=performance.now(),length=to-from+1;
-    const sound=(start,at)=>audio.start(clip.audio,start,clip.fps,at,to).catch(error);
+    const sound=(start,at)=>audio.start(audioTracks(clip),start,clip.fps,at,to).catch(error);
     let cycle=0;
     sound(base,began);
     playing=true;tell('play');
@@ -263,16 +266,54 @@ export function createSession(project,getView,error){
       const {exportFrames}=await import('./animation-export.mjs');
       const stopped=()=>cancelled||disposed;
       const capture=view.beginAnimationExport(width,height,options,stopped);
-      let last='';
-      try{await exportFrames({type,width,height,clip:snapshot,progress,cancelled:stopped,stamp,options,
-        draw:async(n,canvas)=>{
-          frame=n;sample(options.step,options.end);
-          const signature=JSON.stringify(pose);
-          if(signature===last)return true;
-          await display();
-          if(cancelled||disposed||view!==getView())throw Error('已停止导出');
-          await capture.draw(canvas);last=signature;
-        }});}finally{capture.close();}
+      const {blur=1,shutter=.5,temporal=0}=options;
+      let last='',previous,exposure;
+      try{
+        if(blur>1||temporal)exposure=createExposure(width,height,blur>1,!!temporal);
+        await exportFrames({type,width,height,audio,clip:snapshot,progress,cancelled:stopped,stamp,options,
+          draw:async(n,canvas)=>{
+            frame=n;sample(options.step,options.end);
+            const cuts=resolved.markers.filter(m=>m.camera);
+            const reset=n!==previous+options.step||cuts.some(m=>m.frame>previous&&m.frame<=n);
+            previous=n;
+            let poses=[pose];
+            if(blur>1){
+              // Batch all shutter samples in one Rust call. At the clip edges and
+              // on camera cuts, hold the center pose for the unavailable half.
+              const delta=shutter/blur,holdLeft=n===clip.start||cuts.some(m=>m.frame===n);
+              const holdRight=n===clip.end,left=holdLeft?blur/2:0,right=holdRight?blur/2:0;
+              const first=n+(left+.5-blur/2)*delta,count=blur-left-right;
+              const samples=count?animationFrames(resolved,first,count,delta):[];
+              if(preCut&&pose.some(p=>p.kind==='camera')){
+                for(const sub of samples)if(!sub.some(p=>p.kind==='camera'))
+                  sub.push({kind:'camera',target:'view',values:preCut});
+              }
+              poses=[...Array(left).fill(pose),...samples,...Array(right).fill(pose)];
+            }
+            const keys=poses.map(p=>JSON.stringify(p));
+            if(keys.every(k=>k===keys[0])){poses.length=1;keys.length=1;}
+            const signature=keys.join('\n');
+            if(signature===last&&!temporal)return true;
+            const ctx=exposure&&canvas.getContext('2d',{willReadFrequently:true});
+            let image;
+            for(const [i,p] of poses.entries()){
+              pose=p;
+              await display();
+              if(stopped()||view!==getView())throw Error('已停止导出');
+              const quota=j=>Math.floor(j*options.samples/poses.length);
+              await capture.draw(canvas,Math.max(1,quota(i+1)-quota(i)));
+              if(ctx){
+                image=ctx.getImageData(0,0,width,height);
+                if(blur>1)exposure.add(image.data,1/poses.length);
+              }
+            }
+            if(ctx){
+              exposure.finish(image.data,temporal,reset);
+              ctx.putImageData(image,0,0);
+            }
+            last=signature;
+          }});
+      }finally{exposure?.dispose();capture.close();}
     }finally{exporting=false;if(!disposed)seek(before,'all');}
   }
   function sceneSelection(){
@@ -325,6 +366,7 @@ export function createSession(project,getView,error){
     else if(local&&mod&&k==='v')shortcut=()=>api.paste();
     else if(mod)return;
     else if(local&&k==='a')shortcut=()=>api.selectAll();
+    else if(k==='escape'&&posePreview)shortcut=()=>api.previewPose(null);
     else if(k==='escape')shortcut=()=>{selection.clear();tool='';preview();tell('tool');};
     else if(local&&k==='m')shortcut=()=>marker();
     else if(local&&k==='d'&&e.shiftKey)shortcut=()=>{api.copy();api.paste(1);};
@@ -344,6 +386,16 @@ export function createSession(project,getView,error){
     get pose(){return draft?[...pose.filter(p=>!same(p,current)),{...current,values:draft}]:pose;},
     title,entries,values,track,key,select,write,save,changeKey,play,stop,output,sync,
     audio,getView,error,preview,
+    get posePreview(){return posePreview;},
+    previewPose(asset){
+      if(exporting)return;
+      stop();
+      if(asset){
+        if(draft)return error(Error('请先为当前修改插帧'));
+        try{applyPose(clip,frame,asset);}catch(e){return error(e);}
+      }
+      posePreview=asset;preview();tell('pose');
+    },
     patchTrack,marker,batchEdit,transform,
     get auto(){return auto;},get tool(){return tool;},get trail(){return trail;},
     toggleAuto(){auto=!auto;tell('tool');},

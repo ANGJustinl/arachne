@@ -79,3 +79,30 @@ export function snapFrame(n,clip,mode,playhead,radius){
   }
   return best;
 }
+
+export function blendAt(bone,frame){
+  const mixes=bone.mixes||{},frames=Object.keys(mixes).map(Number);
+  if(!frames.length)return bone.blend??1;
+  const a=frames.findLast(n=>n<=frame)??frames[0],b=frames.find(n=>n>=frame)??frames.at(-1);
+  const u=a===b?0:(frame-a)/(b-a);
+  return mixes[a]+(mixes[b]-mixes[a])*u*u*(3-2*u);
+}
+export function capturePose(clip,frame,pose,name){
+  const values=(kind,id)=>pose.find(p=>p.kind===kind&&p.target===id)?.values.slice();
+  return {name,joints:Object.fromEntries(clip.bones.map(b=>{
+    const joint={fk:values('bone',b.id)||[0,0,0,0,0,0]};
+    if(b.chain)Object.assign(joint,{ik:values('ik',b.id),blend:blendAt(b,frame)});
+    return [b.id,joint];
+  }))};
+}
+export function applyPose(clip,frame,asset){
+  const pose=[],ids=new Set(Object.keys(asset.joints));
+  const bones=clip.bones.map(b=>{
+    if(!ids.has(b.id))return b;
+    const {fk,ik,blend}=asset.joints[b.id];
+    pose.push({kind:'bone',target:b.id,values:fk});
+    if(ik&&b.chain)pose.push({kind:'ik',target:b.id,values:ik});
+    return blend==null||!b.chain?b:{...b,mixes:{...b.mixes,[frame]:blend}};
+  });
+  return poseKeys({...clip,bones},frame,pose,ids,'key');
+}

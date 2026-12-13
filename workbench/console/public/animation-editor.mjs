@@ -175,7 +175,7 @@ function exporter(ctx,s){
   const body=el('div','motion-inspector'),foot=el('footer','motion-actions');
   const info=el('output','motion-tip');
   const engine=field(body,'渲染方式',select('渲染方式',[['raster','实时材质'],['trace','GPU 路径追踪']],'raster',()=>update()));
-  const format=field(body,'格式',select('动画格式',[['webm','WebM · VP8'],['png','PNG 序列 · ZIP']],'webm',()=>update()));
+  const format=field(body,'格式',select('动画格式',[['mp4','MP4 · H.264'],['webm','WebM · VP8'],['png','PNG 序列 · ZIP']],'webm',()=>update()));
   const size=field(body,'输出尺寸',select('动画输出尺寸',['1920×1080','1280×720','1080×1920','1080×1080','640×360'].map(v=>[v,v]),'1920×1080',update));
   const scale=field(body,'分辨率比例',select('分辨率比例',[[100,'100%'],[50,'50%'],[25,'25% · 快速预览']],100,update));
   const start=field(body,'导出起点',num('导出起点',1,0,100000,1,update));
@@ -193,30 +193,39 @@ function exporter(ctx,s){
   const toggle=(label,on=false)=>{
     const n=el('input','');n.type='checkbox';n.checked=on;n.setAttribute('aria-label',label);return field(body,label,n);
   };
+  const sound=toggle('混入音频',true);
+  const blur=field(body,'运动模糊',select('运动模糊',[[1,'关闭'],[2,'2 次'],[4,'4 次'],[8,'8 次']],1,update));
+  const shutter=field(body,'快门角度 °',num('快门角度',180,1,360,1,update));
+  const temporal=toggle('跨帧降噪');temporal.onchange=update;
   const oidn=toggle('OIDN 降噪'),alpha=toggle('透明背景'),resume=toggle('断点续渲',true);
   function update(){
     for(const n of [count,oidn])n.parentNode.hidden=engine.value!=='trace';
-    for(const n of [alpha,resume])n.parentNode.hidden=format.value!=='png';
+    const png=format.value==='png';
+    alpha.parentNode.hidden=!png;
+    resume.parentNode.hidden=!png||temporal.checked;
+    sound.parentNode.hidden=png||!(s.clip.sounds?.length||s.clip.audio);
+    shutter.parentNode.hidden=blur.value==='1';
     try{
       const plan=framePlan(s.clip,range());
-      info.textContent=dimensions().join(' × ')+' · '+plan.count+' 帧 · '+Number(plan.fps.toFixed(3))+' fps'+(format.value==='png'?' · 保留原帧号':'');
+      info.textContent=dimensions().join(' × ')+' · '+plan.count+' 帧 · '+Number(plan.fps.toFixed(3))+' fps'+(png?' · 保留原帧号':'')+(temporal.checked&&png?' · 跨帧降噪需要连续渲染':'');
       go.disabled=false;
     }catch(e){info.textContent=e.message;go.disabled=true;}
   }
   const cancel=button('取消',()=>s.exporting?s.cancel():dialog.close());
   const go=button('开始导出',async()=>{
     const [w,h]=dimensions();
-    const busy=b=>{for(const n of [go,format,size,scale,start,end,step,...presets.children,engine,count,oidn,alpha,resume])n.disabled=b;[size,scale,format,engine].forEach(n=>syncSelectMenu(n));};
+    const busy=b=>{for(const n of [go,format,size,scale,start,end,step,...presets.children,engine,count,oidn,alpha,resume,sound,blur,shutter,temporal])n.disabled=b;[size,scale,format,engine,blur].forEach(n=>syncSelectMenu(n));};
     busy(true);info.textContent='准备渲染…';
     const trace=engine.value==='trace',png=format.value==='png';
-    const options={...range(),trace,samples:trace?samples:1,oidn:trace&&oidn.checked,transparent:png&&alpha.checked,resume:png&&resume.checked};
+    const options={...range(),trace,samples:trace?samples:1,oidn:trace&&oidn.checked,transparent:png&&alpha.checked,resume:png&&!temporal.checked&&resume.checked,
+      sound:!png&&sound.checked,blur:+blur.value,shutter:+shutter.value/360,temporal:temporal.checked ? .65 : 0};
     try{await s.output(format.value,w,h,(n,count,status)=>info.textContent=(status||'正在导出')+' '+n+' / '+count,options);dialog.close();}
     catch(e){info.textContent=e.message;}
     finally{busy(false);}
   },'motion-primary');
   dialog.oncancel=e=>{if(s.exporting){e.preventDefault();s.cancel();}};
   body.append(info);foot.append(cancel,go);dialog.append(header,body,foot);document.body.append(dialog);
-  [size,scale,format,engine].forEach(n=>enhanceSelectMenu(n));
+  [size,scale,format,engine,blur].forEach(n=>enhanceSelectMenu(n));
   return {open(){
     s.stop();applyRange([s.clip.start,s.clip.end]);dialog.showModal();
   },dispose(){s.cancel();dialog.remove();}};

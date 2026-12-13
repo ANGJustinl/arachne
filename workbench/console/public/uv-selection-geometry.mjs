@@ -2623,3 +2623,28 @@ export function offsetUVSelection(selection,[dx,dy]){
 export function transformUVSelection(shape,transform){
   return editSelection({operation:'transform',shape,transform});
 }
+
+export function mp4Header(spec){
+  requireKernel();
+  return withKernelBytes(encoder.encode(JSON.stringify(spec)),(p,len)=>kernelReply(kernel.animation_mp4(p,len),bytes=>{
+    if(!bytes.length)throw Error('无法封装 MP4，请缩短导出范围');
+    return bytes.slice();
+  }));
+}
+
+export function createExposure(width,height,blur,temporal){
+  requireKernel();
+  const length=width*height*4;
+  const handle=kernel.exposure_new(length/4,blur,temporal);
+  if(!handle)throw Error('无法分配帧缓存，请降低输出分辨率');
+  const pixels=()=>new Uint8Array(kernel.memory.buffer,kernel.exposure_pixels(handle),length);
+  return {
+    add(rgba,weight){pixels().set(rgba);kernel.exposure_add(handle,weight);},
+    finish(rgba,strength,reset){
+      if(!blur)pixels().set(rgba);
+      kernel.exposure_finish(handle,strength,reset);
+      rgba.set(pixels());
+    },
+    dispose(){kernel.exposure_free(handle);}
+  };
+}

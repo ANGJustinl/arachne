@@ -70,6 +70,21 @@ pub(super) struct Strip {
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Pose {
+    name: String,
+    joints: BTreeMap<String, JointPose>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct JointPose {
+    fk: [f64; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ik: Option<V>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blend: Option<f64>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Sound {
     pub(super) id: String,
     name: String,
@@ -212,7 +227,24 @@ impl Clip {
             d.program = Parser::compile(&d.expression)
                 .ok_or("表达式无效，可使用 x、frame、time、pi、sin、cos、abs 和四则运算")?;
         }
-        if let Some(a) = &self.audio {
+        if self.poses.len() > 128
+            || self.poses.iter().any(|p| {
+                !name(&p.name)
+                    || p.joints.is_empty()
+                    || p.joints.iter().any(|(id, v)| {
+                        !self.bones.iter().any(|b| b.id == *id)
+                            || !valid("bone", &v.fk)
+                            || v.ik.as_ref().is_some_and(|x| !bounded(x))
+                            || v.blend.is_some_and(|w| !(0.0..=1.).contains(&w))
+                    })
+            })
+        {
+            return Err("姿态名称、骨骼或变换无效，最多保存 128 个姿态".into());
+        }
+        if self.sounds.len() > 16 || (self.audio.is_some() && !self.sounds.is_empty()) {
+            return Err("音轨数据无效，最多 16 条音轨".into());
+        }
+        for a in self.audio.iter().chain(&self.sounds) {
             if a.id.len() != 64
                 || !a.id.bytes().all(|c| c.is_ascii_hexdigit())
                 || !name(&a.name)

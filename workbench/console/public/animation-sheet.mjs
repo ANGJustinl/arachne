@@ -1,3 +1,4 @@
+import {audioTracks} from './animation-audio.mjs';
 import {snapFrame} from './animation-edit.mjs';
 import {hasChannel,keyId} from './animation-keys.mjs';
 import {animationCurve} from './paint-delivery-options.mjs';
@@ -262,20 +263,29 @@ export function mountSheet(ctx,s,groups){
   }
   let waveKey,previousAudio;
   function drawWave(){
-    const a=s.clip.audio;
-    wave.hidden=sound.hidden=!a||graph;
+    const tracks=audioTracks(s.clip);
+    wave.hidden=sound.hidden=!tracks.length||graph;
     if(wave.hidden)return;
     const token=[w,range.start,range.end,s.clip.fps,left].join('/');
-    if(a===previousAudio&&token===waveKey)return;
-    previousAudio=a;waveKey=token;
-    sound.textContent='♫  '+a.name;sound.title=a.name;
-    wave.width=w;wave.height=38;
+    if(s.clip===previousAudio&&token===waveKey)return;
+    previousAudio=s.clip;waveKey=token;
+    const lane=Math.min(38,Math.floor(90/tracks.length)),height=lane*tracks.length;
+    body.style.setProperty('--wave-height',height+'px');
+    sound.replaceChildren();sound.title=tracks.map(a=>a.name).join('\n');
+    wave.width=w;wave.height=height;
     const c=wave.getContext('2d');
-    c.fillStyle=a.muted?'#777':'#6ecab0';
-    const scale=span*s.clip.fps*a.duration/Math.max(1,a.peaks.length);
-    for(let i=0;i<a.peaks.length;i++){
-      const amp=17*a.peaks[i];c.fillRect(x(a.start)+i*scale,19-amp,Math.max(1,scale),1+2*amp);
-    }
+    tracks.forEach((a,row)=>{
+      if(lane>=14){
+        const label=el('div','','♫  '+a.name);
+        label.style.lineHeight=lane+'px';if(a.muted)label.style.opacity=.55;sound.append(label);
+      }else sound.textContent=tracks.length+' 条音轨';
+      c.fillStyle=a.muted?'#777':row%2?'#7db2e2':'#6ecab0';
+      const scale=span*s.clip.fps*a.duration/Math.max(1,a.peaks.length);
+      for(let i=0;i<a.peaks.length;i++){
+        const amp=(lane/2-2)*a.peaks[i];
+        c.fillRect(x(a.start)+i*scale,lane*(row+.5)-amp,Math.max(1,scale),1+2*amp);
+      }
+    });
   }
   wave.onpointerdown=e=>{if(e.button===0)s.seek(inverse(e.offsetX));};
   function draw(reason){
