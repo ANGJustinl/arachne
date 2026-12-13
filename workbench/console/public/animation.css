@@ -1,17 +1,88 @@
 .editor-area[data-editor=timeline] .area-caption{display:none}
-.motion-sheet{display:block;width:100%;height:0;min-height:0;flex:1 1 0;outline:none;touch-action:none;cursor:crosshair}
-.motion-foot{padding:3px 9px;color:#b6b6ba;background:#29292b;font:11px system-ui;white-space:pre;overflow:hidden;text-overflow:ellipsis;flex:none;font-variant-numeric:tabular-nums}
-.motion-bar,.motion-bar label,.motion-actions{display:flex;align-items:center;gap:4px;white-space:nowrap;flex:none}
-.motion-bar{flex:1 0 auto;gap:2px}
-.motion-bar .custom-select{margin-right:7px;min-width:84px}
-.motion-bar span.workspace-range-field{flex:none;width:56px;min-width:56px}
-.motion-bar>span.workspace-range-field{width:63px;margin:0 4px}
-.motion-bar label{color:#c5c5ca;margin-left:7px}
-.motion-bar button.motion-icon{min-width:24px;padding:2px 5px;background:transparent;line-height:18px;font-size:12px}
-.motion-bar button.motion-icon:hover,.motion-inspector button:hover,.motion-actions button:hover{background:#48484c}
-.motion-bar button.motion-icon[aria-pressed=true]{background:#394e69;color:#cee6ff}
-.motion-bar button[aria-label^=插入]{color:#efba6d}
-.motion-bar .motion-output{margin-left:auto}
+.motion-bar,.motion-bar>div,.motion-bar label,.motion-actions,.motion-foot,.motion-help,.motion-help>span,.motion-zoom{
+  display:flex;align-items:center;white-space:nowrap;flex:none;gap:4px
+}
+.motion-bar{flex:1 0 auto;display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);gap:12px}
+.motion-bar .motion-range{justify-self:end;gap:8px}
+.motion-bar .motion-transport,.motion-bar .motion-edit{gap:2px}
+.motion-bar .custom-select{min-width:82px;margin-right:5px}
+.motion-bar span.workspace-range-field{flex:none;width:50px;min-width:50px;--range-track:#222;--range-ink:#222}
+.motion-bar .motion-transport span.workspace-range-field{width:62px;--range-track:#324766;--range-ink:#324766;color:#ecf4ff;margin-left:6px}
+.motion-bar label{color:#c4c4c7;font-size:12px}
+#workspace .area-header .motion-bar button.motion-icon{
+  display:grid;place-items:center;padding:0;width:26px;height:var(--chrome-control);border:0;color:#d5d6d9
+}
+.motion-icon svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;width:17px;height:17px}
+.motion-flip svg{transform:scaleX(-1)}
+#workspace .area-header .motion-bar button[aria-label^=插入]{color:#fac574}
+#workspace .area-header .motion-bar button[data-icon]{width:30px;color:white;background:#424244}
+#workspace .area-header .motion-bar button[data-icon=pause]{background:#456fa6}
+#workspace .area-header .motion-bar button.motion-output{
+  display:flex;align-items:center;gap:5px;padding:0 9px;margin-left:4px;background:#414143;
+}
+.motion-output svg,.motion-zoom svg,.motion-empty svg,.motion-track svg,.motion-search svg{width:16px;height:16px;flex:none}
+.motion-body{display:flex;min-height:0;flex:1;--motion-side:clamp(142px,16%,224px);--motion-row:27px;--motion-ruler:29px}
+.motion-side{display:flex;flex:none;flex-direction:column;width:var(--motion-side);background:#282829;border-right:1px solid #131314}
+.motion-search{display:flex;align-items:center;flex:none;gap:5px;padding:3px 8px;height:var(--motion-ruler);background:#303031;border-bottom:1px solid #171718;color:#aaa}
+.motion-search:focus-within{background:#383839;color:#eee}
+#workspace .motion-search input[type=search]{width:100%;min-width:0;border:0;box-shadow:none;outline:0;background:transparent;padding:0;color:#eee;font-size:12px}
+.motion-search input::placeholder{color:#b7b7ba}
+.motion-tracks{overflow-y:auto;scrollbar-width:thin;position:relative;flex:1;min-height:0}
+#workspace .motion-tracks button.motion-track{
+  display:flex;align-items:center;gap:8px;width:100%;height:var(--motion-row);min-height:0;
+  background:#303031;color:#dedee0;padding:0 11px 0 10px;border-radius:0;border:0;
+  text-align:left;font:12px system-ui;box-shadow:inset 0 -1px #1f1f20;
+}
+#workspace .motion-tracks button.motion-track:hover{background:#3b3b3e}
+#workspace .motion-tracks button.motion-track[aria-pressed=true]{background:#3b5374;color:white}
+.motion-track span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.motion-track small{font:11px system-ui;color:#b9bec6;font-variant-numeric:tabular-nums}
+.motion-track[data-kind=camera] svg{color:#83c8a0}
+.motion-track[data-kind=light] svg{color:#e7c583}
+.motion-track[data-kind=object] svg{color:#e5a26d}
+.motion-track[data-kind=material] svg{color:#e28b95}
+.motion-none{padding:12px;font-size:12px;color:#aaa}
+.motion-plot{position:relative;min-width:0;flex:1}
+.motion-sheet{display:block;width:100%;height:100%;position:absolute;inset:0;outline:none;touch-action:none;cursor:crosshair}
+#workspace button.motion-empty{
+  position:absolute;left:50%;top:calc(50% + 23px);transform:translate(-50%,-50%);
+  display:flex;align-items:center;gap:5px;border:0;box-shadow:none;background:#303032;color:#c6c6c9;
+  padding:6px 11px;font-size:12px;border-radius:5px;
+}
+#workspace button.motion-empty:hover{background:#424244;color:#fff}
+#workspace button.motion-empty[hidden],.motion-bar [hidden]{display:none}
+.motion-plot{container-type:size}
+@container (max-height:112px){#workspace button.motion-empty{display:none}}
+.motion-foot{padding:0 8px 0 10px;min-height:24px;color:#c3c3c6;background:#2b2b2c;font:12px system-ui;flex:none;gap:14px;border-top:1px solid #161617}
+.motion-clock{font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:pre}
+.motion-clock.missing{color:#ecb369}
+.motion-help{margin-left:auto;gap:12px}
+.motion-help>span{gap:5px}
+.motion-foot kbd,.motion-empty kbd{background:#1d1d1e;font:11px system-ui;border:0;border-radius:3px;min-width:16px;text-align:center;padding:1px 4px;color:#ddd}
+.motion-zoom{gap:2px}
+#workspace .motion-zoom button{display:grid;place-items:center;color:#c8c8ca;height:20px;min-height:0;min-width:22px;background:none;padding:0 3px;font:14px system-ui;border:0;box-shadow:none}
+#workspace .motion-zoom button:nth-child(2){font-size:11px;min-width:44px;font-variant-numeric:tabular-nums}
+#workspace .motion-zoom button:hover{background:#414143;color:white}
+@container(max-width:1100px){
+  .motion-bar{display:flex;gap:10px;justify-content:space-between}
+  .motion-output span,.motion-help .motion-curve-tip{display:none}
+  .motion-bar .motion-range{gap:5px}
+  #workspace .area-header .motion-bar button.motion-output{padding:0 4px}
+}
+@container(max-width:850px){
+  .motion-bar .motion-range label{font-size:11px;gap:2px}
+  .motion-bar span.workspace-range-field{min-width:42px;width:42px}
+  .motion-bar .motion-transport span.workspace-range-field{width:46px;margin-left:2px}
+  .motion-bar .custom-select{min-width:64px;margin-right:0}
+  #workspace .area-header .motion-bar button.motion-icon{width:22px}
+  .motion-bar{gap:5px}
+  .motion-bar .motion-transport,.motion-bar .motion-edit{gap:0}
+}
+@container(max-width:615px){
+  .motion-help{display:none}
+  .motion-zoom{margin-left:auto}
+  .motion-body{--motion-side:118px}
+}
 .motion-bar input[type=number],.motion-inspector input[type=number]{border:0;outline:none;box-shadow:none;background:#414144;color:#f1f1f2;border-radius:4px;font:12px system-ui;font-variant-numeric:tabular-nums;padding:3px 7px;text-align:right;appearance:textfield;width:100%;min-width:0}
 .motion-bar input[type=number]{width:55px;background:#232326}
 .motion-bar input[aria-label=当前帧]{background:#394d68;margin:0 5px}

@@ -48,6 +48,8 @@ Use the editor-type button at the top left of any area to choose UV 编辑器 or
 3. Press Space to play or pause. Use the left and right arrows for single frames and hold `Shift` to jump between keys. Drag a diamond to retime it. Each key controls the following segment. Choose Orbit (环绕目标) to travel around the subject or Constant (恒定) for a cut.
 4. Switch from the dope sheet to 曲线编辑器 to drag keys on a channel curve. For custom easing, set the first key of a segment to 贝塞尔 and drag the handles in 插值曲线.
 
+**Timeline navigation**　Search channels by name or type on the left. Scroll to zoom around the pointer and drag with the middle mouse button to pan. Click the timeline and press `Home` or use the fit button at the bottom right to see all frames.
+
 **Objects and materials**　创建 360° 转台 makes a seamless turntable. Individual objects support relative transforms and parent following. Custom lights support position and intensity. Material factors multiply existing maps. Layer opacity is composited on the current texture set. Press `I` to record edited values. Scrubbing and playback leave the original model intact. Remove orphaned tracks if you delete their targets.
 
 **Export**　Choose 导出动画 to render the frame range with real-time materials and no editor guides. Select WebM if the browser supports VP8 encoding or choose a ZIP of PNG frames. Split PNG sequences larger than 1 GiB into shorter frame ranges.

@@ -1,3 +1,4 @@
+import {workspaceIcons} from './workspace-icons.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
 import {createSession,labels,interpolation,same} from './animation-session.mjs';
 import {packCamera} from './animation-view.mjs';
@@ -120,28 +121,57 @@ function exporter(ctx,s){
   },dispose(){s.cancel();dialog.remove();}};
 }
 
+const motionIcons={
+  first:'<path d="M4 4v12"/><path d="M15 4.5 7 10l8 5.5Z" fill="currentColor"/>',
+  prev:'<path d="M6 6 2 10l4 4"/><path d="m13 5-5 5 5 5 5-5Z" fill="currentColor"/>',
+  play:'<path d="M5 3.5v13L16 10Z" fill="currentColor"/>',
+  pause:'<path d="M6 5v10m8-10v10" stroke-width="3.5"/>',
+  loop:'<path d="m12 2 3 3-3 3M15 5H6a4 4 0 0 0-4 4v2m6 7-3-3 3-3m-3 3h9a4 4 0 0 0 4-4V9"/>',
+  add:'<path d="m8 3 6 7-6 7-6-7Z" fill="currentColor" fill-opacity=".2"/><path d="M14 5h5m-2.5-2.5v5"/>',
+  remove:'<path d="m8 3 6 7-6 7-6-7Z"/><path d="M14 5h5"/>'
+};
+function glyph(icon){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 20 20');svg.setAttribute('aria-hidden','true');
+  svg.innerHTML=motionIcons[icon];
+  return svg;
+}
 function timeline(ctx,s){
   const bar=el('div','motion-bar'),exp=exporter(ctx,s);
   const sheet=mountSheet(ctx,s,groups);
   const view=select('时间轴视图',[['sheet','摄影表'],['graph','曲线编辑器'],['ease','插值曲线']],'sheet',v=>{sheet.mode(v);sync('mode');});
-  const jump=(name,text,fn)=>button(name,fn,'motion-icon',text);
-  const play=jump('播放或暂停','▶',s.play),loop=jump('循环播放','↻',s.toggleLoop);
+  function icon(name,key,fn,reverse=false){
+    const b=button(name,fn,'motion-icon','');
+    b.append(glyph(key));if(reverse)b.classList.add('motion-flip');return b;
+  }
+  const play=icon('播放或暂停','play',s.play),loop=icon('循环播放','loop',s.toggleLoop);
+  play.title='播放或暂停 · 空格';
   const now=num('当前帧',1,0,100000,1,s.seek);
   const component=select('曲线通道',[],0,v=>sheet.component(Number(v)));
-  bar.append(view,component,jump('起始帧','|◀',()=>s.seek(s.clip.start)),jump('上一关键帧','◀◆',()=>s.jump(-1)),
-    play,jump('下一关键帧','◆▶',()=>s.jump(1)),jump('结束帧','▶|',()=>s.seek(s.clip.end)),loop,now,
-    jump('插入或更新关键帧 · I','◆',s.save),jump('删除当前关键帧','◇−',()=>s.changeKey({remove:true})));
+  const edit=el('div','motion-edit'),transport=el('div','motion-transport'),range=el('div','motion-range');
+  const add=icon('插入或更新关键帧 · I','add',s.save);
+  const remove=icon('删除当前关键帧','remove',()=>s.changeKey({remove:true}));
+  edit.append(view,component,add,remove);
+  transport.append(icon('起始帧','first',()=>s.seek(s.clip.start)),icon('上一关键帧','prev',()=>s.jump(-1)),play,
+    icon('下一关键帧','prev',()=>s.jump(1),true),icon('结束帧','first',()=>s.seek(s.clip.end),true),loop,now);
+  bar.append(edit,transport,range);
   const fields=[];
   for(const [key,label,min,max] of [['start','开始',0,100000],['end','结束',0,100000],['fps','帧率',1,120]]){
     const input=num(label,s.clip[key],min,max,1,v=>{
       if(key==='start'&&v>s.clip.end||key==='end'&&v<s.clip.start){input.value=s.clip[key];ctx.error(Error('开始帧不能大于结束帧'));return;}
       s.write({...s.clip,[key]:v});
     });
-    const row=el('label','',label);row.append(input);fields.push([input,key]);bar.append(row);
+    const row=el('label','',label);row.append(input);fields.push([input,key]);range.append(row);
   }
-  bar.append(button('导出动画',exp.open,'motion-output','导出动画…'));ctx.tools.append(bar);
+  const output=button('导出动画',exp.open,'motion-output','');
+  output.innerHTML=workspaceIcons.download;output.append(el('span','','导出动画'));
+  range.append(output);ctx.tools.append(bar);
   function sync(reason){
-    now.value=s.frame;play.textContent=s.playing?'Ⅱ':'▶';loop.setAttribute('aria-pressed',s.loop);
+    now.value=s.frame;
+    const symbol=s.playing?'pause':'play';
+    if(play.dataset.icon!==symbol){play.replaceChildren(glyph(symbol));play.dataset.icon=symbol;}
+    loop.setAttribute('aria-pressed',s.loop);
+    add.disabled=!s.current.target;remove.disabled=!s.key();
     for(const [n,key] of fields)n.value=s.clip[key];
     const valueMode=view.value==='graph';
     const holder=component.closest('.custom-select')||component;

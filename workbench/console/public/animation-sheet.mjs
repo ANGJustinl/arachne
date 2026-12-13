@@ -1,34 +1,125 @@
 import {animationCurve} from './paint-delivery-options.mjs';
 import {same,labels} from './animation-session.mjs';
-const row=25,top=26;
+import {workspaceIcons} from './workspace-icons.mjs';
+
+const row=27,top=29;
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const trackIcons={camera:'renderCamera',object:'object',material:'material',light:'lightSun'};
+const opacityIcon='<svg class="chrome-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><path d="m2 7 8-4 8 4-8 4zM2 10l8 4 8-4M2 13l8 4 8-4"/></svg>';
+
+// Keep the frame under the pointer fixed until the window hits a clip edge.
+// Integer limits give the curve sampler and the ruler the same endpoints.
+export function frameWindow(clip,range,factor,anchor){
+  const full=clip.end-clip.start;
+  const width=range.end-range.start;
+  const span=clamp(Math.round(width/factor),Math.min(4,full),full);
+  const start=clamp(Math.round(range.start+(width-span)*anchor),clip.start,clip.end-span);
+  return {start,end:start+span};
+}
+export function moveWindow(clip,range,offset){
+  const shift=clamp(Math.round(offset),clip.start-range.start,clip.end-range.end);
+  return {start:range.start+shift,end:range.end+shift};
+}
+function el(tag,cls,label){
+  const n=document.createElement(tag);n.className=cls;if(label)n.textContent=label;return n;
+}
+function action(name,fn,content){
+  const b=el('button','');b.type='button';b.title=name;b.setAttribute('aria-label',name);
+  b.onclick=fn;if(content)b.innerHTML=content;return b;
+}
 export function mountSheet(ctx,s,groups){
-  const canvas=document.createElement('canvas'),g=canvas.getContext('2d');
-  canvas.tabIndex=0;canvas.className='motion-sheet';canvas.setAttribute('aria-label','关键帧时间轴');
-  const footer=document.createElement('div');footer.className='motion-foot';
-  ctx.host.append(canvas,footer);
-  let graph=false,valueMode=false,component=0,cache=null,scroll=0,drag=null,handles=[],points=[],w,h,left,span,tracks;
-  const x=n=>left+9+(n-s.clip.start)*span;
-  const inverse=px=>clamp(Math.round((px-left-9)/span)+s.clip.start,s.clip.start,s.clip.end);
+  const body=el('div','motion-body'),side=el('div','motion-side');
+  const search=el('label','motion-search'),filter=el('input','');
+  filter.type='search';filter.placeholder='搜索通道';filter.setAttribute('aria-label','搜索动画通道');
+  search.innerHTML=workspaceIcons.search;search.append(filter);
+  const list=el('div','motion-tracks');side.append(search,list);
+  const canvas=el('canvas','motion-sheet'),g=canvas.getContext('2d');
+  canvas.tabIndex=0;canvas.setAttribute('aria-label','关键帧时间轴');
+  const empty=action('插入首个关键帧',s.save,workspaceIcons.plus);
+  empty.className='motion-empty';empty.append('插入首个关键帧',el('kbd','','I'));
+  const plot=el('div','motion-plot');plot.append(canvas,empty);body.append(side,plot);
+  const footer=el('div','motion-foot'),clock=el('span','motion-clock'),help=el('span','motion-help');
+  const zoom=el('div','motion-zoom'),reset=action('显示全部帧 · Home',fit,workspaceIcons.fit);
+  const percent=action('恢复 100% 缩放',fit);
+  zoom.append(action('缩小时间轴',()=>scale(1/1.5),'−'),percent,action('放大时间轴',()=>scale(1.5),'+'),reset);
+  footer.append(clock,help,zoom);ctx.host.append(body,footer);
+  let graph=false,valueMode=false,component=0,cache=null,drag=null,handles=[],points=[],w,h,left,span;
+  let tracks=[],range,limits='',hover=null,listKey;
+  const x=n=>left+(n-range.start)*span;
+  const inverse=px=>clamp(Math.round((px-left)/span)+range.start,range.start,range.end);
+  const visible=n=>n>=range.start&&n<=range.end;
+  function fit(){range={start:s.clip.start,end:s.clip.end};hover=null;draw();}
+  function scale(factor,anchor){
+    if(!range)return;
+    const position=visible(s.frame)?(s.frame-range.start)/Math.max(1,range.end-range.start):.5;
+    range=frameWindow(s.clip,range,factor,anchor??position);
+    hover=null;draw();
+  }
+  function syncList(force){
+    const query=filter.value.trim().toLowerCase();
+    const key=[s.document?.id,s.document?.revision,s.current.kind,s.current.target,query].join('|');
+    if(listKey===key&&!force)return;
+    const old=list.scrollTop;
+    listKey=key;
+    tracks=s.clip.tracks.slice();
+    if(!s.track()&&s.current.target)tracks.push({...s.current,keys:[]});
+    const title=t=>t.kind==='camera'?'摄像机':s.title(t);
+    if(query)tracks=tracks.filter(t=>(labels[t.kind]+' '+title(t)+' '+t.target).toLowerCase().includes(query));
+    list.replaceChildren();
+    for(const t of tracks){
+      const name=title(t),active=same(t,s.current);
+      const b=action(labels[t.kind]+' · '+name,()=>{
+        if(!active)s.select(t.kind,t.target);
+        canvas.focus({preventScroll:true});
+      },workspaceIcons[trackIcons[t.kind]]||opacityIcon);
+      b.className='motion-track';b.dataset.kind=t.kind;b.setAttribute('aria-pressed',active);
+      b.append(el('span','',name));
+      const count=el('small','',String(t.keys.length));count.title=t.keys.length+' 个关键帧';
+      b.append(count);list.append(b);
+    }
+    if(!tracks.length)list.append(el('div','motion-none',query?'没有匹配的通道':'请选择动画目标'));
+    list.scrollTop=old;
+    const active=list.querySelector('[aria-pressed=true]');
+    if(active&&list.clientHeight){
+      if(active.offsetTop<list.scrollTop)list.scrollTop=active.offsetTop;
+      else if(active.offsetTop+row>list.scrollTop+list.clientHeight)list.scrollTop=active.offsetTop+row-list.clientHeight;
+    }
+  }
+  filter.oninput=()=>draw('filter');list.onscroll=()=>draw();
+  function status(){
+    const {start,end,fps}=s.clip;
+    clock.textContent=s.missing||((s.frame-start)/fps).toFixed(2)+' s  /  '+((end-start+1)/fps).toFixed(2)+' s';
+    clock.classList.toggle('missing',!!s.missing);
+    const hint=valueMode?'拖动关键帧调整帧号和数值':graph?'选中区间起点，设为贝塞尔后拖动手柄':'';
+    if(help.dataset.hint!==hint){
+      help.dataset.hint=hint;help.replaceChildren();
+      for(const [key,meaning] of [['空格','播放'],['I','插帧'],['滚轮','缩放'],['中键','平移']]){
+        const pair=el('span','');pair.append(el('kbd','',key),meaning);help.append(pair);
+      }
+      if(hint)help.append(el('span','motion-curve-tip',hint));
+    }
+    percent.textContent=Math.round(100*Math.max(1,end-start)/Math.max(1,range.end-range.start))+'%';
+    empty.hidden=!!s.clip.tracks.length||!!filter.value||!s.current.target||s.playing||!!s.missing;
+  }
   function rect(x,y,w,h,color){g.fillStyle=color;g.fillRect(x,y,w,h);}
   function line(x1,y1,x2,y2,color,width=1){
     g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.lineWidth=width;g.strokeStyle=color;g.stroke();
   }
   function text(value,x,y,color='#c6c7cb'){g.fillStyle=color;g.fillText(value,x,y);}
   function diamond(px,py,active){
-    g.save();g.translate(px,py);g.rotate(Math.PI/4);rect(-4,-4,8,8,active?'#ffe091':'#daa04f');g.restore();
+    g.save();g.translate(px,py);g.rotate(Math.PI/4);
+    rect(-5,-5,10,10,'#191919');rect(-4,-4,8,8,active?'#ffcc72':'#d3d5d9');g.restore();
   }
   function curve(t){
     const keys=t.keys;
     if(!keys.length)return;
     const low=h-16,high=top+18;
-    rect(0,top,left,h,'#262629');
-    text('插值曲线',12,top+19);text('100 %',left-48,high+4);text('0 %',left-37,low+3);
+    text('100 %',8,high+4);text('0 %',19,low+3);
     for(const f of [.25,.5,.75])line(left,low+f*(high-low),w,low+f*(high-low),'#343438');
-    g.save();g.beginPath();g.rect(left,top,w-left,h-top);g.clip();
+    g.save();g.beginPath();g.rect(left-7,top,w-left+7,h-top);g.clip();
     for(let i=0;i<keys.length;i++){
       const a=keys[i],b=keys[i+1],x0=x(a.frame);
-      if(b&&b.frame>=s.clip.start&&a.frame<=s.clip.end){
+      if(b&&b.frame>=range.start&&a.frame<=range.end){
         const dx=x(b.frame)-x0,kind=a.interpolation;
         const [u,v]=drag?.ease&&drag.frame===a.frame?drag.ease:a.ease||[0,1];
         const y1=low+(high-low)*u,y2=low+(high-low)*v;
@@ -36,7 +127,7 @@ export function mountSheet(ctx,s,groups){
         if(kind==='step'){g.lineTo(x0+dx,low);g.lineTo(x0+dx,high);}
         else if(kind==='linear')g.lineTo(x0+dx,high);
         else if(kind==='in'||kind==='out')g.quadraticCurveTo(x0+dx/2,kind==='in'?low:high,x0+dx,high);
-        else g.bezierCurveTo(x0+dx/3,kind==='smooth'?low:y1,x0+2*dx/3,kind==='smooth'?high:y2,x0+dx,high);
+        else g.bezierCurveTo(x0+dx/3,kind!=='bezier'?low:y1,x0+2*dx/3,kind!=='bezier'?high:y2,x0+dx,high);
         g.stroke();
         if(kind==='bezier'&&a.frame===s.frame){
           for(const [j,py] of [y1,y2].entries()){
@@ -47,6 +138,7 @@ export function mountSheet(ctx,s,groups){
           }
         }
       }
+      if(!visible(a.frame))continue;
       diamond(x0,low,a.frame===s.frame);points.push({t,px:x0,py:low,n:a.frame});
     }
     g.restore();
@@ -55,96 +147,159 @@ export function mountSheet(ctx,s,groups){
     if(!t?.keys.length)return;
     const count=clamp(Math.round(w-left),2,4096);
     const low=h-17,high=top+18;
-    if(!cache||cache.t!==t||cache.index!==component||cache.count!==count){
-      const series=animationCurve({...s.clip,tracks:[t]},component,count);
+    if(!cache||cache.t!==t||cache.index!==component||cache.count!==count||cache.range!==range){
+      const series=animationCurve({...s.clip,...range,tracks:[t]},component,count);
       let min=Math.min(...series),max=Math.max(...series);
       if(max-min<.0001){max+=.5;min-=.5;}
-      cache={series,min,max,t,index:component,count};
+      cache={series,min,max,t,index:component,count,range};
     }
     const {series,min,max}=cache;
     const y=v=>low-(v-min)*(low-high)/(max-min);
-    text(groups[t.kind].find(([,i])=>i===component)?.[0]||'',10,high+2);
+
     for(let i=0;i<=4;i++){
       const v=min+(max-min)*i/4,py=y(v);
-      text(String(Number(v.toFixed(3))),left-60,py+4);
+      text(String(Number(v.toFixed(3))),7,py+4);
       line(left,py,w,py,'#ffffff12');
     }
     g.strokeStyle=['#df7777','#8dce91','#6babeb'][component%3];g.lineWidth=2;g.beginPath();
-    for(let i=0;i<count;i++)g.lineTo(left+9+(w-left-18)*i/(count-1),y(series[i]));
+    for(let i=0;i<count;i++)g.lineTo(left+(x(range.end)-left)*i/(count-1),y(series[i]));
     g.stroke();
     for(const k of t.keys){
-      if(k.frame<s.clip.start||k.frame>s.clip.end)continue;
+      if(!visible(k.frame))continue;
       const px=x(k.frame),py=y(k.values[component]);
       points.push({t,px,py,n:k.frame,scalar:(max-min)/(low-high),initial:k.values[component]});
       if(drag?.n===k.frame&&drag.value!=null)diamond(x(drag.next),y(drag.value),true);
-      else diamond(px,py,s.frame===k.frame);
+      if(!drag?.t||drag.n!==k.frame||drag.value==null)diamond(drag?.n===k.frame?x(drag.next):px,py,s.frame===k.frame);
     }
   }
-  function draw(){
+  function rows(render){
+    const offset=list.scrollTop;
+    for(let i=Math.floor(offset/row);i<tracks.length;i++){
+      const py=top+i*row-offset;if(py>=h)break;
+      render(tracks[i],py,i);
+    }
+  }
+  function ruler(here){
+    const {start,end}=range;
+    const step=[1,2,5,10,20,25,50,100,200,500,1000,2000,5000,10000,20000,50000,100000].find(i=>i*span>54)||100000;
+    const minor=step%5===0?step/5:step%2===0?step/2:step;
+    const mark=n=>Math.round(x(n))+.5;
+    const play=visible(here)?mark(here):null;
+    rect(0,0,w,top,'#303031');
+    for(let i=Math.ceil(start/minor)*minor;i<=end;i+=minor){
+      const px=mark(i),major=i%step===0;
+      line(px,top-(major?7:4),px,top,major?'#929297':'#626267');
+      line(px,top,px,h,major?'#ffffff13':'#ffffff05');
+      if(major){
+        const width=g.measureText(i).width;
+        if(play===null||Math.abs(px-play)>width/2+22)text(i,px-width/2,16,'#bfc0c4');
+      }
+    }
+    line(0,top-.5,w,top-.5,'#171718');
+  }
+  function playhead(here){
+    if(!visible(here))return;
+    const px=Math.round(x(here))+.5;
+    const box=Math.max(26,g.measureText(here).width+14),bx=clamp(px-box/2,0,w-box);
+    line(px,top-4,px,h,'#69a6ed',1.5);
+    g.fillStyle='#477abd';g.beginPath();g.roundRect(bx,2,box,21,4);g.fill();
+    g.beginPath();g.moveTo(px-5,22);g.lineTo(px,28);g.lineTo(px+5,22);g.fill();
+    text(here,px-g.measureText(here).width/2,17,'#fff');
+  }
+  function draw(reason){
     w=canvas.clientWidth;h=canvas.clientHeight;if(w<5||h<5)return;
     const ratio=devicePixelRatio||1;
     if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){
       canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
     }
-    g.setTransform(ratio,0,0,ratio,0,0);g.font='12px system-ui';left=Math.min(190,Math.floor(w*.26));
-    const {start,end,fps}=s.clip;
-    span=Math.max(.001,(w-left-18)/Math.max(1,end-start));
-    tracks=s.clip.tracks.slice();if(!s.track())tracks.push({...s.current,keys:[]});
-    scroll=clamp(scroll,0,Math.max(0,tracks.length-Math.floor((h-top)/row)));
-    handles=[];points=[];
-    rect(0,0,w,h,'#202023');rect(0,0,left,h,'#262629');
-    if(!graph)tracks.slice(scroll).forEach((t,i)=>{
-      const y=top+i*row;if(y>=h)return;
-      const active=same(t,s.current);
-      rect(0,y,w,row-1,active?'#303e50':i%2?'#29292c':'#242427');
-      rect(0,y,left,row-1,active?'#3c5372':'#2c2c2f');
-      g.save();g.beginPath();g.rect(0,y,left-6,row);g.clip();
-      text(t.keys.length?'◆':'◇',10,y+16,t.keys.length?'#e4b05d':'#aaa');
-      text(t.kind==='camera'?'摄像机':s.title(t),29,y+16,active?'#fff':'#c1c3c6');g.restore();
-    });
-    rect(0,0,w,top,'#2d2d30');
-    text(valueMode?'通道数值':graph?'区间进度':'通道',12,17);
-    const step=[1,2,5,10,12,20,25,50,100,200,500,1000,2000,5000,10000,20000,50000,100000].find(n=>n*span>55)||100000;
-    for(let i=Math.ceil(start/step)*step;i<=end;i+=step){
-      const px=Math.round(x(i))+.5;
-      line(px,top,px,h,'#ffffff13');line(px,top-6,px,top,'#939496');text(i,px+3,15);
-      if(step>=5)for(let j=1;j<=4;j++)line(px-span*j*step/5,top-3,px-span*j*step/5,top,'#69696e');
+    g.setTransform(ratio,0,0,ratio,0,0);g.font='12px system-ui';
+    const token=[s.document?.id,s.clip.start,s.clip.end].join('/');
+    if(token!==limits){range={start:s.clip.start,end:s.clip.end};limits=token;drag=null;}
+    if(reason==='frame'&&!visible(s.frame)&&!drag){
+      range=moveWindow(s.clip,range,s.frame-Math.round((range.end+range.start)/2));
     }
+    const pad=Math.max(18,Math.ceil(g.measureText(range.end).width/2)+8);
+    left=graph?Math.min(76,w*.25):pad;
+    span=Math.max(1,w-left-pad)/Math.max(1,range.end-range.start);
+    syncList(reason==='all');handles=[];points=[];
+    const here=drag?.n!=null?drag.next:s.frame;
+    rect(0,0,w,h,'#212122');
+    g.save();g.beginPath();g.rect(0,top,w,h-top);g.clip();
+    if(!graph)rows((t,y,i)=>{
+      rect(0,y,w,row-1,same(t,s.current)?'#2b3645':i%2?'#282829':'#262627');
+    });
+    g.restore();
+    ruler(here);
+    g.save();g.beginPath();g.rect(0,top,w,h-top);g.clip();
     if(valueMode)valueCurve(s.track());
     else if(graph)curve(s.track()||{keys:[]});
-    else tracks.slice(scroll).forEach((t,i)=>{
-      const py=top+i*row+row/2;if(py>h)return;
-      const begin=t.keys.length?Math.max(left,x(t.keys[0].frame)):left;
-      if(t.keys.length>1)rect(begin,py-2,Math.max(0,x(t.keys.at(-1).frame)-begin),4,'#bd915d56');
+    else rows((t,y)=>{
+      const py=y+row/2,active=same(t,s.current);
+      if(t.keys.length>1){
+        const begin=x(t.keys[0].frame),end=x(t.keys.at(-1).frame);
+        rect(begin,py-2,end-begin,4,active?'#83a6d466':'#9b9da34a');
+      }
       for(const k of t.keys){
-        if(k.frame<start||k.frame>end)continue;
-        const px=x(k.frame);points.push({px,py,n:k.frame,t});diamond(px,py,same(t,s.current)&&k.frame===s.frame);
+        if(!visible(k.frame))continue;
+        const px=x(k.frame);points.push({px,py,n:k.frame,t});
+        if(drag?.t===t&&drag.n===k.frame&&drag.next!==k.frame){
+          g.globalAlpha=.32;diamond(px,py,false);g.globalAlpha=1;
+          diamond(x(drag.next),py,true);
+        }else diamond(px,py,active&&k.frame===s.frame);
       }
     });
-    if(!s.clip.tracks.length)text('按 I 插入关键帧',left+20,top+row+21,'#9b9da3');
-    const here=drag?.n!=null?drag.next:s.frame,px=x(here);
-    line(px,top-3,px,h,'#64a8ff',1.5);line(left,0,left,h,'#151517');
-    const bw=16+String(here).length*7,bx=clamp(px-bw/2,left+1,w-bw);
-    g.fillStyle='#477cc0';g.beginPath();g.roundRect(bx,2,bw,20,4);g.fill();text(here,bx+8,16,'#fff');
-    const hint=valueMode?'拖动关键帧调整帧号和数值':graph?'选中前一帧，设为贝塞尔后拖动手柄':'空格 播放    I 插帧    拖动 移帧';
-    footer.textContent=s.missing||labels[s.current.kind]+'   ·   '+((s.frame-start)/fps).toFixed(2)+' s / '+((end-start+1)/fps).toFixed(2)+' s          '+hint;
-  }
-  canvas.onwheel=e=>{if(!graph){e.preventDefault();scroll+=Math.sign(e.deltaY);draw();}};
-  canvas.onpointerdown=e=>{
-    if(e.button||s.exporting)return;
-    const {offsetX:px,offsetY:py}=e;
-    canvas.setPointerCapture(e.pointerId);canvas.focus();s.stop();
-    const handle=handles.find(p=>Math.hypot(px-p.px,py-p.py)<9);
-    if(handle){drag=handle;return;}
-    if(px<left){
-      const t=tracks[Math.floor((py-top)/row)+scroll];if(!graph&&t&&py>=top)s.select(t.kind,t.target);return;
+    if(hover!=null&&!drag&&!s.playing&&visible(hover)&&hover!==s.frame){
+      const px=Math.round(x(hover))+.5;
+      line(px,top,px,h,'#ffffff44');
     }
-    const pt=points.find(p=>Math.hypot(px-p.px,py-p.py)<=8);
-    if(pt){s.select(pt.t.kind,pt.t.target);s.seek(pt.n);drag={...pt,next:pt.n};}
-    else{drag={};s.seek(inverse(px));}
+    g.restore();
+    playhead(here);status();
+  }
+  canvas.onwheel=e=>{
+    e.preventDefault();
+    if(!range||drag)return;
+    const dx=e.shiftKey?e.deltaY:e.deltaX;
+    if(e.shiftKey||Math.abs(dx)>Math.abs(e.deltaY)){
+      range=moveWindow(s.clip,range,dx/span);hover=null;draw();
+    }else if(e.deltaY){
+      scale(e.deltaY<0?1.25:.8,clamp((e.offsetX-left)/(span*Math.max(1,range.end-range.start)),0,1));
+    }
   };
+  canvas.onkeydown=e=>{if(e.key==='Home'){e.preventDefault();fit();}};
+  canvas.onauxclick=e=>{if(e.button===1)e.preventDefault();};
+  const hit=(p,px,py)=>Math.hypot(px-p.px,py-p.py)<=8;
+  canvas.onpointerdown=e=>{
+    if(s.exporting||!range||e.button===2||drag)return;
+    const {offsetX:px,offsetY:py}=e;
+    canvas.setPointerCapture(e.pointerId);canvas.focus();s.stop();hover=null;
+    if(e.button===1){
+      e.preventDefault();drag={pan:px,range};canvas.style.cursor='grabbing';return;
+    }
+    const handle=handles.find(p=>hit(p,px,py));
+    if(handle){drag=handle;return;}
+    const pt=py>=top&&points.find(p=>hit(p,px,py));
+    if(pt){
+      drag={...pt,next:pt.n};
+      if(!same(pt.t,s.current))s.select(pt.t.kind,pt.t.target);
+      s.seek(pt.n);
+    }else{
+      const t=py>=top&&!graph&&tracks[Math.floor((py-top+list.scrollTop)/row)];
+      const frame=inverse(px);
+      drag={};
+      if(t&&!same(t,s.current))s.select(t.kind,t.target);
+      s.seek(frame);
+    }
+  };
+  canvas.onpointerleave=()=>{hover=null;draw();};
   canvas.onpointermove=e=>{
-    if(!drag)return;
+    if(!range)return;
+    if(!drag){
+      const n=inverse(e.offsetX);
+      canvas.style.cursor=points.some(p=>hit(p,e.offsetX,e.offsetY))?'grab':handles.some(p=>hit(p,e.offsetX,e.offsetY))?'ns-resize':'crosshair';
+      if(hover!==n){hover=n;draw();}
+      return;
+    }
+    if(drag.pan!=null){range=moveWindow(s.clip,drag.range,(drag.pan-e.offsetX)/span);draw();return;}
     if(drag.ease){drag.ease[drag.j]=clamp((e.offsetY-drag.low)/(drag.high-drag.low),0,1);draw();}
     else if(drag.n!=null){
       drag.next=inverse(e.offsetX);
@@ -157,7 +312,7 @@ export function mountSheet(ctx,s,groups){
     else s.seek(inverse(e.offsetX));
   };
   canvas.onpointerup=()=>{
-    const old=drag;drag=null;
+    const old=drag;drag=null;canvas.style.cursor='crosshair';
     if(old?.ease)s.changeKey({ease:old.ease});
     if(old?.n!=null&&(old.n!==old.next||old.value!=null)&&s.key()){
       const values=s.key().values.slice();
@@ -166,7 +321,7 @@ export function mountSheet(ctx,s,groups){
     }
     draw();
   };
-  canvas.onpointercancel=()=>{drag=null;draw();};
-  const observer=new ResizeObserver(draw);observer.observe(canvas);
+  canvas.onpointercancel=()=>{drag=null;canvas.style.cursor='crosshair';draw();};
+  const observer=new ResizeObserver(()=>draw('all'));observer.observe(canvas);
   return {component(i){component=i;draw();},mode(v){graph=v!=='sheet';valueMode=v==='graph';draw();},sync:draw,dispose(){observer.disconnect();}};
 }

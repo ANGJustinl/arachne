@@ -1,10 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import {frameWindow,moveWindow} from '../public/animation-sheet.mjs';
 import {applyProjectRender,sampleAnimation,animationCurve,restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
 import {drawPose,animatedLights} from '../public/animation-view.mjs';
 import {keyed,blankClip} from '../public/animation-session.mjs';
 import {leaves,workspacePreset} from '../public/workspace-state.mjs';
+
+test('timeline zoom anchors the pointer and pan stops at both clip edges',()=>{
+  const clip={start:1,end:121};
+  const zoom=frameWindow(clip,clip,2,.25);
+  assert.deepEqual(zoom,{start:16,end:76});
+  assert.deepEqual(moveWindow(clip,zoom,-300),{start:1,end:61});
+  assert.deepEqual(moveWindow(clip,zoom,300),{start:61,end:121});
+  assert.deepEqual(frameWindow(clip,zoom,.1,.75),clip);
+  assert.deepEqual(frameWindow(clip,clip,100,1),{start:117,end:121});
+  const single={start:0,end:0};
+  assert.deepEqual(frameWindow(single,single,2,.5),single);
+});
 
 const insert=(clip,target,frame,v)=>keyed(clip,target,{frame,values:v,interpolation:'linear'});
 const target={kind:'opacity',target:'paint'};
