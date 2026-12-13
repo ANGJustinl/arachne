@@ -2,7 +2,7 @@ import path from 'node:path';
 import {constants as bufferLimits} from 'node:buffer';
 import {spawnSync} from 'node:child_process';
 import {libraryOperation} from './public/paint-library.mjs';
-import {applyPlacedMaterial} from './paint.mjs';
+import {applyPlacedMaterial,textureSetDocument} from './paint.mjs';
 import {planPersonalCapture,applySmartMaterial} from './smart-material.mjs';
 import {paintToolsExecutable} from './paint-tools.mjs';
 
@@ -25,16 +25,16 @@ export function createPersonalLibrary({root,readProject,projectFolder,commitProj
   }
   const read=()=>indexOperation('read');
   function project(id,revision){const doc=readProject(key(id));if(doc.workflowType!=='pbr_paint')throw failure('请选择涂装工程');if(doc.revision!==revision)throw failure('工程修订已变化',409,{currentRevision:doc.revision});return doc;}
-  function save({projectId,projectRevision,revision,kind,resourceId,name}){
+  function save({projectId,projectRevision,revision,kind,resourceId,name,textureSet}){
     indexOperation('checkSave',{revision});
     const doc=project(projectId,projectRevision);
     key(resourceId);
-    const {preset,...prepared}=planPersonalCapture(doc.paint,kind,resourceId);
+    const {preset,...prepared}=planPersonalCapture(textureSetDocument(doc,textureSet).paint,kind,resourceId);
     const capture={kind,resourceId,name,...prepared,assets:doc.paint.assets,updated:new Date().toISOString()};
     return indexOperation('save',{revision,capture,source:path.join(projectFolder(doc.id),'assets'),
       destination:blobs,presets,preset});
   }
-  function importResource({projectId,projectRevision,revision,id,placement}){
+  function importResource({projectId,projectRevision,revision,id,placement,write=(next,edit)=>edit(next)}){
     const doc=project(projectId,projectRevision);
     const {kind,name,graph,assets,copies,preset,resourceId:copyId}=indexOperation('import',{revision,id,existing:doc.paint.assets,presets,
       placement:placement!==undefined,placementIsObject:!!placement&&typeof placement==='object'});
@@ -42,10 +42,10 @@ export function createPersonalLibrary({root,readProject,projectFolder,commitProj
     const document=commitProject(doc.id,projectRevision,next=>{
       next.paint.assets=assets;
       if(preset){
-        resourceId=applySmartMaterial(next.paint,preset,name,placement);
+        write(next,view=>{resourceId=applySmartMaterial(view.paint,preset,name,placement);});
         validatePaint(next);
       }else if(kind!=='images')libraryOperation(next.paint,{library:kind,id:resourceId,action:'create',patch:{name,graph}});
-      if(placement&&kind==='materials')layerId=applyPlacedMaterial(next,resourceId,placement);
+      if(placement&&kind==='materials')write(next,view=>{layerId=applyPlacedMaterial(view,resourceId,placement);});
       if(copies.length)libraryTool('personal-library-files',{source:blobs,destination:path.join(projectFolder(doc.id),'assets'),assets:copies},64*1024);
       return next;
     },preset?'应用智能材质':placement?'导入个人材质并创建填充层':'从个人库导入独立资源副本');

@@ -19,7 +19,7 @@ async function execute(){
     }finally{await fs.rm(dir,{recursive:true,force:true})}
   }else if(request.preparedAsset){
     const {staging,asset,...options}=request.preparedAsset;
-    const result=importPreparedPaint(read(request.id),options,staging,asset);
+    const result=await importPreparedPaint(read(request.id),options,staging,asset);
     console.log(JSON.stringify({revision:result.document.revision,asset:result.asset}));
   }else if(request.text){
     const {document,layerId}=await savePaintText(read(request.id),request.text);

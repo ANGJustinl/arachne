@@ -307,7 +307,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     renderObserved(rescan);
     if(observedMaterial){
       const {project,slot,revision}=observedMaterial;
-      const entry=slotTextures.get(slot),primary=slot===manifest?.targetMaterial;
+      const entry=slotTextures.get(slot),primary=slot===doc?.source.material;
       if(doc?.id!==project||doc.revision>revision||!model||['solid','wire'].includes(displayMode)||unlit||inspectionChannel||maskPreview||host.dataset.materialInspection||pathTracer?.enabled()){
         reportMaterialFrame('');
       }else if(primary?paintFrame?.revision===revision&&!paintFrame.draft:entry?.revision===revision){
@@ -482,7 +482,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
   function inspectMaterial(material){
     const name=material.userData.sourceMaterial||material.name,base=materialState.get(material);
     if(!manifest||!base)return null;
-    if(name===manifest.targetMaterial)return {name,painted:true};
+    if(name===doc.source.material)return {name,painted:true};
     if(!material.isMeshStandardMaterial||doc.source.format!=='glb')return null;
     const textureName=texture=>texture&&(texture.name||'内嵌贴图');
     return {name,users:materialUsers.get(name),color:'#'+base.color.getHexString(),metallic:base.metalness,roughness:base.roughness,transmission:base.transmission,
@@ -602,12 +602,12 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
           onFrame:({pixels,request})=>{
             entry.revision=request.operation?null:request.revision;
             if(entry.pixels===pixels){scheduleFrame(false);return;}
-            const stack=doc.paint.textureSets[name];
+            const stack=doc.paint.textureSets?.[name];if(!stack||slotTextures.get(name)!==entry)return;
             const paint=request.operation?.op==='shader'?{...stack,materialGraph:request.operation.graph}:stack;
             const {maps}=updateLivePaintTextures(entry.maps,request.size,activePaintChannels(paint),space=>createLiveTexture(space,request.size));
             fillLivePaintTextures(pixels,request.size,maps);
             for(const map of Object.values(maps))map.needsUpdate=true;
-            entry.maps=maps;entry.pixels=pixels;paintMaterials(name);
+            entry.maps=maps;entry.pixels=pixels;entry.enabled=new Set(activePaintChannels(paint));paintMaterials(name);
           }});
         slotTextures.set(name,entry);
       }
@@ -635,7 +635,10 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
   function paintMaterials(onlyName) {
     const projected=hasProjectedFill();
     const enabled=new Set(livePaint?activePaintChannels(doc.paint):manifest?.activeChannels||activePaintChannels(doc?.paint));
-    const liveMap=key=>livePaint?.[key==='ao'?'scalar':key==='height'||key==='alpha'?'detail':key];
+    const mapKey=key=>key==='ao'?'scalar':key==='height'||key==='alpha'?'detail':key;
+    const liveMap=key=>livePaint?.[mapKey(key)];
+    const preview=doc.source.material===manifest?.targetMaterial;
+    const baseMap=preview?texture:null;
     for (const [name, list] of materials) {
       if(onlyName&&onlyName!==name)continue;
       const slotMaps=slotTextures.get(name)?.maps;
@@ -653,18 +656,19 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
       }
       for (const material of list) {
         const original = materialState.get(material);
-        const isTarget = name === manifest.targetMaterial;
+        const isTarget = name === doc.source.material;
         const dimmed = Boolean(solo && selected && name !== selected);
         material.wireframe = wireframe;
         const sourcePbr=!isTarget&&original.sourcePbr;
         const inspecting=!!inspectionChannel&&(isTarget||sourcePbr);
-        material.map = isTarget ? maskPreview||inspectionMap||livePaint?.color||texture||original.map : slotMaps?.color||mark||original.map;
-        material.color.copy(slotMaps || isTarget && (maskPreview||livePaint||texture) ? new THREE.Color(0xffffff) : original.color);
-        const extra=k=>isTarget&&enabled.has(k)?(liveMap(k)||scalarTextures[k]):null;
-        const alpha=extra('alpha')||slotMaps?.detail;
+        material.map = isTarget ? maskPreview||inspectionMap||livePaint?.color||baseMap||mark||original.map : slotMaps?.color||mark||original.map;
+        material.color.copy(slotMaps || isTarget && (maskPreview||livePaint||baseMap) ? new THREE.Color(0xffffff) : original.color);
+        const extra=k=>isTarget?(enabled.has(k)?liveMap(k)||(preview?scalarTextures[k]:null):null):
+          slotTextures.get(name)?.enabled?.has(k)?slotMaps?.[mapKey(k)]:null;
+        const alpha=extra('alpha');
         if('metalness' in material){
-          const metallic=isTarget?(livePaint?.scalar||scalarTextures.metallic):slotMaps?.scalar;
-          const roughness=isTarget?(livePaint?.scalar||scalarTextures.roughness):slotMaps?.scalar;
+          const metallic=isTarget?(livePaint?.scalar||(preview?scalarTextures.metallic:null)):slotMaps?.scalar;
+          const roughness=isTarget?(livePaint?.scalar||(preview?scalarTextures.roughness:null)):slotMaps?.scalar;
           material.metalnessMap=metallic||original.metalnessMap;
           material.roughnessMap=roughness||original.roughnessMap;
           material.metalness=metallic?1:original.metalness;
@@ -767,7 +771,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
         object.userData.viewportUnlitMaterials.forEach((display,index)=>{
           const source=original[index];
           materialState.get(display).sourcePbr=materialState.get(source);
-          if(source.userData.sourceMaterial===next.targetMaterial){installScalarInspection(display);return;}
+          installScalarInspection(display);if(source.userData.sourceMaterial===next.targetMaterial)return;
           if(source.normalMap)sourceChannels.add('normal');
           if(source.bumpMap)sourceChannels.add('height');
           if(source.emissiveMap||source.emissive?.getHex())sourceChannels.add('emission');
@@ -814,6 +818,10 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
   function syncDocument(next){
     if(doc?.id!==next.id||doc.source.reviewSource!==next.source.reviewSource)return loadProject(next);
     const previous=doc,previewName=sourcePreview?.name;doc=next;clearSourcePreview();
+    if(previous.source.material!==doc.source.material){
+      releaseLivePaint();clearChannelPreview();maskPreview?.dispose();maskPreview=null;
+      if(model&&manifest)paintMaterials();
+    }
     if(model&&manifest&&JSON.stringify(previous.paint?.sourceMaterials)!==JSON.stringify(next.paint?.sourceMaterials)){
       void updateSurfaceMarks(previous.paint.sourceMaterials,next.paint.sourceMaterials)
         .catch(error=>state(error.message,'error'));
@@ -959,12 +967,12 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     if(!hit?.uv||!hit.face)return null;
     const material=Array.isArray(hit.object.material)?hit.object.material[hit.face.materialIndex]:hit.object.material;
     const name=material.userData.sourceMaterial||material.name;
-    if(name!==manifest.targetMaterial&&(!includeSource||doc.source.format!=='glb'))return null;
+    if(name!==doc.source.material&&(!includeSource||doc.source.format!=='glb'))return null;
     const uv=hit.object.geometry.getAttribute('uv');
     if(!uv)return null;
     const normal=hit.face.normal.clone().applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld));
-    const extent=includeSource&&name!==manifest.targetMaterial?new THREE.Box3().setFromObject(hit.object).getSize(new THREE.Vector3()).length():null;
-    return {sourceMaterial:name!==manifest.targetMaterial?name:null,extent,u:hit.uv.x,v:hit.uv.y,triangle:[hit.face.a,hit.face.b,hit.face.c].map(i=>[uv.getX(i),uv.getY(i)]),
+    const extent=includeSource&&name!==doc.source.material?new THREE.Box3().setFromObject(hit.object).getSize(new THREE.Vector3()).length():null;
+    return {sourceMaterial:name!==doc.source.material?name:null,extent,u:hit.uv.x,v:hit.uv.y,triangle:[hit.face.a,hit.face.b,hit.face.c].map(i=>[uv.getX(i),uv.getY(i)]),
       point:fromView(hit.point),normal:fromView(normal)};
   }
   function focusDistanceAt(clientX,clientY,renderVisibility={}){

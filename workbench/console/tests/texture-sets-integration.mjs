@@ -271,8 +271,8 @@ async function verifyTextureCommands(doc,route){
     await notice.getByText('核对结果').click();
     assert.match(await notice.locator('details span').innerText(),/其他材质槽未改动.*蒙版未改动/);
     await notice.getByRole('button',{name:'定位图层'}).click();
-    assert.equal(await slot.getAttribute('aria-label'),'Latch');assert.equal(await page.locator('.texture-layer-row.active').getAttribute('data-layer-id'),ink.id);
-    assert.equal(await panel.getByLabel('粗糙度',{exact:true}).inputValue(),'0.37');
+    assert.equal(await slot.getAttribute('aria-label'),'Latch');assert.equal(await page.locator('.layer-row[data-active-layer]').getAttribute('data-layer-id'),ink.id);
+    assert.equal(await page.locator('[data-editor=properties] form.editor-properties [data-channel=roughness] input[type=number]').inputValue(),'0.37');
     const edited=structuredClone(doc.paint);edited.textureSets.Latch.layers.at(-1).values.roughness=.37;
     doc=await json(route);
     assert.deepEqual(doc.paint,edited);
@@ -281,7 +281,7 @@ async function verifyTextureCommands(doc,route){
     for(const [direction,value] of [['undo',.8],['redo',.37]]){
       await page.getByText('编辑',{exact:true}).filter({visible:true}).first().click();
       await page.locator('#'+direction).click();
-      await page.waitForFunction(value=>document.querySelector('.texture-slot-properties [name=roughness]')?.value===String(value),value);
+      await page.waitForFunction(value=>document.querySelector('[data-editor=properties] form.editor-properties [data-channel=roughness] input[type=number]')?.value===String(value),value);
       edited.textureSets.Latch.layers.at(-1).values.roughness=value;
       assert.deepEqual((await json(route)).paint,edited);
     }
@@ -689,7 +689,7 @@ async function verifyBrowser(doc,route){
   assert.equal(await sets.locator('input,details,canvas,[data-solo]').count(),0);
   assert.equal(await sets.getByText('独显',{exact:true}).count(),0);
   await sets.getByRole('button',{name:'Latch',exact:true}).click();
-  await page.locator('[data-editor=layers][data-secondary-slot]').waitFor();
+  await page.locator('[data-editor=layers] .layer-stack-owner').getByText('Latch',{exact:true}).waitFor();
   assert.equal((await json(route)).revision,doc.revision);
   async function written(action){
     const revision=doc.revision;await action();
@@ -702,18 +702,18 @@ async function verifyBrowser(doc,route){
   async function modify(name,color,roughness,x){
     await choose(name);
     const primary=name==='Shell';
-    const layers=page.locator('[data-editor=layers]'),props=primary?page.locator('[data-editor=properties] form.editor-properties'):panel;
+    const layers=page.locator('[data-editor=layers]'),props=page.locator('[data-editor=properties] form.editor-properties');
     await written(()=>layers.getByRole('button',{name:'新建填充层',exact:true}).click());
-    await written(()=>props.locator(primary?'[data-channel=color] input[type=color]':'[name=color]').fill(color));
-    if(primary&&!doc.paint.layers.at(-1).channels.roughness)await written(()=>props.getByLabel('启用粗糙度',{exact:true}).click({force:true}));
+    await written(()=>props.locator('[data-channel=color] input[type=color]').fill(color));
+    if(!(primary?doc.paint:doc.paint.textureSets[name]).layers.at(-1).channels.roughness)await written(()=>props.getByLabel('启用粗糙度',{exact:true}).click({force:true}));
     await written(async()=>{
-      const input=props.locator(primary?'[data-channel=roughness] input[type=number]':'[name=roughness]');
+      const input=props.locator('[data-channel=roughness] input[type=number]');
       await input.fill(String(roughness));await input.blur();
     });
     await layers.getByRole('button',{name:'添加蒙版',exact:true}).click();
     await written(()=>page.getByText('添加白色蒙版',{exact:true}).filter({visible:true}).click());
     await panel.locator('[data-mask]').waitFor({state:'visible'});
-    assert.equal(await panel.locator('[data-content]').isVisible(),false);
+    assert.equal(await props.isVisible(),true);
     const canvas=panel.getByLabel('纹理集 UV 蒙版');await canvas.scrollIntoViewIfNeeded();
     const box=await canvas.boundingBox();
     await written(async()=>{await page.mouse.move(box.x+x*box.width,box.y+box.height*.4);
@@ -735,7 +735,7 @@ async function verifyBrowser(doc,route){
   await choose('Shell');
   await page.locator('[data-editor=layers] .layer-row').first().locator('.layer-select').click();
   assert.equal(await page.locator('[data-editor=properties] [data-channel=color] input[type=color]').inputValue(),'#d92820');
-  await choose('Latch');await page.getByRole('button',{name:'选择图层内容 · '+latch.layers.at(-1).name}).click();assert.equal(await panel.getByLabel('粗糙度',{exact:true}).inputValue(),'0.81');
+  await choose('Latch');await page.getByRole('button',{name:'选择图层内容 · '+latch.layers.at(-1).name}).click();assert.equal(await page.locator('[data-editor=properties] form.editor-properties [data-channel=roughness] input[type=number]').inputValue(),'0.81');
   assert.deepEqual(await channels('Shell'),originalPixels);
   const bluePixels=await channels('Latch');
   console.log('PIXELS',sample(originalPixels,186,128),sample(originalPixels,69,128),sample(bluePixels,69,128),sample(bluePixels,186,128));
@@ -759,29 +759,32 @@ async function verifyBrowser(doc,route){
     await choose('Latch');
     await page.reload();await viewport.waitFor();
     await sets.getByRole('button',{name:'Latch',exact:true,pressed:true}).waitFor();
-    await page.locator('[data-editor=layers][data-secondary-slot]').getByRole('button',{name:latch.layers.at(-1).name,exact:true}).click();
-    assert.equal(await panel.getByLabel('粗糙度',{exact:true}).inputValue(),'0.81');
-    const stackPanel=page.locator('[data-editor=layers] .texture-slot-layers');
+    await page.getByRole('button',{name:'选择图层内容 · '+latch.layers.at(-1).name,exact:true}).click();
+    assert.equal(await page.locator('[data-editor=properties] form.editor-properties [data-channel=roughness] input[type=number]').inputValue(),'0.81');
+    const stackPanel=page.locator('[data-editor=layers]');
     assert.equal(await panel.getByRole('button',{name:'新建填充层'}).count(),0);
     await stackPanel.getByRole('button',{name:'绘制蒙版 · '+latch.layers.at(-1).name,exact:true}).click();
+    await panel.getByRole('button',{name:'视口画蒙版'}).click();
     assert.equal(await panel.getByRole('button',{name:'视口画蒙版'}).getAttribute('aria-pressed'),'true');
     const [,,,blueCenter]=await capture(),bounds=await viewport.boundingBox();
     await written(()=>page.mouse.click(bounds.x+blueCenter[0],bounds.y+blueCenter[1]));
     assert.equal(doc.paint.textureSets.Latch.layers.at(-1).maskStrokes.length,2);
     await written(()=>stackPanel.getByRole('button',{name:'新建填充层'}).click());
     const added=doc.paint.textureSets.Latch.layers.at(-1);
-    const mix=stackPanel.getByRole('button',{name:added.name+' · 颜色混合模式',exact:true});
+    if(!added.channels.roughness)await written(()=>page.locator('[data-editor=properties] form.editor-properties').getByLabel('启用粗糙度',{exact:true}).click({force:true}));
+    const row=stackPanel.locator('[data-layer-id="'+added.id+'"].layer-row');
+    const mix=row.getByRole('button',{name:added.name+' · 颜色混合模式',exact:true});
     await mix.click();
     await written(()=>page.getByRole('option',{name:'正片叠底',exact:true}).click());
     assert.equal(doc.paint.textureSets.Latch.layers.at(-1).blend,'multiply');
-    const opacity=stackPanel.getByRole('slider',{name:added.name+' · 不透明度',exact:true});
+    const opacity=row.getByRole('slider',{name:added.name+' · 不透明度',exact:true});
     await written(()=>opacity.fill('65'));
     assert.equal(doc.paint.textureSets.Latch.layers.at(-1).opacity,.65);
     await stackPanel.getByRole('button',{name:'图层栈通道',exact:true}).click();
     await page.getByRole('option',{name:'粗糙度',exact:true}).click();
-    await stackPanel.getByRole('button',{name:added.name+' · 粗糙度混合模式',exact:true}).click();
+    await row.getByRole('button',{name:added.name+' · 粗糙度混合模式',exact:true}).click();
     await written(()=>page.getByRole('option',{name:'滤色',exact:true}).click());
-    await written(()=>stackPanel.getByRole('slider',{name:added.name+' · 粗糙度不透明度',exact:true}).fill('45'));
+    await written(()=>row.getByRole('slider',{name:added.name+' · 粗糙度不透明度',exact:true}).fill('45'));
     const updated=doc.paint.textureSets.Latch.layers.at(-1);
     assert.equal(updated.channelBlend.roughness,'screen');
     assert.equal(updated.channelOpacity.roughness,.45);
@@ -790,9 +793,10 @@ async function verifyBrowser(doc,route){
     await stackPanel.getByRole('button',{name:'添加蒙版',exact:true}).click();
     await written(()=>page.getByText('添加黑色蒙版',{exact:true}).filter({visible:true}).click());
     const top=doc.paint.textureSets.Latch.layers.at(-1);assert.equal(top.maskBase,0);
-    await written(()=>stackPanel.getByRole('button',{name:'隐藏 '+top.name,exact:true}).click());
+    await written(()=>row.getByRole('button',{name:'隐藏 '+top.name,exact:true}).click());
     assert.equal(doc.paint.textureSets.Latch.layers.at(-1).visible,false);
-    await written(()=>stackPanel.getByRole('button',{name:'删除图层',exact:true}).click());
+    await row.locator('.layer-select').click({button:'right'});
+    await written(()=>page.getByRole('menuitem',{name:'删除图层',exact:true}).click());
     assert.equal(doc.paint.textureSets.Latch.layers.at(-1).id,latch.layers.at(-1).id);
     assert.deepEqual(doc.paint.layers,shell);
     assert.deepEqual(errors,[]);console.log('PASS 纹理集纯列表、逐槽显隐、材质属性、蒙版和重开');return;
@@ -814,6 +818,7 @@ print(json.dumps([int(red.sum()),int(blue.sum()),*points]))`,path.join(data,'bot
   async function travel(key){await written(async()=>{await viewport.click({position:{x:8,y:8}});await page.keyboard.press((process.platform==='darwin'?'Meta':'Control')+key);});}
   const surfaceButton=panel.getByRole('button',{name:'视口画蒙版',exact:true});
   await page.getByRole('button',{name:'绘制蒙版 · '+latch.layers.at(-1).name,exact:true}).click();
+  await surfaceButton.click();
   assert.equal(await surfaceButton.getAttribute('aria-pressed'),'true');
   const [,,redCenter,blueCenter]=await capture(),vbox=await viewport.boundingBox();
   await page.mouse.click(vbox.x+redCenter[0],vbox.y+redCenter[1]);

@@ -79,26 +79,24 @@ pub(super) fn edit(primary: &str, command: &Value) -> Result<Value> {
         return Err(ATTRIBUTES);
     }
     let name = permitted_name(&command["name"]).ok_or(EDIT)?;
+    // Only material-local operations may enter a slot. The identical layer planner
+    // validates layer kinds, locks, patches, parentage and strokes in either stack.
     match command["editOp"].as_str() {
-        Some("add") if command["kind"] != "fill" => return Err("纹理集面板支持新建填充层"),
-        Some("update")
-            if !allowed(
-                &command["patchKeys"],
-                &[
-                    "name", "channels", "values", "maskEnabled", "maskBase", "visible",
-                    "documentMaps", "blend", "opacity", "channelBlend", "channelOpacity",
-                ],
-            ) =>
-        {
-            return Err(ATTRIBUTES)
-        }
-        Some("stroke") if command["target"] != "mask" || command["uv"] != true => {
-            return Err("请选择纹理集的 UV 蒙版")
-        }
-        Some("add" | "update" | "updateMark" | "stroke" | "remove" | "shader" | "base") => {}
+        Some(
+            "add" | "addMasked" | "group" | "arrange" | "update" | "updateMark" | "duplicate"
+            | "move" | "remove" | "transferMask" | "removeMask" | "stroke" | "clearUV"
+            | "transformUV" | "shader" | "base" | "baseChannels",
+        ) => {}
         _ => return Err(EDIT),
     }
     Ok(json!(name == primary))
+}
+
+fn starts_stack(op: &Value) -> bool {
+    matches!(
+        op.as_str(),
+        Some("add" | "addMasked" | "base" | "baseChannels" | "shader")
+    )
 }
 
 fn seed_candidates<'a>(
@@ -109,7 +107,7 @@ fn seed_candidates<'a>(
     let mut seen = HashSet::new();
     commands
         .iter()
-        .filter(|command| command["op"] == "textureSet" && command["editOp"] == "add")
+        .filter(|command| command["op"] == "textureSet" && starts_stack(&command["editOp"]))
         .filter_map(|command| command["name"].as_str())
         .filter(|&name| name != primary && !existing.contains(name) && seen.insert(name))
         .collect()
@@ -168,7 +166,10 @@ fn initialize(
     Ok(json!({"base":base,"layers":layers,"assets":assets}))
 }
 
-pub(super) fn validate_stored(primary: Option<&str>, sets: Option<Vec<StoredSet>>) -> Result<Value> {
+pub(super) fn validate_stored(
+    primary: Option<&str>,
+    sets: Option<Vec<StoredSet>>,
+) -> Result<Value> {
     let mut names = Vec::new();
     for set in sets.ok_or("纹理集数据无效")? {
         if set.name.is_empty()
@@ -178,8 +179,12 @@ pub(super) fn validate_stored(primary: Option<&str>, sets: Option<Vec<StoredSet>
             return Err("纹理集材质名称无效");
         }
         if !set.keys.is_some_and(|keys| {
-            keys.iter()
-                .all(|key| matches!(key.as_str(), "base" | "baseChannels" | "layers" | "materialGraph"))
+            keys.iter().all(|key| {
+                matches!(
+                    key.as_str(),
+                    "base" | "baseChannels" | "layers" | "materialGraph"
+                )
+            })
         }) {
             return Err(ATTRIBUTES);
         }

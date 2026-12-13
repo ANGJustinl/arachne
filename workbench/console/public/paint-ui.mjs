@@ -1,3 +1,4 @@
+import {materialView,projectDocument,targetMaterialEdit} from './material-focus.mjs';
 import {createInlineBlendSelect,createInlineOpacityScrub,layerMixControls} from './material-layer-controls.mjs';
 import {imageColorSpaces} from './image-color-spaces.mjs';
 import {fillPngSpaceSelect} from './render-limits.mjs';
@@ -330,7 +331,37 @@ function syncSlowWriteIndicator(){
     },350);
   }
 }
+let materialSlot=null;
+const materialTargetKey=()=> 'arachne-material-target:'+doc.id+(doc.textureSetName?':'+doc.textureSetName:'');
+function activeStack(next){
+  if(!next?.paint||next.id!==doc?.id||!doc.textureSetName||next.textureSetName===doc.textureSetName)return next;
+  if(next.source?.reviewSource!==doc.source.reviewSource)return next;
+  return materialView(next,doc.textureSetName,materialSlot);
+}
+function focusMaterial(name,layerId,target,slot){
+  if(!doc||name===doc.source.material)return true;
+  if(busy||savingImageStroke||hasPendingProjectWrites()||surfaceTools.isEditing()||maskEditor.isOpen()||
+     uvSelection.isDragging()||uvSelection.isTransforming()||modeler.isDragging()||areaSystem?.strokeSaveStatus().some(s=>s.pending)){
+    $('status').textContent='请先完成当前编辑，再切换纹理集';return false;
+  }
+  const next=materialView(doc,name,slot);
+  if(next.source.material!==name){$('status').textContent='此材质没有可绘制的 UV';return false;}
+  rememberMaterialTarget();clearPropertyDraft();uvSelection.clear();liveView.clear();
+  materialSlot=slot??{base:next.paint.base};doc=next;
+  replaceProjection=null;isolatedLayerId=null;uvPin=null;setUVLocateMode(false);setTextPlacement(false);
+  setLayerSearch(false,false);
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(materialTargetKey()));}catch{}
+  const current=doc.paint.layers.find(l=>l.id===(layerId??saved?.layerId))??layerChildren(doc.paint.layers,null).at(-1);
+  setSelection(current?[current.id]:[],{followMaterial:false});
+  if(current&&hasLayerMask(current)&&(layerId?target:saved?.target)==='mask')paintTarget='mask';
+  textureKey='';setSelectValue($('source'),'live');
+  if(viewportReady())viewport.syncDocument(doc);
+  render();schedulePreview(true);
+  return true;
+}
 async function api(url,data,signal){
+  data=targetMaterialEdit(url,data,doc);
   const write=data!==undefined&&!data?.preview&&!data?.history&&url.match(/^\/api\/projects\/([^/]+)\/paint\/(?:commands|model|mesh-edit|undo|redo|assets|text|library-import|image-layer-bake|mesh-bake|mesh-mask)$/);
   const id=write?.[1];
   if(id&&savingImageStroke&&!data.strokeRequestId)throw Error('正在保存笔触，请稍后再试');
@@ -347,7 +378,8 @@ async function api(url,data,signal){
       response=await fetch(url,data===undefined?{signal}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal,
         ...(data?.strokeRequestId?{signal:AbortSignal.timeout(15000)}:{})});
     }
-    const result=await responseJson(response);
+    const result=activeStack(await responseJson(response));
+    if(result?.document?.paint)result.document=activeStack(result.document);
     if(id){
       projectSaveErrors.delete(id);
       if(url.endsWith('/commands')&&result.id===id&&result.revision===data.revision+1&&
@@ -406,7 +438,7 @@ function selectMaterialLayerById(id,event,filteredRows){
   areaSystem?.materialSelectionChanged();
 }
 function rememberMaterialTarget(){
-  const key='arachne-material-target:'+doc.id;
+  const key=materialTargetKey();
   const value=JSON.stringify({layerId:layer()?.id??null,target:paintTarget});
   try{if(localStorage.getItem(key)!==value)localStorage.setItem(key,value);}catch{}
 }
@@ -616,14 +648,14 @@ function viewportReady(){
   return !!doc&&$('viewport').dataset.projectId===doc.id&&$('viewport').dataset.state==='ready';
 }
 function liveContext(){
-  if(!doc||$('source').value!=='live')return null;
+  if(!doc||doc.pendingTextureSet||$('source').value!=='live')return null;
   // The modular editors own live compositing while the legacy canvas is parked.
   if(areaSystem&&$('live-uv').closest('#editor-parking,[inert]'))return null;
   const {id,revision}=doc,inspectMask=inspectedMask()?.id,isolatedLayer=isolatedLayerId||undefined;
-  return {id,revision,modeling:!!doc.modeling?.steps?.length||Object.keys(doc.paint.surfaceBindings||{}).some(key=>key!=='original'),inspectMask,isolatedLayer,channel:$('channel').value,solo:inspectChannel,
+  return {id,revision,textureSet:doc.textureSetName,modeling:!!doc.modeling?.steps?.length||Object.keys(doc.paint.surfaceBindings||{}).some(key=>key!=='original'),inspectMask,isolatedLayer,channel:$('channel').value,solo:inspectChannel,
     preview3D:!$('viewport').hidden&&viewportReady(),
     detail:preferences.autoDetail,detailDelay:preferences.detailDelay,
-    key:JSON.stringify([id,revision,inspectMask,isolatedLayer])};
+    key:JSON.stringify([id,revision,doc.source.material,inspectMask,isolatedLayer])};
 }
 const liveView=createLiveView({viewport,canvas:$('live-uv'),guide:$('uv-guide'),context:liveContext,
   onStatus:(text,error,detail)=>{
@@ -1477,7 +1509,7 @@ const isPreview=j=>['paint-preview','paint-draft'].includes(j.type);
 const previews=()=>jobs.filter(j=>isPreview(j)&&j.status==='completed')
   .sort((a,b)=>b.revision-a.revision||Number(a.type==='paint-draft')-Number(b.type==='paint-draft'));
 const current=()=>previews().find(j=>j.revision===doc.revision&&j.type==='paint-preview'&&
-  Object.keys(doc.paint.textureSets??{}).every(name=>Object.hasOwn(j.textureSetBakes??{},name)));
+  Object.keys(projectDocument(doc).paint.textureSets??{}).every(name=>Object.hasOwn(j.textureSetBakes??{},name)));
 const previewLabel=j=>j.type==='paint-draft'?'1K 试算':'4K 预览';
 async function renderTexture(){
   const j=previews()[0],mode=$('source').value,channel=$('channel').value;
@@ -2512,7 +2544,7 @@ function renderPaintBackups(){
 }
 function renderDelivery(j,active,last){
   const ready=current(),revision=doc.revision;
-  const choose=$('delivery-preview-slot'),slots=[doc.source.material,...Object.keys(j?.textureSetBakes??{})];
+  const choose=$('delivery-preview-slot'),slots=[projectDocument(doc).source.material,...Object.keys(j?.textureSetBakes??{})];
   const slotKey=JSON.stringify([doc.id,slots]);
   if(choose.dataset.slots!==slotKey){
     const selected=choose.dataset.project===doc.id&&choose.value;
@@ -2532,8 +2564,8 @@ function renderDelivery(j,active,last){
   $('export-glb').disabled=!ready||!!active;
   $('export-glb').title='导出建模结果和内嵌 4K PBR 贴图';
   const scope=$('delivery-set-scope');
-  scope.hidden=!Object.keys(doc.paint.textureSets??{}).length;
-  if(!scope.hidden)scope.textContent=`共 ${1+Object.keys(doc.paint.textureSets).length} 套纹理。贴图 ZIP 按材质槽分目录，GLB 和正式出图使用全部已绘制的槽。`;
+  scope.hidden=!Object.keys(projectDocument(doc).paint.textureSets??{}).length;
+  if(!scope.hidden)scope.textContent=`共 ${1+Object.keys(projectDocument(doc).paint.textureSets).length} 套纹理。贴图 ZIP 按材质槽分目录，GLB 和正式出图使用全部已绘制的槽。`;
   const preset=$('delivery-texture-preset');
   preset.disabled=isPaintExport(active);
   syncSelectMenu(preset);
@@ -2678,6 +2710,7 @@ window.addEventListener('pagehide',()=>cliEvents?.close());
 window.addEventListener('pageshow',event=>{if(event.persisted&&doc)watchCliEdits();});
 function applyDocumentUpdate(nextDoc,{checkCheckpoint=false,imageLayout=false}={}){
   if(!doc||!nextDoc||nextDoc.id!==doc.id||nextDoc.revision<doc.revision)return false;
+  nextDoc=activeStack(nextDoc);
   const changed=doc.revision!==nextDoc.revision;
   if(changed){
     approvedPreviewId=null;
@@ -2836,7 +2869,7 @@ async function load(id,{initialLayer}={}){
   setTextPlacement(false);
   clearTimeout(autoTimer);
   liveView.clear();
-  doc=next;projectGeneration++;snapshotTag=null;projectSaveErrors.delete(id);clearCliReceipt();watchCliEdits();
+  doc=next;materialSlot=doc.textureSetName?{base:doc.paint.base}:null;projectGeneration++;snapshotTag=null;projectSaveErrors.delete(id);clearCliReceipt();watchCliEdits();
   setLayerSearch(false,false);
   pendingBackupId=null;
   collapsedFolders=new Set();
@@ -2844,7 +2877,7 @@ async function load(id,{initialLayer}={}){
     const stored=JSON.parse(localStorage.getItem('arachne-paint-folders-'+id));
     if(Array.isArray(stored))collapsedFolders=new Set(stored);
   }catch{}
-  let savedTarget;try{savedTarget=JSON.parse(localStorage.getItem('arachne-material-target:'+id));}catch{}
+  let savedTarget;try{savedTarget=JSON.parse(localStorage.getItem(materialTargetKey()));}catch{}
   const active=initialLayer===undefined&&!savedTarget?layerChildren(next.paint.layers,null).at(-1):
     next.paint.layers.find(item=>item.id===(initialLayer??savedTarget?.layerId));
   setSelection(active?[active.id]:[],{followMaterial:initialLayer!==undefined});
@@ -3081,6 +3114,7 @@ async function selectNewLayers(operations,view){
   const next=await command(operations);
   if(doc?.id!==id||layerSelectionGeneration!==generation)return next;
   const added=next.paint.layers.filter(l=>!ids.has(l.id));
+  if(doc.pendingTextureSet&&added.length>operations.length)added.shift();
   if(added.length){
     const addedIds=new Set(added.map(l=>l.id));
     const roots=added.filter(l=>!addedIds.has(layerParent(l)));
@@ -3124,7 +3158,7 @@ function addCanvasImage(image,x=.5,y=.5){
 $('uv-add-image').onclick=()=>{if(selectedAsset){if(areaSystem)void areaSystem.addImageAsset(selectedAsset).catch(error=>$('status').textContent=error.message);else void addCanvasImage(selectedAsset);}};
 async function validateSurfacePlacement(hit){
   const response=await fetch(route()+'/live',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({revision:doc.revision,pickUv:[hit.u,hit.v]})});
+    body:JSON.stringify({revision:doc.revision,textureSet:doc.textureSetName,pickUv:[hit.u,hit.v]})});
   if(response.status===204)throw Object.assign(Error('工程已更新，请重新放置贴花'),{status:409});
   if(!response.ok)throw Error((await response.json()).error);
   const [code]=new Uint8Array(await response.arrayBuffer());
@@ -4271,7 +4305,7 @@ document.querySelector('.canvas-document-icon').innerHTML=workspaceIcons.image;
 for(const id of ['channel','layer-channel'])enhanceSelectMenu($(id),{menuIcon:channelMenuIcon});
 document.querySelectorAll('select').forEach(enhanceSelectMenu);
 
-areaSystem=setupPaintAreas({read:()=>doc,initial:workArea,restoreActive:preferences.startupArea==='last',legacyCameraProject:restoreWorkbenchSession().projectId,desktopWorkspace,run,api,pngData,importAsset,importProjectMaps,busy:()=>busy,
+areaSystem=setupPaintAreas({read:()=>doc,focusMaterial,initial:workArea,restoreActive:preferences.startupArea==='last',legacyCameraProject:restoreWorkbenchSession().projectId,desktopWorkspace,run,api,pngData,importAsset,importProjectMaps,busy:()=>busy,
   readStrokeProject:async id=>{
     if(doc?.id!==id)throw Error('请在原工程中恢复笔触');
     await refresh({signal:AbortSignal.timeout(10000)});
@@ -4300,7 +4334,7 @@ areaSystem=setupPaintAreas({read:()=>doc,initial:workArea,restoreActive:preferen
   colorPair:target=>paintColors.pair(target),setColor:(target,slot,value)=>changePaintColors(()=>paintColors.set(target,slot,value),target),
   colorKey:(key,target)=>changePaintColors(target=>key==='x'?paintColors.swap(target):paintColors.reset(target),target),
   workspaceChanged:(name,animate=true)=>workspaceMotion.sync(name,{animate}),
-  contextChanged:renderAssetRoles,renderProperties,propertyKey:()=>[doc?.id,doc?.revision,selected,paintTarget,activeMaskEffect?.layerId===selected?activeMaskEffect.effectId:'',selection.size,workArea],propertyTarget:()=>({layerId:selected,target:paintTarget,effectId:activeMaskEffect?.layerId===selected?activeMaskEffect.effectId:null,multiple:selection.size>1}),
+  contextChanged:renderAssetRoles,renderProperties,propertyKey:()=>[doc?.id,doc?.revision,doc?.source.material,selected,paintTarget,activeMaskEffect?.layerId===selected?activeMaskEffect.effectId:'',selection.size,workArea],propertyTarget:()=>({layerId:selected,target:paintTarget,effectId:activeMaskEffect?.layerId===selected?activeMaskEffect.effectId:null,multiple:selection.size>1}),
   viewAsset:showAsset,error:message=>$('status').textContent=message,remember:rememberWorkbenchSession,
   activateImage:()=>!!doc&&selectWorkArea('drawing'),
   releaseImage:()=>{surfaceTools.cancel();uvSelection.stop();},

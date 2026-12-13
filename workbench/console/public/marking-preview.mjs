@@ -96,9 +96,9 @@ export function createMarkingPreview({root,project,doc,slot,layer,signal,pick,mo
   const stage=root.querySelector('.mk-stage'),canvas=stage.querySelector('canvas');
   const model=root.querySelector('.mk-model'),context=canvas.getContext('2d');
   const hint=root.querySelector('.mk-hint'),views=[...root.querySelectorAll('[data-view]')];
-  const primary=slot===doc.source.material,stack=primary?doc.paint:doc.paint.textureSets?.[slot];
+  const primary=slot===doc.source.material,stack=primary?(doc.pendingTextureSet?null:doc.paint):doc.paint.textureSets?.[slot];
   const canModel=!!stack&&doc.source.format==='glb';
-  const ids={revision:doc.revision,textureSet:primary?undefined:slot,resolution:512,format:'pbr8'};
+  const ids={revision:doc.revision,textureSet:primary?doc.textureSetName:slot,resolution:512,format:'pbr8'};
   const path='/api/projects/'+doc.id+'/paint/live';
   let viewport,starting=false,ready=false,view,background,pixels,modelBase;
   let previewAbort,timer,hover,pan=[0,0],zoom=1,drag,frame,guideOn=true;
@@ -178,7 +178,7 @@ export function createMarkingPreview({root,project,doc,slot,layer,signal,pick,mo
   }
   // Reuse an existing full-resolution foreground frame when possible.
   const saved=frame=>primary&&frame?.request?.id===doc.id&&frame.request.revision===doc.revision&&
-    !frame.request.operation&&!frame.request.inspectMask&&!frame.request.isolatedLayer&&!frame.request.textureSet;
+    !frame.request.operation&&!frame.request.inspectMask&&!frame.request.isolatedLayer&&frame.request.textureSet===doc.textureSetName;
   const unsubscribe=project.subscribe(({kind})=>{
     const frame=project.frame;
     if(kind==='frame'&&!layer&&!detail.disabled&&saved(frame)&&frame.request.size===4096)

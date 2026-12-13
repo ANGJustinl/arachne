@@ -8,7 +8,7 @@ import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
 import {modelUploadLimit,planFileUpload} from './public/uv-selection-geometry.mjs';
 import {stageMultipartUpload,stageRawUpload} from './file-upload.mjs';
 import {saveProjectModel,preparePaintGeometry,prepareModelGeometry,modelGeometryStatus,modelGeometryLog,stopModelGeometry} from './project-model.mjs';
-import {runPaintCommands,previewDrawing,textureSetDocument,placeSourceMark,PAINT,createPaint,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
+import {runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,placeSourceMark,PAINT,createPaint,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
 import {livePaint,liveUvGuide,stopLivePaint,tryCoveragePreview} from './paint-live.mjs';
 import {assetPreview} from './asset-preview.mjs';
 import {resolvePaintRenderSettings} from './render-options.mjs';
@@ -203,7 +203,7 @@ const server=http.createServer(async(req,res)=>{
       if(req.headers['content-type']!=='model/gltf-binary'){send(res,415,{error:'请选择 GLB 高模'});return;}
       const params=url.searchParams,doc=read(normalBake[1]);
       if(params.get('revision')!==String(doc.revision)){send(res,409,{error:'工程修订已变化',currentRevision:doc.revision});return;}
-      const request={revision:doc.revision,createLayer:params.get('createLayer')==='true'};
+      const request={revision:doc.revision,createLayer:params.get('createLayer')==='true',textureSet:params.get('textureSet')??undefined};
       for(const key of ['resolution','front','rear'])request[key]=params.get(key)?.trim()?Number(params.get(key)):NaN;
       const client=new AbortController(),disconnect=()=>client.abort();
       res.once('close',disconnect);
@@ -570,7 +570,13 @@ const server=http.createServer(async(req,res)=>{
       }
       if(operation==='live'){
         if(b.revision!==doc.revision){res.writeHead(204,{'Cache-Control':'no-store'});res.end();return;}
-        const scoped=textureSetDocument(doc,b.textureSet);
+        // The first projected decal needs a UV hit test before the first
+        // layer exists. A hit test never needs the material maps or a commit.
+        let scoped;
+        if(b.pickUv&&typeof b.textureSet==='string'&&doc.source.format==='glb'&&b.textureSet!==doc.source.material&&
+           !Object.hasOwn(doc.paint.textureSets??{},b.textureSet)&&Object.hasOwn((await renderSceneObjects(doc)).textureSlots,b.textureSet)){
+          scoped={...doc,source:{...doc.source,material:b.textureSet}};
+        }else scoped=textureSetDocument(doc,b.textureSet);
         const textDraft=b.textDraft!==undefined;
         if(textDraft&&(b.operation||b.operations||b.pickUv||b.rawLayer||![256,512].includes(b.resolution)))throw Error('文字材质草稿参数无效');
         const input=textDraft?null:livePaintInput(scoped,b);
@@ -610,7 +616,12 @@ const server=http.createServer(async(req,res)=>{
       }
       if(b.revision!==doc.revision){send(res,409,{error:'工程修订已变化',currentRevision:doc.revision});return;}
       flushProject(id);
-      if(operation==='library-import'){send(res,200,personalLibrary.importResource({projectId:id,projectRevision:b.revision,revision:b.libraryRevision,id:b.id,placement:b.placement}));return;}
+      if(operation==='library-import'){
+        const result=await withSlotAssets(doc,b,(_,write)=>personalLibrary.importResource({
+          projectId:id,projectRevision:b.revision,revision:b.libraryRevision,id:b.id,placement:b.placement,write
+        }));
+        send(res,200,result);return;
+      }
       if(operation==='mesh-bake'||operation==='mesh-mask'){
         const client=new AbortController();
         res.once('close',()=>{if(!res.writableEnded)client.abort();});

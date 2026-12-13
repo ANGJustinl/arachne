@@ -50,8 +50,10 @@ export function createMaskThumbnails({context,canRun}){
     const request=running={controller:new AbortController(),paused:false};
     let result='discarded';
     try{
+      const doc=context();
+      if(doc?.id!==item.project||doc.revision!==item.revision||!doc.paint.layers.some(l=>l.id===item.id))return;
       const response=await requestMaterial(`/api/projects/${item.project}/paint/live`,{method:'POST',signal:request.controller.signal,
-        headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:item.revision,resolution:256,format:'pbr8',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:item.revision,textureSet:doc.textureSetName,resolution:256,format:'pbr8',
           ...(item.mask?{inspectMask:item.id}:{isolatedLayer:item.id,rawLayer:true})})});
       // The project poll will schedule the new revision; no false error badge.
       if(response.status===204)return;

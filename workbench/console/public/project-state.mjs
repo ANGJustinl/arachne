@@ -4,7 +4,7 @@ import {cameraGuideMode} from './render-camera-frame.mjs';
 const revision=doc=>doc?{id:doc.id,revision:doc.revision}:null;
 
 // Shared authoritative project and change notifications. Editor view state lives elsewhere.
-export function createProjectState({write,travel,draft,selectLayer,selectResource,beforeTravel,pendingImageStrokes}){
+export function createProjectState({write,travel,draft,selectLayer,selectResource,beforeTravel,pendingImageStrokes,focusMaterial}){
   let imageContext=null,imageEditor=null,editorDomain='material';
   let textureSelection=null;
   let textureView={hidden:new Set()};
@@ -25,6 +25,10 @@ export function createProjectState({write,travel,draft,selectLayer,selectResourc
     const {switched,clearBrush,clearNode}=plan;
     if(switched){imageContext=null;textureSelection=null;textureView={hidden:new Set()};editorDomain='material';layerId=null;resource=null;frame=null;scene=null;sceneElement=null;previewStatus=null;}
     if(clearBrush)brushDraft=null;
+    if(!switched&&doc?.source?.material!==next.source?.material){
+      frame=null;previewStatus=null;
+      if(textureSelection?.name!==next.source?.material)textureSelection=null;
+    }
     const changed=doc!==next;doc=next;if(clearNode)draft(null);if(changed||clearBrush)emit('project',undefined,imageLayout?{imageLayout:true}:{});
   }
   function updateDraft(kind,owner,origin,preview,operation){
@@ -43,10 +47,13 @@ export function createProjectState({write,travel,draft,selectLayer,selectResourc
       textureView={hidden};
       emit('textureView');
     },
-    selectTextureSet(name,layerId=null,target='content'){
+    selectTextureSet(name,layerId=null,target='content',slot){
       if(!doc||!name||textureSelection?.name===name&&textureSelection.layerId===layerId&&textureSelection.target===target)return;
+      const previous=textureSelection;
       textureSelection={name,layerId,target};
+      if(focusMaterial?.(name,layerId,target,slot)===false){textureSelection=previous;return false;}
       emit('textureSelection');
+      return true;
     },
     get imageContext(){return imageContext;},get imageEditor(){return imageEditor;},get editorDomain(){return editorDomain;},
     setEditorDomain(next){if(!choose('domain',{next}))return;editorDomain=next;emit('editorDomain');},
@@ -74,7 +81,7 @@ export function createProjectState({write,travel,draft,selectLayer,selectResourc
     publishImageLayout:next=>document(next,undefined,true),
     notifyView(source){emit('view',source);},
     subscribe(listener){listeners.add(listener);return ()=>listeners.delete(listener);},
-    publishFrame(next){if(!project.apply({action:'frame',origin:revision(next?.request)}))return;frame=next;emit('frame');},
+    publishFrame(next){if(next?.request?.textureSet!==doc?.textureSetName||!project.apply({action:'frame',origin:revision(next?.request)}))return;frame=next;emit('frame');},
     publishPreviewStatus(next){previewStatus=next;emit('preview');},
     publishScene(next){scene=next;emit('scene');},
     selectedLayer(id,source,{force=false}={}){if(!choose('layer',{next:id,force}))return;layerId=id;emit('selection',source,{force});},
@@ -94,6 +101,7 @@ export function createProjectState({write,travel,draft,selectLayer,selectResourc
     acceptExternalDraft:acceptDraft,
     async commands(operations,origin,{rebase=false}={}){
       origin={...(origin??this.origin())};
+      const material=doc?.source?.material;
       let source=revision(origin);
       const visit=project.apply({action:'write',origin:source});
       if(visit===null)throw Error('工程修订已变化，请重新编辑');
@@ -113,6 +121,8 @@ export function createProjectState({write,travel,draft,selectLayer,selectResourc
           origin.revision=doc.revision;source=revision(origin);
         }
         if(project.apply({action:'write',origin:source,visit})===null)throw Error('工程修订已变化，请重新编辑');
+        if(material!==doc?.source?.material&&operations.some(op=>!['image','library','textureSet'].includes(op.op)))
+          throw Error('材质已切换，请在原材质上重新操作');
         const result=await write(operations,origin);
         if(result===false)throw Error('工程修改未保存');
         document(result,visit);

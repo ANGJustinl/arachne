@@ -108,6 +108,7 @@ export function bindNormalBakeDialog({read,refresh,assetUrl}){
     const file=high.files[0];
     if(!file)return;
     const params=new URLSearchParams({revision,resolution:resolution.value,front:front.value,rear:rear.value,createLayer:createLayer.checked});
+    if(read().textureSetName)params.set('textureSet',read().textureSetName);
     controller=new AbortController();
     for(const input of [high,resolution,front,rear,createLayer,submit])input.disabled=true;
     syncSelectMenu(resolution);

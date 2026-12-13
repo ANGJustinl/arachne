@@ -1,21 +1,18 @@
+import {projectDocument} from './material-focus.mjs';
 import {requestMaterial} from './material-preview-requests.mjs';
-import {chromeButton,createContextActions} from './area-chrome.mjs';
 import {hasMaterialMask,layerLockOwner} from './paint-layer-tree.mjs';
-import {layerMixControls} from './material-layer-controls.mjs';
-import {paintChannels,channelSpecs} from './paint-channels.mjs';
-import {workspaceIcons,channelMenuIcon} from './workspace-icons.mjs';
-import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
+import {workspaceIcons} from './workspace-icons.mjs';
+import {enhanceSelectMenu} from './paint-select.mjs';
 import {copyMaskPixels} from './uv-selection-geometry.mjs';
-import {markingLayer} from './marking-layer.mjs';
 
-export function mountTextureSets(ctx){
+export function mountTextureSets(ctx,bridge){
   const {host,project}=ctx,root=document.createElement('section');
   root.className='texture-set-editor';
   root.innerHTML='<div class="texture-set-list" role="group" aria-label="纹理集材质槽"></div><p class="texture-set-empty" role="status"></p>';
   host.append(root);
   const list=root.firstElementChild,empty=root.lastElementChild;
   const rows=new Map(),currentLayer=new Map();
-  let slot,projectId,modelKey,available,slotRequest,loadError='';
+  let slot,projectId,modelKey,available,slotRequest,restore,loadError='';
   async function readSlots(doc){
     const controller=new AbortController();slotRequest?.abort();slotRequest=controller;
     try{
@@ -42,15 +39,13 @@ export function mountTextureSets(ctx){
       eye.onclick=()=>project.toggleTextureVisibility(name);
       row.title=editable?name:name+' · 缺少可绘制的 UV，可切换视口可见性';row.append(label,tag);rows.set(name,{entry,row,eye});
       entry.append(eye,row);list.append(entry);
-      row.onclick=()=>{project.selectTextureSet(name,currentLayer.get(name)?.id,currentLayer.get(name)?.target);ctx.onChange();};
+      row.onclick=()=>{restore=false;if(project.selectTextureSet(name,undefined,undefined,info)!==false)ctx.onChange();};
     }
-    if(!project.textureSelection||!Object.hasOwn(slots,project.textureSelection.name)){
-      if(slot)project.selectTextureSet(slot,currentLayer.get(slot)?.id,currentLayer.get(slot)?.target);
-    }
+    restore=!project.textureSelection||!Object.hasOwn(slots,project.textureSelection.name);
     sync();
   }
   function sync(){
-    const doc=project.document;
+    const doc=projectDocument(project.document);
     if(!doc)return;
     if(projectId!==doc.id){
       projectId=doc.id;currentLayer.clear();
@@ -58,16 +53,24 @@ export function mountTextureSets(ctx){
       if(ctx.state.projectId===doc.id)currentLayer.set(slot,{id:ctx.state.layerId,target:ctx.state.target});
     }
     const selected=project.textureSelection;
-    if(selected){slot=selected.name;if(selected.layerId)currentLayer.set(slot,{id:selected.layerId,target:selected.target});}
+    if(selected)slot=selected.name;
+    if(slot===project.document.source.material)currentLayer.set(slot,{id:project.layerId,target:project.layerId===selected?.layerId?selected?.target:'content'});
     const source=JSON.stringify([doc.id,doc.source.material,doc.source.reviewSource,doc.source.files?.[doc.source.reviewSource]]);
     if(source!==modelKey){
-      modelKey=source;slotRequest?.abort();available=null;loadError='';
+      modelKey=source;slotRequest?.abort();available=null;loadError='';restore=false;
       rows.clear();list.replaceChildren();
       if(doc.source.format==='glb')void readSlots(doc);
       else{installSlots(doc,{[doc.source.material]:{base:doc.paint.base}});return;}
     }
+    // Loading the project may still hold the write lock when the catalogue
+    // arrives. Restore only once the stack can actually accept focus.
+    if(restore&&available&&slot&&!bridge.busy()){
+      restore=false;
+      if(project.selectTextureSet(slot,currentLayer.get(slot)?.id,currentLayer.get(slot)?.target,available[slot])===false)
+        slot=project.document.source.material;
+    }
     for(const [name,{entry,row,eye}] of rows){
-      row.setAttribute('aria-pressed',String(slot===name));
+      row.setAttribute('aria-pressed',String(project.document.source.material===name));
       const visible=!project.textureView.hidden.has(name),action=(visible?'隐藏 ':'显示 ')+name;
       if(eye.title!==action){
         eye.title=action;eye.setAttribute('aria-label',action);eye.innerHTML=workspaceIcons[visible?'eye':'hidden'];
@@ -77,128 +80,16 @@ export function mountTextureSets(ctx){
     empty.textContent=loadError||(!available?'正在读取材质槽…':!rows.size?'模型没有可绘制的材质槽':'');
     empty.hidden=!empty.textContent;ctx.title.textContent=available?rows.size+' 个纹理集':'';
   }
-  const unsub=project.subscribe(({kind})=>{if(kind==='project'||kind==='textureSelection'||kind==='textureView')sync();});sync();
+  const unsub=project.subscribe(({kind})=>{if(kind==='project'||kind==='textureSelection'||kind==='textureView'||kind==='selection')sync();});sync();
   return {domain:'material',sync,getState:()=>({projectId,slot,layerId:currentLayer.get(slot)?.id,target:currentLayer.get(slot)?.target}),
     dispose(){slotRequest?.abort();unsub();root.remove();}};
-}
-
-export function mountTextureLayerStack(ctx,bridge){
-  const {project,host}=ctx,root=document.createElement('section');
-  root.className='texture-slot-layers';
-  const tools=document.createElement('div'),list=document.createElement('div');
-  tools.className='editor-toolbar';tools.setAttribute('aria-label','纹理集图层操作');
-  list.className='texture-set-list';root.append(tools,list);host.append(root);
-  const menu=createContextActions('添加蒙版',ctx.error);
-  let slot,active,stack,selection,writing=false,disposed=false;
-  const channel=document.createElement('select');
-  channel.setAttribute('aria-label','图层栈通道');
-  channel.append(new Option('全部通道',''),...paintChannels.map(key=>new Option(channelSpecs[key].name,key)));
-  tools.append(channel);
-  enhanceSelectMenu(channel,{menuIcon:channelMenuIcon});
-  channel.onchange=()=>{stack=null;sync();};
-  function tool(icon,label,run){
-    const button=document.createElement('button');button.type='button';button.onclick=run;
-    chromeButton(button,icon,label);tools.append(button);return button;
-  }
-  async function edit(operation,after){
-    if(writing||disposed||!slot)return;
-    const origin=project.origin(),name=slot,before=project.textureSelection;
-    writing=true;sync();
-    try{
-      const doc=await project.commands([{op:'textureSet',name,edit:operation}],origin);
-      if(!disposed&&project.document?.id===doc.id&&before===project.textureSelection)after?.(doc.paint.textureSets[name].layers);
-    }catch(error){stack=null;ctx.error(error);}
-    finally{writing=false;if(!disposed)sync();}
-  }
-  const add=tool('fillLayer','新建填充层',()=>{
-    const ids=new Set(stack.map(l=>l.id));
-    void edit({op:'add',kind:'fill',patch:{name:'填充层 '+(stack.length+1),channels:{metallic:true,roughness:true,color:true},
-      values:{color:'#808080',metallic:0,roughness:.5}}},layers=>{
-        const created=layers.findLast(l=>!ids.has(l.id));if(created)project.selectTextureSet(slot,created.id);
-      });
-  });
-  const marking=tool('marking','新建精密标识',()=>bridge.openMarking({slot}));
-  const addMask=tool('mask','添加蒙版',event=>{
-    const layer=active,origin=project.origin(),name=slot;
-    menu.open(event,'添加蒙版',[['添加黑色蒙版',0],['添加白色蒙版',1]].map(([label,value])=>({label,icon:'mask',run:()=>{
-      if(project.document.id!==origin.id||project.document.revision!==origin.revision||slot!==name||active?.id!==layer.id)return;
-      return edit({op:'update',id:layer.id,patch:{maskEnabled:true,maskBase:value}},()=>project.selectTextureSet(slot,layer.id,'mask'));
-    }})),{anchor:addMask});
-  });menu.bindTrigger(addMask);
-  const remove=tool('trash','删除图层',()=>void edit({op:'remove',id:active.id},layers=>project.selectTextureSet(slot,layers.at(-1)?.id)));
-  function sync(){
-    const doc=project.document,selected=project.textureSelection;
-    const name=doc&&selected?.name!==doc.source.material?selected?.name:null;
-    root.hidden=!name;ctx.root.toggleAttribute('data-secondary-slot',!!name);
-    if(!name){slot=null;stack=null;menu.close();return;}
-    const layers=doc.paint.textureSets?.[name]?.layers;
-    const rebuild=slot!==name||stack!==(layers??emptyLayers);
-    slot=name;stack=layers??emptyLayers;
-    active=stack.find(l=>l.id===selected.layerId)??stack.at(-1);
-    add.disabled=writing||(!layers&&!!doc.paint.sourceMaterials?.[name]?.mark);
-    marking.disabled=add.disabled||stack.length>=64;
-    remove.disabled=writing||!active||!!layerLockOwner(stack,active);
-    addMask.disabled=remove.disabled||hasMaterialMask(active);
-    if(channel.disabled!==writing)channel.disabled=writing;
-    if(rebuild){
-      menu.close();list.replaceChildren();
-      for(const layer of [...stack].reverse()){
-        const row=document.createElement('div');row.className='texture-layer-row';row.dataset.layerId=layer.id;
-        const eye=document.createElement('button');eye.type='button';
-        chromeButton(eye,layer.visible===false?'hidden':'eye',(layer.visible===false?'显示 ':'隐藏 ')+layer.name);
-        eye.onclick=()=>void edit({op:'update',id:layer.id,patch:{visible:layer.visible===false}});
-        eye.classList.add('layer-visibility');
-        const thumbs=document.createElement('span');thumbs.className='layer-thumbs';
-        for(const target of ['content','mask']){
-          if(target==='mask'&&!hasMaterialMask(layer))continue;
-          const b=document.createElement('button');b.type='button';b.dataset.target=target;
-          b.className='texture-layer-thumb';b.title=(target==='mask'?'绘制蒙版 · ':'选择图层内容 · ')+layer.name;
-          b.setAttribute('aria-label',b.title);
-          if(target==='mask')b.innerHTML=workspaceIcons.mask;
-          else b.style.backgroundColor=layer.values?.color??'#808080';
-          b.onclick=()=>project.selectTextureSet(name,layer.id,target);thumbs.append(b);
-        }
-        const label=document.createElement('button');label.type='button';label.className='texture-set-row';
-        label.textContent=layer.name;label.onclick=()=>project.selectTextureSet(name,layer.id);
-        const operation=patch=>({op:'update',id:layer.id,patch});
-        const controls=layerMixControls(layer,channel.value,{
-          locked:!!layerLockOwner(stack,layer),isBusy:()=>writing||disposed||slot!==name,
-          preview:patch=>project.draft(patch&&{op:'textureSet',name,edit:operation(patch)}),
-          commit:patch=>edit(operation(patch))
-        });
-        row.append(thumbs,label,...controls,eye);list.append(row);
-      }
-    }
-    for(const input of list.querySelectorAll('.layer-inline-opacity input[type=range],.layer-inline-blend select')){
-      const disabled=writing||input.hasAttribute('data-layer-locked');
-      if(input.disabled!==disabled)input.disabled=disabled;
-    }
-    if(rebuild||selection!==selected){
-      selection=selected;
-      for(const row of list.children){
-        const current=row.dataset.layerId===active?.id;
-        row.classList.toggle('active',current);
-        const onMask=selected.target==='mask'&&selected.layerId===active?.id&&hasMaterialMask(active);
-        for(const b of row.querySelectorAll('[data-target]'))b.setAttribute('aria-pressed',String(current&&b.dataset.target===(onMask?'mask':'content')));
-        row.querySelector('.texture-set-row').setAttribute('aria-pressed',String(current));
-      }
-    }
-  }
-  const emptyLayers=[];
-  const unsub=project.subscribe(({kind})=>{if(kind==='project'||kind==='textureSelection')sync();});sync();
-  return {isEditing:()=>writing,dispose(){disposed=true;unsub();menu.dispose();root.remove();}};
 }
 
 export function mountTextureLayerProperties(ctx,bridge){
   const {host,project}=ctx,root=document.createElement('section');
   root.className='texture-slot-properties';
   root.innerHTML=`<div class="texture-set-body">
-      <p data-target></p><fieldset hidden><div class="texture-set-parameters" data-content>
-        <label>名称<input aria-label="图层名称" name="layerName"></label><label>颜色<span class="texture-set-color"><input aria-label="颜色" name="color" type="color"><span data-hex aria-hidden="true"></span></span></label>
-        <label>粗糙度<input aria-label="粗糙度" name="roughness" data-scrub-number type="number" min="0" max="1" step=".01"></label>
-        <label>颜色来源<select name="colorImage" aria-label="纹理集颜色来源"></select></label>
-        <label>粗糙度来源<select name="roughnessImage" aria-label="纹理集粗糙度来源"></select></label>
-      </div>
+      <p data-target></p><fieldset hidden>
       <div class="texture-set-parameters" data-mask>
         <label>笔刷模式<select name="ink" aria-label="UV 蒙版"><option value="0">遮盖</option><option value="1">恢复</option></select></label>
         <label>半径 (px)<input aria-label="笔刷半径（像素）" name="radius" data-scrub-number data-scrub-suffix=" px" required type="number" min="1" max="512" value="160"></label>
@@ -210,13 +101,10 @@ export function mountTextureLayerProperties(ctx,bridge){
   root.querySelectorAll('select').forEach(enhanceSelectMenu);
   const canvas=root.querySelector('canvas'),context=canvas.getContext('2d');
   const field=name=>root.querySelector('[name="'+name+'"]'),status=root.querySelector('output');
-  const content=root.querySelector('[data-content]'),mask=root.querySelector('[data-mask]'),caption=root.querySelector('[data-target]');
+  const mask=root.querySelector('[data-mask]'),caption=root.querySelector('[data-target]');
   const surface=root.querySelector('[data-surface]');
   const fields=root.querySelector('fieldset');
-  const editMark=document.createElement('button');
-  editMark.className='marking-edit-action';editMark.type='button';editMark.hidden=true;fields.prepend(editMark);
-  editMark.onclick=()=>bridge.openMarking({slot,layer:item()});
-  let slot,projectId,key,maskTarget,ink,maskRequest,writing=false,disposed=false,shown=true;
+  let slot,projectId,key,ink,maskRequest,writing=false,disposed=false,shown=true;
   const currentLayer=new Map();
   const stack=()=>slot===project.document.source.material?project.document.paint:project.document.paint.textureSets?.[slot];
   const item=()=>stack()?.layers.find(l=>l.id===currentLayer.get(slot));
@@ -251,60 +139,26 @@ export function mountTextureLayerProperties(ctx,bridge){
   function sync(){
     const doc=project.document;
     if(disposed||!shown||!doc)return;
-    const selected=project.textureSelection,name=selected?.name??doc.source.material;
-    const secondary=name!==doc.source.material;
+    const name=doc.source.material;
     if(doc.id!==projectId||name!==slot){
       ink=null;maskRequest?.abort();disarm();
       if(doc.id!==projectId)currentLayer.clear();
       projectId=doc.id;slot=name;key=null;
     }
     const stackLayers=stack()?.layers??[];
-    const layer=secondary?(stackLayers.find(l=>l.id===selected?.layerId)??stackLayers.at(-1)):
-      stackLayers.find(l=>l.id===project.layerId);
-    const onMask=hasMaterialMask(layer)&&(secondary?selected?.target==='mask'&&selected.layerId===layer.id:
-      bridge.propertyTarget()?.target==='mask'&&!bridge.propertyTarget()?.multiple);
-    root.hidden=!secondary&&!onMask;
-    ctx.root.toggleAttribute('data-secondary-properties',secondary);
+    const layer=stackLayers.find(l=>l.id===project.layerId);
+    const onMask=hasMaterialMask(layer)&&bridge.propertyTarget()?.target==='mask'&&!bridge.propertyTarget()?.multiple;
+    root.hidden=!onMask;
     const next=JSON.stringify([doc.id,doc.revision,slot,layer?.id,onMask]);
     if(next!==key){ink=null;maskRequest?.abort();if(!onMask||layer?.id!==currentLayer.get(slot))disarm();}
     currentLayer.set(slot,layer?.id);
     fields.hidden=!layer;fields.disabled=writing||!layer||!!layerLockOwner(stackLayers,layer);
-    const mark=markingLayer(layer,doc.paint,slot);
-    editMark.hidden=!mark;editMark.title=mark?.blocked||'';editMark.disabled=!!mark?.blocked;
-    editMark.textContent=mark?.convert?'转换为精密标识…':'编辑精密标识…';
-    content.hidden=!secondary||onMask;mask.hidden=!onMask;
-    const target=secondary&&onMask&&!layerLockOwner(stackLayers,layer)?JSON.stringify([doc.id,slot,layer.id]):null;
-    if(target!==maskTarget){
-      maskTarget=target;
-      if(target&&!bridge.textureSetBrush)arm();
-    }
     if(next===key)return;key=next;
     if(root.hidden)return;
-    caption.textContent=layer?(onMask?'蒙版 · ':'')+layer.name:'当前纹理集还没有图层';
-    for(const channel of ['color','roughness']){
-      const select=field(channel+'Image'),bound=layer?.documentMaps?.[channel];
-      select.replaceChildren(new Option(layer?.maps?.[channel]?'导入贴图':'图层数值',''),
-        ...Object.entries(doc.paint.imageDocuments??{}).map(([id,image])=>new Option(image.name,id)));
-      select.value=bound??'';select.disabled=layer?.kind!=='fill'||!!layer.materialId;syncSelectMenu(select);
-      field(channel).disabled=!layer?.values||!!layer.maps?.[channel]||!!bound;
-    }
-    if(layer){field('layerName').value=layer.name;field('color').value=layer.values?.color??'#808080';field('roughness').value=layer.values?.roughness??.5;
-      root.querySelector('[data-hex]').textContent=field('color').value.toUpperCase();}
+    caption.textContent='蒙版 · '+layer.name;
     status.textContent='';
-    if(onMask)void readMask(doc,layer);
+    void readMask(doc,layer);
   }
-  function update(patch){void command({op:'update',id:item().id,patch});}
-  for(const channel of ['color','roughness']){
-    field(channel+'Image').onchange=event=>{
-      const layer=item(),documentMaps={...layer.documentMaps},id=event.target.value;
-      if(id)documentMaps[channel]=id;
-      else delete documentMaps[channel];
-      update({documentMaps,...(id?{channels:{...layer.channels,[channel]:true}}:{})});
-    };
-  }
-  field('layerName').onchange=e=>update({name:e.target.value});
-  field('color').onchange=e=>update({channels:{...item().channels,color:true},values:{...item().values,color:e.target.value}});
-  field('roughness').onchange=e=>{if(e.target.reportValidity()&&e.target.value!=='')update({channels:{...item().channels,roughness:true},values:{...item().values,roughness:e.target.valueAsNumber}});};
   function point(event){const rect=canvas.getBoundingClientRect();return [Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width)),Math.max(0,Math.min(1,(event.clientY-rect.top)/rect.height))];}
   function dab(p){
     ink.stamps.push(p);context.fillStyle=ink.value?'white':'black';
@@ -372,13 +226,13 @@ export function mountTextureLayerProperties(ctx,bridge){
   const unsub=project.subscribe(({kind})=>{if(kind==='project'||kind==='textureSelection'||kind==='selection')sync();});sync();
   return {
     isEditing:()=>writing||!!ink,
-    setVisible(value){shown=value;if(!value){maskTarget=null;ink=null;disarm();maskRequest?.abort();key=null;}else sync();},
+    setVisible(value){shown=value;if(!value){ink=null;disarm();maskRequest?.abort();key=null;}else sync();},
     revealMaterialLayer(name,id){
       if(writing||ink||!project.document||!name)return false;
       const doc=project.document,stack=name===doc.source.material?doc.paint:doc.paint.textureSets?.[name];
       if(id&&!stack?.layers.some(layer=>layer.id===id))return false;
-      project.selectTextureSet(name,id);
-      if(name===doc.source.material&&id)project.selectLayer(id);
+      if(project.selectTextureSet(name,id)===false)return false;
+      if(id)project.selectLayer(id);
       key=null;sync();ctx.onChange();return true;
     },
     dispose(){disposed=true;disarm();maskRequest?.abort();unsub();root.remove();}

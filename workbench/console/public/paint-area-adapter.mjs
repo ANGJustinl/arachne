@@ -36,6 +36,7 @@ export function setupPaintAreas(hooks){
     if(ok!==true)throw failure||Error('操作未完成，请结束当前编辑后重试');return value;
   };
   const project=createProjectState({
+    focusMaterial:(...args)=>hooks.focusMaterial?.(...args),
     pendingImageStrokes:()=>{
       const pending=areas.editors().map(editor=>editor.pendingStrokeWrite?.()).filter(Boolean);
       if(pending.length)return {ids:pending.flatMap(write=>write.ids),
@@ -92,11 +93,11 @@ export function setupPaintAreas(hooks){
   project.subscribe(event=>{if(['editorDomain','imageSelection'].includes(event.kind))hooks.contextChanged?.();});
   let renderEdit=null;
   function previewContext(target=null){
-    const doc=project.document;if(!doc)return null;
+    const doc=project.document;if(!doc||doc.pendingTextureSet)return null;
     const prefs=hooks.preferences(),inspectMask=target?.kind==='mask'?target.id:undefined,isolatedLayer=target?.kind==='layer'?target.id:undefined;
-    return {id:doc.id,revision:doc.revision,inspectMask,isolatedLayer,modeling:!!doc.modeling?.steps?.length,
-      detail:prefs.autoDetail&&(!!target||materialDetail),detailDelay:prefs.detailDelay,key:JSON.stringify([doc.id,doc.revision,inspectMask,isolatedLayer]),
-      reuseKey:renderEdit?.id===doc.id&&renderEdit.to===doc.revision?JSON.stringify([doc.id,renderEdit.from,inspectMask,isolatedLayer]):undefined};
+    return {id:doc.id,revision:doc.revision,textureSet:doc.textureSetName,inspectMask,isolatedLayer,modeling:!!doc.modeling?.steps?.length,
+      detail:prefs.autoDetail&&(!!target||materialDetail),detailDelay:prefs.detailDelay,key:JSON.stringify([doc.id,doc.revision,doc.source.material,inspectMask,isolatedLayer]),
+      reuseKey:renderEdit?.id===doc.id&&renderEdit.to===doc.revision?JSON.stringify([doc.id,renderEdit.from,doc.source.material,inspectMask,isolatedLayer]):undefined};
   }
   const offscreen=()=>({viewport:{showLivePaint(){}},canvas:document.createElement('canvas'),guide:document.createElement('canvas'),renderCanvas:false});
   const sharedPreview=createLiveView({...offscreen(),context:previewContext,
@@ -205,7 +206,7 @@ export function setupPaintAreas(hooks){
     applyLibraryFill:hooks.applyLibraryFill,fillDestination:hooks.fillDestination,prepareSmartApply:hooks.prepareSmartApply,materialLayerOperation:hooks.materialLayerOperation,canAddMaterialLayer:hooks.canAddMaterialLayer,
     openMarking:hooks.openMarking,
     placeSourceMark:(origin,name,image,projector)=>write(()=>hooks.api('/api/projects/'+origin.id+'/paint/source-mark',{revision:origin.revision,name,image,projector})),
-    validateSurface:async(hit,origin)=>{const r=await fetch('/api/projects/'+origin.id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:origin.revision,pickUv:[hit.u,hit.v]})});if(!r.ok)throw Error('工程表面已变化，请重新放置贴花');const [code]=new Uint8Array(await r.arrayBuffer());if(code!==0)throw Error('此落点属于保护区、共享 UV 或不可写区域');},
+    validateSurface:async(hit,origin)=>{const material=project.document.source.material;const r=await fetch('/api/projects/'+origin.id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:origin.revision,textureSet:project.document.textureSetName,pickUv:[hit.u,hit.v]})});if(!r.ok)throw Error('工程表面已变化，请重新放置贴花');const [code]=new Uint8Array(await r.arrayBuffer());if(code!==0)throw Error('此落点属于保护区、共享 UV 或不可写区域');if(material!==project.document?.source.material)throw Error('材质已切换，请重新放置贴花');},
     saveModel:(modeling,origin)=>write(()=>hooks.api('/api/projects/'+origin.id+'/paint/model',{revision:origin.revision,modeling})),
     editMesh:(origin,body,committed)=>{
       const action=async()=>{
@@ -396,7 +397,7 @@ export function setupPaintAreas(hooks){
     },
     openMaterialPainting(){areas.openEditor('viewport');materialViewport()?.setPaintMode('paint');project.setEditorDomain('material');},
     async addImageAsset(asset){const origin=imageSelectionOrigin(project),item=project.document?.paint.assets?.[asset];if(!project.document?.paint.imageDocuments?.[origin.documentId])throw Error('请先新建或打开图像文档');if(!item)throw Error('图片素材不存在');await addImageAssetToDocument(project,origin,asset,item.name);},
-    sync(){const doc=hooks.read();if(!doc)return;const opening=lastProject!==doc.id;if(opening){lastProject=doc.id;sharedPreview.clear();}project.publish(doc);if(opening&&(areas.active?.kind==='image'||areas.name==='drawing'))project.setEditorDomain('image');project.selectedLayer(hooks.layerId());const t=hooks.resource();project.selectedResource(t?{library:t.library,id:t.id}:null);syncPreviews();areas.sync();},
+    sync(){const doc=hooks.read();if(!doc)return;const opening=lastProject!==doc.id;if(opening||doc.source.material!==project.document?.source.material){lastProject=doc.id;sharedPreview.clear();inspectionFrame=null;inspectionPreview.clear();mainDraft=false;}project.publish(doc);if(opening&&(areas.active?.kind==='image'||areas.name==='drawing'))project.setEditorDomain('image');project.selectedLayer(hooks.layerId());const t=hooks.resource();project.selectedResource(t?{library:t.library,id:t.id}:null);syncPreviews();areas.sync();},
     syncImageLayout(doc){
       project.publishImageLayout(doc);
       syncPreviews();

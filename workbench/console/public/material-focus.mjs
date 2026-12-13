@@ -1,0 +1,35 @@
+// Editing a material is view state. Keep the file, its primary slot and undo
+// cursor intact. All existing layer tools see the active stack at paint.layers.
+const originals=new WeakMap();
+export const projectDocument=doc=>originals.get(doc)??doc;
+export function materialView(input,name,slot){
+  const doc=projectDocument(input);
+  if(!doc||!name||name===doc.source.material)return doc;
+  const {base,baseChannels,materialGraph,layers,textureSets,...shared}=doc.paint;
+  const stack=Object.hasOwn(textureSets??{},name)?textureSets[name]:null;
+  if(!stack&&!slot?.base)return doc;
+  const inactive={...textureSets,[doc.source.material]:{base,layers,
+    ...(baseChannels?{baseChannels}:{}),...(materialGraph?{materialGraph}:{})}};
+  delete inactive[name];
+  const initial={...slot?.base};
+  const override=doc.paint.sourceMaterials?.[name];
+  for(const key of ['color','metallic','roughness'])if(override?.[key]!=null)initial[key]=override[key];
+  const view={...doc,textureSetName:name,primaryMaterial:doc.source.material,pendingTextureSet:!stack,
+    source:{...doc.source,material:name},paint:{...shared,...(stack??{base:initial,layers:[]}),textureSets:inactive}};
+  originals.set(view,doc);
+  return view;
+}
+
+const localOps=new Set(['add','addMasked','group','arrange','update','updateMark','duplicate','move','remove',
+  'transferMask','removeMask','stroke','clearUV','transformUV','shader','base','baseChannels']);
+export function targetMaterialEdit(url,body,doc){
+  const name=doc?.textureSetName;
+  if(!name||!body||!url.startsWith('/api/projects/'+doc.id+'/paint/'))return body;
+  if(url.endsWith('/commands')&&Array.isArray(body.operations))return {...body,
+    operations:body.operations.map(edit=>localOps.has(edit.op)?{op:'textureSet',name,edit}:edit)};
+  if(body.textureSet!==undefined||body.materialId!==undefined||body.documentId!==undefined||body.imageLayer)return body;
+  if(url.endsWith('/text')||url.endsWith('/assets')&&(body.placement||body.maskLayerId||body.nodeId)||
+     url.endsWith('/mesh-mask')||url.endsWith('/mesh-bake')||url.endsWith('/library-import'))
+    return {...body,textureSet:name};
+  return body;
+}

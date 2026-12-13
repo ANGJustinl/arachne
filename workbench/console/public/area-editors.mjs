@@ -8,7 +8,7 @@ import {filterSearch,searchTerms} from './search-picker.mjs';
 import {surfaceControls,selectionControls} from './area-paint-controls.mjs';
 import {createDocumentEditor,createImagePanel} from './image-document-editors.mjs';
 import {isSelectionAsset} from './uv-selection-region.mjs';
-import {mountTextureSets,mountTextureLayerStack,mountTextureLayerProperties} from './texture-set-editor.mjs';
+import {mountTextureSets,mountTextureLayerProperties} from './texture-set-editor.mjs';
 import {createMaterialLayerEditor} from './material-layer-editor.mjs';
 import {bindMaterialTile,syncFillAction} from './smart-material-placement.mjs';
 import {paintChannels,channelSpecs} from './paint-channels.mjs';
@@ -96,7 +96,7 @@ export function registerAreaEditors(registry,bridge){
   const viewportControllers=new Map();
   registry.register('viewport',ctx=>{
     const {host,project,state,onChange}=ctx,lifecycle=new AbortController(),signal=lifecycle.signal;
-    let mode=state.mode||'object',disposed=false,shown=true,loading=null,projectId=null,modelSource=null,revision=-1,frame=null,modelState=null,lastScene=null,placement=null,lastPointer=null,layerGeneration=0,modeGeneration=0;
+    let mode=state.mode||'object',disposed=false,shown=true,loading=null,projectId=null,modelSource=null,revision=-1,activeSlot=null,frame=null,modelState=null,lastScene=null,placement=null,lastPointer=null,layerGeneration=0,modeGeneration=0;
     let picking=false,sampledBrush=null,pickerMessage='',navigating=false,wheelTimer=null,display,sidebar,textureMessage='';
     const projectViews=createViewportProjectViews(state,bridge.legacyCameraProject);
     let cameraFrame=false,returnCamera=null,renderPaused=false,projectCameraView=false,projectCameraKey='';
@@ -151,12 +151,14 @@ export function registerAreaEditors(registry,bridge){
     view.addEventListener('dragover',event=>{if(hasAssetDrag(event.dataTransfer)){event.preventDefault();event.dataTransfer.dropEffect='copy';}},{signal});
     view.addEventListener('drop',event=>{
       if(!hasAssetDrag(event.dataTransfer))return;event.preventDefault();
-      if(secondaryPaintSlot()){ctx.error(Error('请选择主材质以放置贴花'));return;}
       const dragged=readAssetDrag(event.dataTransfer,project.document);if(!dragged){ctx.error(Error('素材所属工程或修订已变化，请重新拖动'));return;}
       if(modeler.isDragging()||painter.isEditing()){ctx.error(Error('请先结束当前操作'));return;}
       const hit=viewport.pickTargetUV(event.clientX,event.clientY,true);if(!hit){ctx.error(Error('请把贴花放在目标材质的可见表面'));return;}
       const origin=project.origin(),selected=project.layerId,name=project.document.paint.assets[dragged.id].name,projector=painter.projectorAt(hit);setMode('view');
       if(hit.sourceMaterial){
+        if(project.document.textureSetName||Object.hasOwn(project.document.paint.textureSets??{},hit.sourceMaterial)){
+          ctx.error(Error('请先在纹理集中选择「'+hit.sourceMaterial+'」'));return;
+        }
         void bridge.placeSourceMark(origin,hit.sourceMaterial,dragged.id,projector).catch(ctx.error);return;
       }
       void bridge.validateSurface(hit,origin).then(()=>project.commands([{op:'add',kind:'decal',patch:{image:dragged.id,name,projector}}],origin)).then(doc=>{
@@ -504,15 +506,11 @@ export function registerAreaEditors(registry,bridge){
     const clearSample=button('清除材质取样',()=>{sampledBrush=null;syncPicker();});
     chromeButton(clearSample,'close');
     const maskInk=choice('蒙版画笔颜色',[['0','黑色 · 遮盖'],['1','白色 · 恢复']],String(Math.round(bridge.maskInk())),value=>bridge.setMaskInk(Number(value)));
-    function secondaryPaintSlot(){
-      const name=project.textureSelection?.name;
-      return ctx.workspaceName==='material'&&name&&name!==project.document?.source.material;
-    }
     async function addPaintLayer(){
-      if(secondaryPaintSlot()||bridge.busy()||!bridge.canAddMaterialLayer())return;
+      if(bridge.busy()||!bridge.canAddMaterialLayer())return;
       try{
         const origin=project.origin(),before=new Set(project.document.paint.layers.map(l=>l.id)),selection=layerGeneration,interaction=modeGeneration;
-        const result=await project.commands([bridge.materialLayerOperation('paint')],origin),added=result.paint.layers.find(l=>!before.has(l.id));
+        const result=await project.commands([bridge.materialLayerOperation('paint')],origin),added=result.paint.layers.findLast(l=>!before.has(l.id));
         if(disposed||project.document?.id!==origin?.id||!added||!project.document.paint.layers.some(l=>l.id===added.id))return;
         if(selection!==layerGeneration){status.textContent='已新建材质绘制层，保留当前选择';return;}
         project.selectLayer(added.id);if(interaction===modeGeneration)setMode('paint');
@@ -1418,7 +1416,6 @@ export function registerAreaEditors(registry,bridge){
       if(next!==mode)setMode(next);
     }
     function setMode(next){
-      if(secondaryPaintSlot()&&['paint','mask','fill','place'].includes(next))next='view';
       if(next!==mode&&mode==='view'&&viewport.pickedSurface()){viewport.select(null);project.notifyView('surfacePick');}
       if(modeler.isDragging()||painter.isEditing()){modes.value=mode;syncSelectMenu(modes);return;}
       marks.cancel();marquee.cancel();viewportMenu.close();snapping.close();cursorMenu.close();selectionMenu.close();viewMenu.close();addMenu.close();meshMenu.close();
@@ -1447,7 +1444,7 @@ export function registerAreaEditors(registry,bridge){
         if(frame?.request.inspectMask||frame?.request.isolatedLayer)releaseFrame();
         return;
       }
-      if(current.request.id!==projectId)return;
+      if(current.request.id!==projectId||current.request.textureSet!==project.document.textureSetName)return;
       const shadeChanged=!!frame?.request.inspectMask!==!!current.request.inspectMask;
       const samePixels=current.pixels===frame?.pixels;
       viewport.showLivePaint(current.pixels,current.request.size,null,{revision:current.request.revision,draft:!!current.request.operation,samePixels});
@@ -1457,16 +1454,9 @@ export function registerAreaEditors(registry,bridge){
     }
     async function sync(reselect=false){
       const doc=project.document;if(disposed||!doc)return;
-      const secondary=Boolean(secondaryPaintSlot());
-      createPaintLayer.disabled=secondary||!bridge.canAddMaterialLayer();
-      if(modes.dataset.secondary!==String(secondary)){
-        modes.dataset.secondary=String(secondary);
-        for(const option of modes.options)if(['paint','mask','fill','place'].includes(option.value))option.disabled=secondary;
-        if(secondary&&['paint','mask','fill','place'].includes(mode))setMode('view');
-        syncSelectMenu(modes);
-      }
+      createPaintLayer.disabled=!bridge.canAddMaterialLayer();
       const picked=mode==='view'&&viewport.pickedSurface();
-      const label=picked&&!picked.painted?'＋ 主材质绘制层':'＋ 材质绘制层';
+      const label=picked&&!picked.painted?'＋ 当前材质绘制层':'＋ 材质绘制层';
       if(createPaintLayer.textContent!==label)createPaintLayer.textContent=label;
       createPaintLayer.title='为「'+doc.source.material+'」新建绘制层';
       if(projectId!==doc.id||modelSource!==doc.source.reviewSource){
@@ -1524,7 +1514,10 @@ export function registerAreaEditors(registry,bridge){
         viewport.setExcludedObjects(excluded);
         modeler.setSceneRestrictions({excluded,unselectable});
       }
-      if(doc.revision!==revision&&!modeler.isDragging()&&!painter.isEditing()){marquee.cancel();revision=doc.revision;viewport.syncDocument(doc);modeler.syncDocument();}
+      if((doc.revision!==revision||activeSlot!==doc.source.material)&&!modeler.isDragging()&&!painter.isEditing()){
+        if(activeSlot!==doc.source.material){releaseFrame();activeSlot=doc.source.material;sampledBrush=null;view.dataset.activeMaterial=activeSlot;}
+        marquee.cancel();revision=doc.revision;viewport.syncDocument(doc);modeler.syncDocument();
+      }
       syncViewportSceneHelpers();
       brushBinding.sync(reselect);
       maskInk.value=String(Math.round(bridge.maskInk()));elements['brush-ink'].value=maskInk.value;syncSelectMenu(maskInk);
@@ -2107,17 +2100,16 @@ export function registerAreaEditors(registry,bridge){
   registry.register('layers',ctx=>materialPanel(ctx,inner=>{
     const panel=legacy('layers',inner)||createMaterialLayerEditor(inner,bridge);
     const owner=el('div','layer-stack-owner'),name=el('span');
-    owner.append(el('span','','主材质'),name);inner.host.prepend(owner);
-    const scoped=mountTextureLayerStack(inner,bridge);
+    owner.append(el('span','','当前材质'),name);inner.host.prepend(owner);
     function syncOwner(){
       const picked=bridge.pickedSurface(),doc=ctx.project.document;
-      owner.hidden=ctx.root.hasAttribute('data-secondary-slot')||!picked||picked.painted||picked.projectId!==doc?.id;
+      owner.hidden=!doc||!doc.textureSetName&&(!picked||picked.painted||picked.projectId!==doc.id);
       if(!owner.hidden)name.textContent=name.title=doc.source.material;
     }
     const unsub=ctx.project.subscribe(syncOwner);syncOwner();
-    return {...panel,isEditing:()=>scoped.isEditing()||panel.isEditing?.(),dispose(){unsub();scoped.dispose();panel.dispose?.();}};
+    return {...panel,dispose(){unsub();panel.dispose?.();}};
   }));
-  registry.register('textureSets',mountTextureSets);
+  registry.register('textureSets',ctx=>mountTextureSets(ctx,bridge));
   registry.register('imageLayers',ctx=>createImagePanel('layers',{...ctx,busy:bridge.busy,openImageText:bridge.openImageText,
     imageAdjustment:bridge.imageAdjustment,imageSelection:bridge.imageSelection,sampleLayerSelection:bridge.sampleLayerSelection}));
   registry.register('imageProperties',ctx=>createImagePanel('properties',{...ctx,busy:bridge.busy,openMaterial:bridge.openMaterial,openImageText:bridge.openImageText,imageAdjustment:bridge.imageAdjustment,pickAdjustmentColor:bridge.pickAdjustmentColor}));
@@ -2270,7 +2262,7 @@ function createImageEditor(ctx,bridge,uv){
     updateSlot(project.document);
     if(uv)uvEditor.sync();
     const material=uv?uvMaterial():null,current=material?material.frame:project.frame;
-    if(frame&&(frame.request.id!==project.document?.id||!current&&(frame.request.inspectMask||frame.request.isolatedLayer))){
+    if(frame&&(frame.request.id!==project.document?.id||frame.request.textureSet!==(slot||project.document?.textureSetName)||!current&&(frame.request.inspectMask||frame.request.isolatedLayer))){
       releaseRaster();
     }
     const mask=!!current?.request.inspectMask,nextChannel=mask?'color':channel;

@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {materialView,projectDocument,targetMaterialEdit} from '../public/material-focus.mjs';
+import {processTextureSets} from '../public/uv-selection-geometry.mjs';
+
+const doc={id:'id',revision:3,source:{material:'Main'},paint:{
+  layers:[{id:'m'}],base:{color:'#ff4400'},baseChannels:{height:.5},materialGraph:{nodes:[]},
+  textureSets:{Trim:{layers:[{id:'t'}],base:{color:'#aa00ff'}}},assets:{},imageDocuments:{}
+}};
+const route='/api/projects/id/paint/';
+test('Switching slots keeps the primary graph, resources and project revision intact',()=>{
+  const original=structuredClone(doc),view=materialView(doc,'Trim');
+  assert.equal(view.paint.materialGraph,undefined);
+  assert.equal(view.paint.baseChannels,undefined);
+  assert.equal(view.paint.assets,doc.paint.assets);
+  assert.equal(view.paint.layers,doc.paint.textureSets.Trim.layers);
+  assert.equal(view.paint.textureSets.Main.materialGraph,doc.paint.materialGraph);
+  assert.equal(materialView(view,'Main'),doc);
+  const empty=materialView(view,'Bare',{base:{color:'#000000'}});
+  assert.equal(empty.pendingTextureSet,true);
+  assert.equal(empty.revision,doc.revision);
+  assert.deepEqual(empty.paint.layers,[]);
+  assert.equal(projectDocument(empty),doc);
+  assert.deepEqual(doc,original);
+});
+test('All layer edits route to one stack, with no double wrapping or rerouting of document edits',()=>{
+  const view=materialView(doc,'Trim');
+  const global=[{op:'image'},{op:'library'},{op:'textureSet',name:'Main',edit:{op:'shader'}}];
+  const edits=['add','addMasked','update','duplicate','remove','arrange','move','group','transferMask','removeMask','stroke','updateMark','transformUV','clearUV','base','baseChannels','shader'].map(op=>({op}));
+  const url=route+'commands',body={revision:3,operations:[...edits,...global]};
+  const result=targetMaterialEdit(url,body,view);
+  assert.equal(targetMaterialEdit(url,body,doc),body);
+  assert.deepEqual(result.operations,[...edits.map(edit=>({op:'textureSet',name:'Trim',edit})),...global]);
+  const valid=editOp=>processTextureSets({action:'edit',primary:'Main',command:{name:'Trim',keys:['op','name','edit'],editOp}});
+  for(const {op} of edits)assert.equal(valid(op),false);
+  for(const {op} of global)assert.throws(()=>valid(op),/纹理集/);
+  assert.equal(targetMaterialEdit(route+'text',{revision:3},view).textureSet,'Trim');
+  assert.equal(targetMaterialEdit(route+'assets',{maskLayerId:'t'},view).textureSet,'Trim');
+  assert.equal(targetMaterialEdit(route+'text',{documentId:'d'},view).textureSet,undefined);
+});
