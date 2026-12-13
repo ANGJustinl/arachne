@@ -426,6 +426,14 @@ function unlinkSingletons(paint){
   }
   for(const item of groups.values())if(item)delete item.instanceId;
 }
+export function applyMaskPreset(view,id,preset){
+  const layer=view.paint.layers.find(l=>l.id===id);
+  if(!layer)throw Error('请先选中要应用智能蒙版的图层');
+  requireUnlocked(view.paint.layers,layer);
+  const effects=preset.layers[0].maskEffects.map(e=>({...e,id:crypto.randomUUID()}));
+  applyOperations(view,[{op:'update',id,patch:{maskEnabled:true,maskEffects:[...(layer.maskEffects||[]),...effects]}}]);
+}
+
 function applyOperations(next,operations,registered,{compact=false,textureSeeds,created,root=next}={}){
   if(!Array.isArray(operations)||!operations.length||operations.length>128)throw Error('需要 1–128 条制作命令');
   const p=next.paint,reproject=[];
@@ -1056,7 +1064,10 @@ export async function meshMapOperation(doc,request,operation,signal,highModel){
   return withSlotAssets(doc,request,(view,write)=>runMeshMap(view,options,operation,signal,highModel,write));
 }
 async function runMeshMap(doc,request,operation,signal,highModel,write){
-  const plan=planMeshMapOperation(operation,request),{revision}=request;
+  const {replaceImage,...params}=request;
+  const plan=planMeshMapOperation(operation,params),{revision}=request;
+  if(replaceImage!==undefined&&(operation!=='mesh-bake'||!plan.only||plan.only==='all'||!asset(doc,replaceImage)))
+    throw Error('请指定一张重烘焙的贴图和有效的替换来源');
   const config={plan};
   let target;
   if(plan.kind==='mesh-mask'){
@@ -1090,6 +1101,22 @@ async function runMeshMap(doc,request,operation,signal,highModel,write){
       for(const {entry} of unique)next.paint.assets[entry.id]=entry;
       if(plan.kind==='mesh-normal'&&plan.createLayer)write(next,view=>{
         applyOperations(view,[{op:'add',kind:'fill',patch:{name:'高模法线',channels:Object.fromEntries(channels.map(k=>[k,k==='normal'])),maps:{normal:pictures.normal.entry.id}}}]);
+        validate(view);
+      });
+      if(replaceImage)write(next,view=>{
+        const replacement=pictures[plan.only].entry.id;
+        for(const layer of view.paint.layers){
+          const patch={};
+          if(layer.mask===replaceImage)patch.mask=replacement;
+          if(Object.values(layer.maps||{}).includes(replaceImage))
+            patch.maps=Object.fromEntries(Object.entries(layer.maps).map(([k,id])=>[k,id===replaceImage?replacement:id]));
+          if(layer.maskEffects?.some(e=>e.asset===replaceImage))
+            patch.maskEffects=layer.maskEffects.map(e=>e.asset===replaceImage?{...e,asset:replacement}:e);
+          if(Object.keys(patch).length){
+            requireUnlocked(view.paint.layers,layer);
+            applyOperations(view,[{op:'update',id:layer.id,patch}],undefined,{root:next});
+          }
+        }
         validate(view);
       });
       if(target)write(next,view=>Object.assign(view.paint.layers.find(layer=>layer.id===target.id),{mask:pictures.mask.entry.id,maskEnabled:true}));

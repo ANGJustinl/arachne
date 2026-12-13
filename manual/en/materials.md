@@ -39,7 +39,13 @@ Right-click a layer folder and choose 保存为智能材质. Double-click it in 
 
 **Color adjustments and directional blur**　Right-click a color layer and choose 添加图层效果 for HSL, gradient mapping or color replacement. Map shadows, midtones and highlights separately. For replacement, set tolerance and feather the transition. Directional blur also works on masks. A 0° angle blurs horizontally, 90° vertically. Radius scales with texture resolution.
 
-**Select multiple IDs**　Bake object IDs under 蒙版 → 网格贴图 and select 分色 · 颜色 ID. Click the source to add up to 32 colors. Click a swatch to remove it. Tolerance sets the maximum difference per RGB component from 0 (exact) to 255. White in the right preview marks selected pixels. Transparent pixels are excluded. Applying replaces the grayscale map and keeps existing mask effects.
+**Select multiple IDs**　Bake object IDs under 蒙版 → 网格贴图 and select 分色 · 颜色 ID. Click the source to add up to 32 colors. Click a swatch to remove it. Tolerance sets the maximum difference per RGB component from 0 (exact) to 255. White in the right preview marks selected pixels. Transparent pixels are excluded. By default, 应用 ID 效果 keeps the colors and tolerance editable. Uncheck 保留可编辑的 ID 选色 to replace the grayscale map while keeping existing effects.
+
+**Texture fill and channel comparison**　Add 纹理填充 to a mask for an image, stripes, checks or dots. Each effect has its own UV or planar (XY, XZ, YZ) projection, scale, rotation and offset. 通道比较 compares a channel from the composite below with a constant, the current mask or another channel. For example, select roughness greater than 0.6 and soften the edge.
+
+**Reuse a mask**　Right-click a layer and choose 保存为智能蒙版. The personal library saves the effect stack and its images, excluding the base grayscale map and base strokes. Remove anchor references before saving. Applying a preset appends its effects to the selected layer and preserves the existing mask.
+
+**Rebake one map**　Select a single map in 网格贴图. Existing references stay intact unless you select an old image under 替换引用 for the current texture set. In addition to AO, curvature and ID, you can bake position, world-space face normals and thickness. Thickness measures distance inward along the face normal. Rays that miss on open surfaces give black pixels.
 
 **Compare masks**　Choose 蒙版对比 in mask properties, pick a channel and drag the divider. The left side shows the composite with the mask disabled and the right side shows it enabled. Previewing leaves the project unchanged.
 
@@ -78,7 +84,7 @@ Move the pointer over a material sphere to inspect reflections. Star project mat
 
 Anchor references can also sample mask gray, metallic, roughness, height, opacity or ambient occlusion. Enable the sampled material channel on the source. Open 锚点引用 to jump between sources and consumers. The reference inspector also provides a direct link to the source.
 
-Right-click a layer to add blur, sharpen, dilate or erode to its color. Drag filters to reorder them, adjust strength or disable them in the color effects panel. To affect all enabled channels including roughness, filter the mask instead. A radius of 1 at 1K spans 4 pixels at 4K.
+Right-click a layer to add blur, sharpen, dilate or erode. Drag filters to reorder them, adjust strength or disable them. Use 滤镜通道 to target color, metallic, roughness, height, opacity or ambient occlusion. Set that channel’s blend mode to 穿透 to filter the composite below. A radius of 1 at 1K spans 4 pixels at 4K.
 
 Chipping favors convex edges and rust favors recesses. Adjust streaks for oil and surface direction for dust. Lower the threshold for more coverage or change the seed for a different pattern.
 

@@ -655,6 +655,10 @@ body:has(#mask-editor.surface-mask[open]) #viewport canvas{cursor:crosshair}
 .material-gradient-strip{height:14px;border-radius:4px;margin:3px 0}
 .mesh-id-images,.mesh-id-controls,.mask-compare-channels,#mesh-map-dialog [data-swatches]{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #mesh-map-dialog .paint-form-footer{height:auto;min-height:44px}
+.mesh-bake-settings{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#mesh-map-dialog .id-editable{display:flex;align-items:center;gap:6px;margin:7px 0}
+.material-id-chips{display:flex;flex-wrap:wrap;gap:4px}
+.material-id-chips button{width:24px;height:24px;min-width:0;padding:0;border:0;border-radius:4px}
 .mesh-id-images{justify-content:center;flex-wrap:nowrap}
 .mesh-id-images:has([data-preview][hidden]){display:none}
 #mesh-map-dialog .mesh-id-images :is([data-preview],canvas){width:min(48%,26dvh);height:auto;aspect-ratio:1}

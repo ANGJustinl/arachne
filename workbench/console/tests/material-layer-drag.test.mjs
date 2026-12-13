@@ -12,6 +12,7 @@ import {smartMaterialPlacement} from '../public/smart-material-placement.mjs';
 import {newMaskEffect} from '../public/paint-mask-effects.mjs';
 import {validateProjectPaint} from '../paint.mjs';
 import {applyMaterialLayers,previewMeshIds} from '../public/uv-selection-geometry.mjs';
+import {planPersonalCapture} from '../smart-material.mjs';
 import {planMeshMapOperation} from '../project-transaction.mjs';
 
 test('ID selection accepts legacy colors and shares tolerant multi-pick preview rules',()=>{
@@ -138,6 +139,28 @@ test('project validation accepts scoped anchors and triplanar fills with the pub
  source.parentId='folder';
  coat.channelBlend.normal='multiply';
  assert.throws(()=>validateProjectPaint(doc),/所选通道不支持/);
+});
+
+test('portable mask effects validate projection, channel sources and filter targets',()=>{
+ const base={color:'#283343',metallic:.1,roughness:.6};
+ const texture=newMaskEffect('texture'),compare=newMaskEffect('compare');
+ const blur={...newMaskEffect('blur'),channel:'roughness'};
+ const coat={id:'coat',name:'涂层',kind:'fill',visible:true,opacity:1,values:base,
+   channels:{color:true,metallic:false,roughness:true},blend:'passthrough',
+   maskEffects:[texture,compare],layerEffects:[blur]};
+ const doc={source:{material:'Primary'},paint:{base,layers:[coat],assets:{}}};
+ assert.deepEqual(validateProjectPaint(doc),[0]);
+ const save=()=>planPersonalCapture(doc.paint,'smartMasks',coat.id);
+ assert.deepEqual(save().preset.layers[0].maskEffects,coat.maskEffects);
+ for(const [effect,key,bad] of [[texture,'projection','bad'],[texture,'pattern','image'],
+   [compare,'against','normal'],[blur,'channel','normal']]){
+   const previous=effect[key];
+   effect[key]=bad;
+   assert.throws(()=>validateProjectPaint(doc));
+   effect[key]=previous;
+ }
+ coat.maskEffects.push({...newMaskEffect('anchor'),source:'other'});
+ assert.throws(save,/锚点/);
 });
 
 test('color filters and weathering masks validate independently and accept lower fill or decal sources',()=>{

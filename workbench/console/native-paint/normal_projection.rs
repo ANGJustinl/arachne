@@ -182,6 +182,10 @@ struct Surface<'a> {
 
 impl Surface<'_> {
     fn project(&self, origin: Point, direction: Point, distance: f64) -> Option<Point> {
+        self.trace(origin, direction, distance).detail.map(unit)
+    }
+
+    fn trace(&self, origin: Point, direction: Point, distance: f64) -> Ray {
         let mut ray = Ray { origin, direction, inverse: direction.map(f64::recip),
                             best: distance, detail: None, face: None };
         let mut index = 0;
@@ -197,7 +201,7 @@ impl Surface<'_> {
             }
             index += 1;
         }
-        ray.detail.map(unit)
+        ray
     }
 }
 
@@ -211,6 +215,14 @@ impl HighMesh {
     pub(crate) fn new(mut triangles: Vec<Triangle>, shading: Vec<Shading>) -> Result<Self, &'static str> {
         let index = HighIndex::from_triangles(&mut triangles).ok_or("高模中没有有效的三角面")?;
         Ok(Self { triangles, shading, index })
+    }
+
+    // For thickness the shading normals passed to new() point inward.
+    pub(crate) fn inward_distance(&self, point: Point, normal: Point, extent: f64) -> f64 {
+        let epsilon = extent * 1e-5;
+        let origin = std::array::from_fn(|i| point[i] - epsilon * normal[i]);
+        let ray = self.surface().trace(origin, normal.map(|n| -n), extent * 2.);
+        ray.face.map_or(0., |_| ray.best + epsilon)
     }
 
     fn surface(&self) -> Surface<'_> {
@@ -389,5 +401,18 @@ mod tests {
             let face = LowFace::new(points, shading, uv, tangents);
             assert_eq!(face.bake([0.25, 0.25, 0.], &mesh, 0.2, 0.2), Some(expected));
         }
+    }
+}
+
+#[cfg(test)]
+mod thickness_tests {
+    use super::*;
+
+    #[test]
+    fn inward_ray_skips_the_starting_surface_and_misses_open_space() {
+        let face = |z| [[0.,0.,z],[1.,0.,z],[0.,1.,z]];
+        let mesh = HighMesh::new(vec![face(0.),face(-0.25)], vec![[[0.,0.,-1.];3],[[0.,0.,1.];3]]).unwrap();
+        assert!((mesh.inward_distance([0.2,0.2,0.],[0.,0.,1.],1.)-0.25).abs()<1e-8);
+        assert_eq!(mesh.inward_distance([2.,0.2,0.],[0.,0.,1.],1.),0.);
     }
 }

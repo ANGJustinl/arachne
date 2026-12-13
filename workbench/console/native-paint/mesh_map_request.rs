@@ -29,6 +29,8 @@ pub(crate) enum Plan {
     MeshBake {
         resolution: usize,
         id_source: IdSource,
+        #[serde(default)]
+        only: Option<String>,
     },
     MeshNormal {
         resolution: usize,
@@ -49,7 +51,7 @@ pub(crate) enum Plan {
 pub(crate) fn validate(operation: &str, request: &Value) -> Result<Plan, &'static str> {
     let allowed: &[&str] = match operation {
         "mesh-normal" => &["revision", "resolution", "front", "rear", "createLayer"],
-        "mesh-bake" => &["revision", "resolution", "idSource"],
+        "mesh-bake" => &["revision", "resolution", "idSource", "only"],
         "mesh-mask" => &["revision", "image", "layerId", "mode", "color", "colors", "tolerance"],
         _ => return Err("不支持的属性"),
     };
@@ -91,7 +93,15 @@ pub(crate) fn validate(operation: &str, request: &Value) -> Result<Plan, &'stati
                 Some("vertex") => IdSource::Vertex,
                 _ => return Err(BAKE),
             };
+            let only = match request.get("only") {
+                None => None,
+                Some(value) => Some(match value.as_str() {
+                    Some(k @ ("all"|"ao"|"curvature"|"id"|"position"|"worldNormal"|"thickness")) => k.into(),
+                    _ => return Err(BAKE),
+                }),
+            };
             Plan::MeshBake {
+                only,
                 resolution: resolution as usize,
                 id_source,
             }

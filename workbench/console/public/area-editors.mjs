@@ -2373,6 +2373,7 @@ function createLibraryEditor(ctx,bridge){
     onImported:(packet,projectId,projectQuery,focus)=>{
       if(disposed||project.document?.id!==projectId||packet.view!==viewGeneration||packet.selection!==selectionGeneration)return false;
       const result=packet.result;
+      if(result.resource.kind==='smartMasks')return true;
       if(result.resource.kind==='smartMaterials'){packet.showSmart(result.resource.id);return true;}
       query=search.value=projectQuery;
       scope='project';scopeSelect.value=scope;syncSelectMenu(scopeSelect);
@@ -2385,12 +2386,12 @@ function createLibraryEditor(ctx,bridge){
   personal.restoreSelection(state.personalId);
   scopeSelect=choice('资源库范围',[['project','当前项目'],['personal','个人']],scope,value=>{
     scope=value;
-    if(scope==='project'&&kind==='smartMaterials')kind='materials';
+    if(scope==='project'&&['smartMaterials','smartMasks'].includes(kind))kind='materials';
     viewGeneration++;key='';sync();ctx.onChange();
   });toolbar.prepend(scopeSelect);enhanceSelectMenu(scopeSelect,{menuIcon:optionIcons({project:'folder',personal:'star'})});
-  if(scope==='project'&&kind==='smartMaterials')kind='materials';
-  const tabs=choice('资源类型',[['materials','材质'],['brushes','笔刷'],['assets','图片'],['smartMaterials','智能材质']],kind,value=>{kind=value;viewGeneration++;key='';sync();ctx.onChange();});toolbar.prepend(tabs);
-  enhanceSelectMenu(tabs,{menuIcon:optionIcons({materials:'material',brushes:'brush',assets:'image',smartMaterials:'fillLayer'})});
+  if(scope==='project'&&['smartMaterials','smartMasks'].includes(kind))kind='materials';
+  const tabs=choice('资源类型',[['materials','材质'],['brushes','笔刷'],['assets','图片'],['smartMaterials','智能材质'],['smartMasks','智能蒙版']],kind,value=>{kind=value;viewGeneration++;key='';sync();ctx.onChange();});toolbar.prepend(tabs);
+  enhanceSelectMenu(tabs,{menuIcon:optionIcons({materials:'material',brushes:'brush',assets:'image',smartMaterials:'fillLayer',smartMasks:'mask'})});
   createResource=button('＋ 新建',async()=>{
     if(kind==='assets'){file.click();return;}
     const id=crypto.randomUUID(),library=kind,origin=project.origin(),selection=selectionGeneration,view=viewGeneration;
@@ -2433,7 +2434,7 @@ function createLibraryEditor(ctx,bridge){
     const projectScope=scope==='project',image=kind==='assets';
     const smartOption=tabs.querySelector('option[value=smartMaterials]');
     if(smartOption.hidden!==projectScope||tabs.value!==kind){
-      smartOption.hidden=projectScope;tabs.value=kind;syncSelectMenu(tabs);
+      smartOption.hidden=projectScope;tabs.querySelector('option[value=smartMasks]').hidden=projectScope;tabs.value=kind;syncSelectMenu(tabs);
     }
     personal.set({kind:image?'images':kind,query,active:!projectScope});
     body.hidden=!projectScope;

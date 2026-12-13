@@ -640,7 +640,7 @@ const server=http.createServer(async(req,res)=>{
       flushProject(id);
       if(operation==='library-import'){
         const result=await withSlotAssets(doc,b,(_,write)=>personalLibrary.importResource({
-          projectId:id,projectRevision:b.revision,revision:b.libraryRevision,id:b.id,placement:b.placement,write
+          projectId:id,projectRevision:b.revision,revision:b.libraryRevision,id:b.id,placement:b.placement,maskTarget:b.maskTarget,write
         }));
         send(res,200,result);return;
       }

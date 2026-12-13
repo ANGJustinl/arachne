@@ -2,6 +2,7 @@
 
 mod spatial;
 mod adjust;
+mod inputs;
 mod ink;
 mod weather;
 use crate::mask::{replay_material_mask, Mask};
@@ -71,6 +72,9 @@ enum Edge {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum Op {
+    Texture { #[serde(flatten)] params: inputs::Texture },
+    ColorId { asset:String, colors:Vec<String>, tolerance:u8, #[serde(skip)] image:Option<inputs::Image> },
+    Compare { input:String, against:String, test:String, threshold:f32, tolerance:f32, softness:f32 },
     Fill { value:f32, color:String },
     Paint { brushes:Vec<ink::Stroke> },
     Hsl { hue: f32, saturation: f32, lightness: f32 },
@@ -160,7 +164,7 @@ impl MaskPlan {
         let mut active = 0;
         for (i, effect) in effects.as_array().into_iter().flatten().enumerate() {
             if i >= 12 { return Err("图层滤镜过多".into()); }
-            if effect["kind"] == "levels" && !matches!(effect["channel"].as_str(), None | Some("color" | "red" | "green" | "blue")) {
+            if !matches!(effect["channel"].as_str(), None | Some("color" | "red" | "green" | "blue")) {
                 continue;
             }
             if effect["enabled"] == true && effect["opacity"].as_f64().unwrap_or(0.) > 0. {
@@ -274,6 +278,7 @@ impl MaskPlan {
         ids: &[isize],
         strokes: Option<&Mask<'_>>,
         tile_anchors: &HashMap<String, PaintAnchors>,
+        below: &[crate::material_mix::WorkingPixel],
         start: usize,
         output: &mut [T],
     ) -> bool {
@@ -310,10 +315,12 @@ impl MaskPlan {
             low,
             high,
         };
+        let comparisons:Vec<_>=self.effects.iter().map(|e| inputs::compare(&e.op,below)).collect();
         let anchors: Vec<_> = self
             .effects
             .iter()
-            .map(|effect| {
+            .enumerate()
+            .map(|(i,effect)| {
                 let values = effect
                     .source
                     .as_ref()
@@ -322,7 +329,7 @@ impl MaskPlan {
                         "coverage" => tile.coverage.as_deref(),
                         "luminance" => tile.luminance.as_deref(),
                         key => tile.extra[crate::material_stack::anchor_index(key)?].as_deref(),
-                    });
+                    }).or(comparisons[i].as_deref());
                 values.map_or(
                     Anchor {
                         values: null(),
@@ -596,6 +603,10 @@ fn effect_field<T: Coverage>(
     anchor: &Anchor,
 ) -> Option<Field<T>> {
     let source = match *op {
+        Op::Texture {ref params} => Field::Single(params.sample(ids,scene)?),
+        Op::ColorId {ref colors,tolerance,ref image,..} =>
+            Field::Single(inputs::id_field(image.as_ref()?,colors,tolerance,ids,scene)?),
+        Op::Compare {..} => Field::Single(inputs::comparison_field(op,current,ids,anchor)?),
         Op::Fill {value,..} => Field::Single(vec![value;ids.len()]),
         Op::Paint {..} => return None, // uses per-texel alpha in stack()
         Op::Hsl {..} | Op::GradientMap {..} | Op::ReplaceColor {..} => return None,

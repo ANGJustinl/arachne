@@ -106,6 +106,8 @@ try{
   const rect=await preview.boundingBox();
   await preview.click({position:{x:rect.width*.25,y:rect.height*.5}});
   assert.equal(await dialog.locator('[name=pick]').inputValue(),'#dc2418');
+  // Static extraction remains available alongside the editable ID effect.
+  await dialog.locator('[name=keepId]').uncheck();
   const applied=page.waitForResponse(r=>r.url().endsWith('/mesh-mask'));
   await dialog.locator('[type=submit]').click();
   const maskResult=await applied;assert.ok(maskResult.ok(),await maskResult.text());

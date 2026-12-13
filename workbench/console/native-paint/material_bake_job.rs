@@ -192,6 +192,8 @@ struct Layer {
     layout: uv_transfer::Binding,
     id: String,
     color_filters: Option<color_filters::Filters>,
+    data_filters: Vec<color_filters::DataFilter>,
+    data_input_only: bool,
     anchor_channels: u8,
     input_only: bool,
     inspection: bool,
@@ -242,6 +244,7 @@ struct TileCoordinates<'a> {
     start: usize,
     mask_coordinates: RefCell<mask_strokes::TileCoordinates>,
     anchors: RefCell<HashMap<String, PaintAnchors>>,
+    below: RefCell<Vec<WorkingPixel>>,
 }
 
 struct ProjectionScene {
@@ -562,7 +565,7 @@ impl Layer {
                     &mut cache,
                     &absolute_ids,
                     strokes.as_ref(),
-                    &anchors,
+                    &anchors, &tile.below.borrow(),
                     tile.start,
                     values,
                 ),
@@ -573,7 +576,7 @@ impl Layer {
                     &mut cache,
                     &absolute_ids,
                     strokes.as_ref(),
-                    &anchors,
+                    &anchors, &tile.below.borrow(),
                     tile.start,
                     values.as_flattened_mut(),
                 ),
@@ -993,7 +996,7 @@ impl Stack {
             .layers
             .iter()
             .flatten()
-            .any(|layer| layer.mask_plan.generated() || layer.color_filters.is_some());
+            .any(|layer| layer.mask_plan.generated() || layer.color_filters.is_some() || !layer.data_filters.is_empty());
         let current_spatial = self.layers.iter().flatten().any(|layer| {
             matches!(&layer.mask_strokes, Some(MaskStrokes::Authored(strokes))
                 if strokes.iter().any(|stroke| stroke.needs_mesh(current_binding)))
@@ -1312,12 +1315,19 @@ impl Stack {
                 ),
                 _ => None,
             };
-            let mask_plan = MaskPlan::bake(
+            let mut mask_plan = MaskPlan::bake(
                 mask_base as f32,
                 &entry["maskEffects"],
                 plan.effects,
                 entry["maskStrokeOrder"] == "after",
             )?;
+            mask_plan.bind_images(|asset,rgba| {
+                let file = assets.get(asset).ok_or("蒙版效果引用的图片不存在")?;
+                // Never downsample a categorical ID image before comparing its bytes.
+                if rgba { cache.bake_image(file.clone(),4) }
+                else if let Some(p) = preview.as_deref_mut() { p.preview_image(file.clone(),1) }
+                else { cache.bake_image(file.clone(),1) }
+            })?;
             let geometry = if entry["geometryMask"]["enabled"] == true {
                 Some(serde_json::from_value(entry["geometryMask"].take())?)
             } else { None };
@@ -1362,6 +1372,7 @@ impl Stack {
                 None
             };
             let mut channels = Vec::new();
+            let mut data_filters = Vec::new();
             for (channel_index, (channel, &amount)) in
                 CHANNELS.iter().zip(&plan.channels).enumerate()
             {
@@ -1399,7 +1410,7 @@ impl Stack {
                 let mut blend = FillBlend::new(
                     channel.start,
                     amount,
-                    mode.as_str().unwrap_or("normal"),
+                    if mode=="passthrough" {"normal"} else {mode.as_str().unwrap_or("normal")},
                     if !wants_projection
                         && (texture.is_some() || layer_graph.is_some() || document.is_some())
                         && channel.name == "normal"
@@ -1409,7 +1420,9 @@ impl Stack {
                         None
                     },
                 )?;
-                if channel_index != 0 {
+                if channel.samples==1 && color_filters::DataFilter::needed(&entry["layerEffects"],channel.name,mode) {
+                    data_filters.push(color_filters::DataFilter::prepare(&entry["layerEffects"],channel.name,mode,&mut blend)?);
+                } else if channel_index != 0 {
                     for effect in entry["layerEffects"].as_array().into_iter().flatten() {
                         if effect["kind"] == "levels" && effect["enabled"] == true && effect["channel"] == channel.name {
                             blend.levels.push((serde_json::from_value(effect.clone())?, effect["opacity"].as_f64().unwrap_or(1.)));
@@ -1443,16 +1456,17 @@ impl Stack {
                 });
             }
             let color_filters = if let Some(fill) = channels.iter_mut().find(|f| f.index == 0) {
-                color_filters::Filters::prepare(&entry["layerEffects"], fill, plan.anchors, input_only)?
+                color_filters::Filters::prepare(&entry["layerEffects"], fill, plan.anchors, input_only && data_filters.is_empty(), entry["blend"]=="passthrough")?
             } else { None };
-            spatial |= color_filters.is_some();
+            spatial |= color_filters.is_some() || !data_filters.is_empty();
             layers.push(Some(Layer {
                 geometry,
                 layout: uv_transfer::Binding::default(),
                 id,
                 anchor_channels: if color_filters.is_some() { 1 | (plan.anchors & !3) } else { plan.anchors },
-                input_only: input_only && color_filters.is_none(),
-                color_filters,
+                data_input_only: input_only && !data_filters.is_empty(),
+                input_only: input_only && color_filters.is_none() && data_filters.is_empty(),
+                color_filters, data_filters,
                 inspection,
                 groups,
                 opacity,
@@ -1496,7 +1510,7 @@ impl Stack {
         let mut available: Vec<GroupFrame> = Vec::new();
         for target in self.fills.iter().map(Some).chain(std::iter::once(None)) {
             let layer = target.and_then(|index| self.layers[*index].as_ref());
-            if let Some(layer) = layer.filter(|l| l.input_only || l.color_filters.as_ref().is_some_and(|f| f.input_only)) {
+            if let Some(layer) = layer.filter(|l| l.input_only || l.data_input_only || l.color_filters.as_ref().is_some_and(|f| f.input_only)) {
                 layer.apply(result, tile, graph_work, written)?;
                 continue;
             }
@@ -1511,7 +1525,9 @@ impl Stack {
                 let parent = groups
                     .last_mut()
                     .map_or(&mut *written, |parent| parent.written.as_mut_slice());
-                self.layers[group.index].as_ref().unwrap().finish_group(
+                let folder=self.layers[group.index].as_ref().unwrap();
+                if folder.mask_plan.needs_below() { tile.below.borrow_mut().clone_from(&group.backdrop); }
+                folder.finish_group(
                     result,
                     &group.backdrop,
                     tile,
@@ -1541,6 +1557,9 @@ impl Stack {
             }
         }
         if let Some(group) = self.inspect_group {
+            if self.layers[group].as_ref().unwrap().mask_plan.needs_below() {
+                *tile.below.borrow_mut()=result.to_vec();
+            }
             self.layers[group].as_ref().unwrap()
                 .inspect(tile, tile.ids, None, result)?;
         }
@@ -1561,7 +1580,7 @@ impl Stack {
                     surface: None,
                     start: 0,
                     mask_coordinates: RefCell::default(),
-                    anchors: RefCell::default(),
+                    anchors: RefCell::default(), below: RefCell::default(),
                 },
                 &mut linear,
                 &mut [],
@@ -1580,10 +1599,13 @@ impl Stack {
         let mut depths = HashMap::new();
         let mut halo = 0;
         for layer in self.layers.iter().flatten() {
-            let rows = layer.mask_plan.halo(side, &depths)
-                + layer.color_filters.as_ref().map_or(0, |f| f.plan.halo(side, &depths));
-            depths.insert(layer.id.as_str(), rows);
-            halo = halo.max(rows);
+            let prior = if layer.mask_plan.needs_below() || layer.color_filters.as_ref().is_some_and(|f|f.pass)
+                || layer.data_filters.iter().any(|f|f.pass) {halo} else {0};
+            let data = layer.data_filters.iter().map(|f|f.plan.halo(side,&depths)).max().unwrap_or(0);
+            let rows = prior + layer.mask_plan.halo(side, &depths)
+                + data.max(layer.color_filters.as_ref().map_or(0, |f| f.plan.halo(side, &depths)));
+            depths.insert(layer.id.as_str(), rows.min(side));
+            halo = halo.max(rows).min(side);
         }
         let total = side * side;
         let margin = side * halo;
@@ -1655,7 +1677,7 @@ impl Stack {
                         surface,
                         start,
                         mask_coordinates: RefCell::default(),
-                        anchors: RefCell::default(),
+                        anchors: RefCell::default(), below: RefCell::default(),
                     },
                     result,
                     graph_work,
@@ -1742,6 +1764,8 @@ pub fn bake_material_fills_input(input: impl std::io::Read, directory: &Path) ->
             || layer["geometryMask"]["enabled"] == true
             || layer["kind"] == "decal"
             || layer["kind"] == "paint"
+            || layer["blend"]=="passthrough"
+            || layer["channelBlend"].as_object().is_some_and(|map|map.values().any(|v|v=="passthrough"))
             || layer["layerEffects"].as_array().is_some_and(|effects| !effects.is_empty())
             || layer["maskEffects"]
                 .as_array()
@@ -1783,7 +1807,7 @@ pub fn bake_material_fills_input(input: impl std::io::Read, directory: &Path) ->
             .layers
             .iter()
             .flatten()
-            .any(|layer| layer.mask_plan.generated() || layer.color_filters.is_some());
+            .any(|layer| layer.mask_plan.generated() || layer.color_filters.is_some() || !layer.data_filters.is_empty());
     let (side, pixels, masks) = if surface_scope
         || stack
             .layers

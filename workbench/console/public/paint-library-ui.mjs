@@ -19,7 +19,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
   const search=el('input','editor-search-field');search.type='search';search.placeholder='搜索资源';search.setAttribute('aria-label','搜索资源');
   enableResourceSearchKeys(search);
   function button(text,action,label){const b=el('button','',text);b.type='button';b.onclick=action;if(label)b.setAttribute('aria-label',label);return b;}
-  for(const [id,name] of [['materials','材质'],['brushes','笔刷'],['images','图片'],['smartMaterials','智能材质']]){
+  for(const [id,name] of [['materials','材质'],['brushes','笔刷'],['images','图片'],['smartMaterials','智能材质'],['smartMasks','智能蒙版']]){
     const b=button(name,()=>{if(!canEdit())return;selectionGeneration++;kind=id;picked=null;gridKey='';remember();sync();changed();rememberView();});b.dataset.library=id;b.setAttribute('role','tab');tabs.append(b);
   }
   const create=button('＋ 新建',()=>mutate('create'));
@@ -92,7 +92,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
   category.onchange=()=>{sync();changed();};
   enhanceSelectMenu(scopeSelect,{menuIcon:optionIcons({project:'folder',personal:'star'})});scopeSelect.closest('.custom-select').classList.add('library-scope');
   scopeSelect.onchange=()=>{if(!canEdit()){setSelectValue(scopeSelect,scope);return;}selectionGeneration++;scope=scopeSelect.value;
-    if(scope==='project'&&kind==='smartMaterials'){kind='materials';picked=null;remember();}
+    if(scope==='project'&&['smartMaterials','smartMasks'].includes(kind)){kind='materials';picked=null;remember();}
     try{localStorage.setItem('arachne-library-scope',scope);}catch{}sync();changed();rememberView();};
   const personal=createPersonalShelf({
     host,read,canEdit,fillDestination,
@@ -105,6 +105,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
     onImported:(packet,projectId,projectQuery,focus)=>{
       if(read()?.id!==projectId||packet.selection!==selectionGeneration||packet.image!==selectedImage())return false;
       const result=packet.result;
+      if(result.resource.kind==='smartMasks')return true;
       if(result.resource.kind==='smartMaterials')packet.showSmart(result.resource.id);
       else if(result.resource.kind==='images'){showImages();onImportedImage?.(result.resource.id);}
       else{
@@ -129,8 +130,8 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
     if(scope!==nextScope||kind!==next)picked=null;
     scope=nextScope;
     personal.restoreSelection(state.personalId);
-    if(['materials','brushes','images','smartMaterials'].includes(next))kind=next;
-    if(scope==='project'&&kind==='smartMaterials'){kind='materials';picked=null;}
+    if(['materials','brushes','images','smartMaterials','smartMasks'].includes(next))kind=next;
+    if(scope==='project'&&['smartMaterials','smartMasks'].includes(kind)){kind='materials';picked=null;}
     setSelectValue(scopeSelect,scope);
     search.value=typeof state.query==='string'?state.query.slice(0,120):'';
     selectionGeneration++;gridKey='';sync();changed();
@@ -164,7 +165,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
       selectionGeneration++;project=doc.id;picked=null;brushKey='';gridKey='';setSelectValue(category,'');
       try{
         const saved=JSON.parse(localStorage.getItem('arachne-library:'+project));
-        if(saved&&['materials','brushes','images',...(scope==='personal'?['smartMaterials']:[])].includes(saved.kind)){
+        if(saved&&['materials','brushes','images',...(scope==='personal'?['smartMaterials','smartMasks']:[])].includes(saved.kind)){
           if(!mountedView)kind=saved.kind;
           if(kind===saved.kind){picked=saved.picked;nodesOpen=saved.nodesOpen!==false;}
         }
@@ -182,7 +183,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
     personal.set({kind,query:search.value,active:isPersonal});
     for(const b of tabs.children){
       b.setAttribute('aria-selected',String(b.dataset.library===kind));
-      b.hidden=b.dataset.library==='smartMaterials'&&!isPersonal;
+      b.hidden=['smartMaterials','smartMasks'].includes(b.dataset.library)&&!isPersonal;
     }
     for(const b of resourceActions)b.disabled=!canEdit();
     syncCategories(doc);
@@ -230,12 +231,12 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
   }
   search.oninput=()=>{sync();rememberView();};
   function showImages(){selectionGeneration++;scope='project';setSelectValue(scopeSelect,scope);kind='images';picked=null;gridKey='';remember();sync();changed();rememberView();}
-  function saveSmart(id){
+  function saveSmart(id,resourceKind='smartMaterials'){
     selectionGeneration++;scope='personal';setSelectValue(scopeSelect,scope);
-    kind='smartMaterials';picked=null;search.value='';gridKey='';
+    kind=resourceKind;picked=null;search.value='';gridKey='';
     try{localStorage.setItem('arachne-library-scope',scope);}catch{}
     remember();sync();changed();rememberView();
-    return personal.save('smartMaterials',id);
+    return personal.save(resourceKind,id);
   }
   return {sync,select,target,visibleTarget,showImages,saveSmart,getView,mountView};
 }

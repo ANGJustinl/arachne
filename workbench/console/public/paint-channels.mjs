@@ -4,7 +4,7 @@ import {materialGraphSchema,materialStackSchema,processPaintMaterials} from './u
 export const channelSpecs=materialGraphSchema().channels;
 export const paintChannels=Object.keys(channelSpecs),legacyChannels=paintChannels.slice(0,3);
 const {channelBlends,normalBlends}=materialStackSchema();
-export const channelBlendChoices=channel=>channel==='normal'?normalBlends:channelBlends;
+export const channelBlendChoices=channel=>channel==='normal'?normalBlends:channel==='emission'?channelBlends.filter(([k])=>k!=='passthrough'):channelBlends;
 export const layerChannelBlend=(layer,channel)=>(channel==='color'?layer?.blend:layer?.channelBlend?.[channel])??'normal';
 export const channelDefaults=Object.fromEntries(paintChannels.map(k=>[k,channelSpecs[k].value]));
 export const effectiveValues=values=>({...channelDefaults,...values});

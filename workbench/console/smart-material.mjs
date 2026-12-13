@@ -5,7 +5,7 @@ import {libraryOperation} from './public/paint-library.mjs';
 import {planSmartMaterial} from './public/uv-selection-geometry.mjs';
 
 export function planPersonalCapture(paint,kind,resourceId){
-  const source=kind==='smartMaterials'
+  const source=kind==='smartMaterials'||kind==='smartMasks'
     ?{layers:paint.layers,materials:paint.materials,imageDocuments:paint.imageDocuments}
     :kind==='materials'||kind==='brushes'?{[kind]:paint[kind]}:{};
   return planSmartMaterial({operation:'personalCapture',payload:{

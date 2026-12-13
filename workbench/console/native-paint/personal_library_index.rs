@@ -229,7 +229,7 @@ impl Capture {
             .transpose()?;
         let source = match kind {
             Kind::Images => self.assets.get(resource).map(Box::as_ref),
-            Kind::SmartMaterials => recipe
+            Kind::SmartMaterials | Kind::SmartMasks => recipe
                 .as_ref()
                 .and_then(|recipe| recipe.layers.first().copied()),
             _ => self.source_record.as_deref(),
@@ -259,7 +259,7 @@ impl Capture {
                 entry.insert("image".into(), raw(&resource));
                 dependencies.push(resource.to_owned());
             }
-            Kind::SmartMaterials => {
+            Kind::SmartMaterials | Kind::SmartMasks => {
                 let layers = recipe.ok_or("智能材质格式无效")?.layers;
                 let summaries = layers
                     .iter()

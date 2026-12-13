@@ -219,6 +219,17 @@ fn personal_capture(request: PersonalCapture<'_>) -> Result<Vec<u8>, String> {
             .map_or_else(|| Ok(Records::new()), |raw| parse(raw))
     };
     match kind.as_deref() {
+        Some("smartMasks") => {
+            let layers: Vec<Value> = parse(paint.get("layers").ok_or(INVALID)?)?;
+            let layer = layers.iter().find(|l| l["id"]==resource_id).ok_or("请选择蒙版")?;
+            let effects = layer["maskEffects"].as_array().filter(|items|!items.is_empty()).ok_or("请先添加蒙版效果")?;
+            if effects.iter().any(|e|e["kind"]=="anchor"){
+                return Err("蒙版包含工程锚点，请先移除引用再保存".into());
+            }
+            let dependencies: IndexSet<_>=effects.iter().filter_map(|e|e["asset"].as_str()).collect();
+            serialize(serde_json::json!({"preset":{"layers":[{"kind":"fill","name":layer["name"],"maskEffects":effects}]},
+                "dependencies":dependencies.into_iter().collect::<Vec<_>>()}))
+        }
         Some("smartMaterials") => capture(
             &parse::<Vec<&RawValue>>(paint.get("layers").ok_or(INVALID)?)?,
             &resource_id,
@@ -788,6 +799,8 @@ fn utf16(raw: &RawValue) -> Result<Vec<u16>, &'static str> {
 
 #[derive(Deserialize)]
 struct LayerAssets {
+    #[serde(rename="maskEffects",default)]
+    effects: Vec<Value>,
     image: Option<String>,
     mask: Option<String>,
     maps: Option<IndexMap<String, Option<String>>>,
@@ -835,6 +848,7 @@ fn assets(preset: &Preset<'_>) -> Result<IndexSet<String>, &'static str> {
     let mut result = IndexSet::new();
     for &raw in &preset.layers {
         let layer: LayerAssets = parse(raw)?;
+        result.extend(layer.effects.iter().filter_map(|e| e["asset"].as_str().map(str::to_owned)));
         result.extend(
             layer.image.into_iter().chain(layer.mask).chain(
                 layer

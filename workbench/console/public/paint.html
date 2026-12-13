@@ -694,10 +694,17 @@
   <form>
     <header><h2 id="mesh-map-title">网格贴图</h2><button type="button" data-close>关闭</button></header>
     <div class="paint-form-content">
-      <label>烘焙分辨率<select name="resolution"><option>512</option><option selected>1024</option><option>2048</option></select></label>
+      <div class="mesh-bake-settings">
+        <label>贴图类型<select name="only"><option value="">AO、曲率和 ID</option><option value="all">全部六张</option>
+          <option value="ao">环境遮蔽 AO</option><option value="curvature">曲率</option><option value="id">颜色 ID</option>
+          <option value="position">位置</option><option value="worldNormal">世界空间法线</option><option value="thickness">厚度</option>
+        </select></label>
+        <label>烘焙分辨率<select name="resolution"><option>512</option><option selected>1024</option><option>2048</option></select></label>
+      </div>
+      <label data-replace-map hidden>替换引用（当前纹理集）<select name="replaceImage"></select></label>
       <label>ID 来源<select name="idSource"><option value="material">材质槽</option><option value="object">物体</option><option value="vertex">顶点色 COLOR_0</option></select></label>
       <button type="button" data-bake>烘焙 AO、曲率和 ID</button>
-      <label>提取范围<select name="mode"><option value="cavity">积灰 · AO 暗部</option><option value="convex">露漆 · 凸边</option><option value="concave">凹槽 · 凹边</option><option value="id">分色 · 颜色 ID</option></select></label>
+      <label>提取范围<select name="mode"><option value="cavity">积灰 · AO 暗部</option><option value="convex">露漆 · 凸边</option><option value="concave">凹槽 · 凹边</option><option value="id">分色 · 颜色 ID</option><option value="texture">纹理填充 · 灰度</option></select></label>
       <label>来源贴图<select name="image"></select></label>
       <div class="mesh-id-images">
         <img data-preview alt="网格贴图预览" hidden>
@@ -711,6 +718,7 @@
           <button type="button" data-clear-id>清空</button>
         </div>
         <div data-swatches aria-label="已选 ID 颜色"></div>
+        <label class="id-editable"><input type="checkbox" name="keepId" checked>保留可编辑的 ID 选色</label>
         <small>点击左图累加取色，点色块移除。右图白色为选中区域。</small>
       </div>
     </div>

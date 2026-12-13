@@ -33,6 +33,7 @@ pub(crate) enum Kind {
     Brushes,
     Images,
     SmartMaterials,
+    SmartMasks,
 }
 
 pub(crate) fn raw(value: &impl Serialize) -> Box<RawValue> {
@@ -289,7 +290,7 @@ pub(crate) fn prepare_import(
         existing.entry(asset.id).or_insert_with(|| copy.clone());
         copies.push(copy);
     }
-    let preset = if entry.kind == Kind::SmartMaterials {
+    let preset = if matches!(entry.kind,Kind::SmartMaterials|Kind::SmartMasks) {
         let expected = entry.preset_sha256.ok_or(PRESET_CHANGED)?;
         let bytes = fs::read(preset_path)?;
         if digest_hex(Sha256::digest(&bytes)) != expected {

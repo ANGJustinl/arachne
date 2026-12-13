@@ -30,6 +30,8 @@ struct Config {
     source: Source,
     resolution: usize,
     id_source: IdSource,
+    #[serde(default)]
+    only: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -205,35 +207,42 @@ pub fn bake_mesh_maps(folder: &Path) -> Result<()> {
     bake_maps(folder, serde_json::from_slice(&fs::read(folder.join("input.json"))?)?)
 }
 
-fn bake_maps(folder: &Path, Config { source, resolution, id_source }: Config) -> Result<()> {
+fn bake_maps(folder: &Path, Config { source, resolution, id_source, only }: Config) -> Result<()> {
     if !matches!(resolution, 512 | 1024 | 2048) { return Err("网格贴图参数无效".into()); }
     let atlas = BakeUv::read(&source, resolution)?;
     let geometry = BakeGeometry::read(&source, &atlas)?;
-    let colors = match id_source {
-        IdSource::Material => {
-            let digest = Sha256::digest(source.material.as_bytes());
-            vec![[digest[0], digest[1], digest[2]]; geometry.nodes.len()]
-        }
-        IdSource::Object => object_id_palette(&geometry.nodes),
-        IdSource::Vertex => {
-            if source.format.as_deref() != Some("glb") { return Err("顶点色 ID 需要原生 GLB 工程".into()); }
-            let path = source.review_source.as_deref().ok_or("缺少登记 GLB")?;
-            vertex_id_palette(path, &atlas, &geometry.nodes, &geometry.polygons)?
-        }
-    };
-    let nodes: Vec<_> = geometry.nodes.iter().map(|&node| i64::from(node)).collect();
-    let mut angles = vec![[0.; 3]; colors.len()];
-    if !crease_angles(&geometry.receivers, &geometry.normals, &nodes, &geometry.low,
-        (geometry.extent * 1e-6) as f32, &mut angles) {
-        return Err("网格烘焙的边缘坐标超出范围".into());
-    }
-    let (id, curvature) = bake_mesh_atlases(&atlas, &geometry.receivers, &angles, &colors, (geometry.extent * 0.01) as f32);
+    let want = |name: &str| only.as_deref().map_or(matches!(name,"id"|"curvature"|"ao"), |k| k=="all" || k==name);
     let row = |y| y * resolution..(y + 1) * resolution;
-    fs::write(folder.join("id.png"), encode(png_info(resolution, png::ColorType::Rgba), false, |y| id[row(y)].as_flattened())?)?;
-    fs::write(folder.join("curvature.png"), encode(png_info(resolution, png::ColorType::Grayscale), false, |y| &curvature[row(y)])?)?;
-    drop((id, curvature));
-    let ao = bake_ao_atlas(&geometry.triangles, &geometry.normals, &atlas);
-    fs::write(folder.join("ao.png"), encode(png_info(resolution, png::ColorType::Grayscale), false, |y| &ao[row(y)])?)?;
+    if want("id") || want("curvature") {
+        let colors = match if want("id") {id_source} else {IdSource::Material} {
+            IdSource::Material => {
+                let digest = Sha256::digest(source.material.as_bytes());
+                vec![[digest[0], digest[1], digest[2]]; geometry.nodes.len()]
+            }
+            IdSource::Object => object_id_palette(&geometry.nodes),
+            IdSource::Vertex => {
+                if source.format.as_deref() != Some("glb") { return Err("顶点色 ID 需要原生 GLB 工程".into()); }
+                let path = source.review_source.as_deref().ok_or("缺少登记 GLB")?;
+                vertex_id_palette(path, &atlas, &geometry.nodes, &geometry.polygons)?
+            }
+        };
+        let nodes: Vec<_> = geometry.nodes.iter().map(|&node| i64::from(node)).collect();
+        let mut angles = vec![[0.; 3]; colors.len()];
+        if want("curvature") && !crease_angles(&geometry.receivers, &geometry.normals, &nodes, &geometry.low,
+            (geometry.extent * 1e-6) as f32, &mut angles) {
+            return Err("网格烘焙的边缘坐标超出范围".into());
+    }
+        let (id, curvature) = bake_mesh_atlases(&atlas, &geometry.receivers, &angles, &colors, (geometry.extent * 0.01) as f32);
+        if want("id") { fs::write(folder.join("id.png"), encode(png_info(resolution, png::ColorType::Rgba), false, |y| id[row(y)].as_flattened())?)?; }
+        if want("curvature") { fs::write(folder.join("curvature.png"), encode(png_info(resolution, png::ColorType::Grayscale), false, |y| &curvature[row(y)])?)?; }
+    }
+    if want("ao") {
+        let ao = bake_ao_atlas(&geometry.triangles, &geometry.normals, &atlas);
+        fs::write(folder.join("ao.png"), encode(png_info(resolution, png::ColorType::Grayscale), false, |y| &ao[row(y)])?)?;
+    }
+    if want("worldNormal") || want("position") || want("thickness") {
+        bake_detail_maps(folder, &geometry, &atlas, want)?;
+    }
     Ok(())
 }
 
@@ -308,7 +317,7 @@ pub fn prepare_mesh_operation(folder: &Path, mut output: impl Write) -> Result<(
     let (maps, coverage) = match plan {
         Plan::MeshBake {
             resolution,
-            id_source,
+            id_source, only,
         } => {
             let source = source.ok_or("缺少登记模型")?;
             bake_maps(
@@ -316,7 +325,7 @@ pub fn prepare_mesh_operation(folder: &Path, mut output: impl Write) -> Result<(
                 Config {
                     source,
                     resolution,
-                    id_source,
+                    id_source, only: only.clone(),
                 },
             )?;
             let name = match id_source {
@@ -329,7 +338,10 @@ pub fn prepare_mesh_operation(folder: &Path, mut output: impl Write) -> Result<(
                     ("ao", "环境遮蔽 AO".into()),
                     ("curvature", "曲率".into()),
                     ("id", name.into()),
-                ],
+                    ("position", "位置".into()),
+                    ("worldNormal", "世界空间法线".into()),
+                    ("thickness", "厚度".into()),
+                ].into_iter().filter(|(k,_)| only.as_deref().map_or(matches!(*k,"ao"|"curvature"|"id"), |v| v=="all" || v==*k)).collect::<Vec<_>>(),
                 None,
             )
         }
@@ -453,4 +465,43 @@ mod tests {
         assert_eq!(pixels, [[128,128,255], [128,128,255], [173,66,230], [128,128,255]]);
         assert_eq!(bake_normal_atlas(&high, &low, &atlas, 0., 0.05).1, 0);
     }
+}
+
+// Position retains the model aspect ratio. Thickness measures the first
+// back surface along the inward face normal, ignoring self-intersections.
+fn bake_detail_maps(folder: &Path, geo: &BakeGeometry, uv: &BakeUv, want: impl Fn(&str)->bool) -> Result<()> {
+    use crate::mesh_vectors::{cross,difference,unit};
+    let side = uv.side;
+    let byte = |v:f64| (255.*v.clamp(0.,1.)).round() as u8;
+    for name in ["position","worldNormal"] {
+        if !want(name) { continue; }
+        let mut rgb = vec![[0;3];side*side];
+        for &i in &uv.ids {
+            let i=i as usize;
+            rgb[uv.png_index(i)] = if name=="position" {
+                std::array::from_fn(|k|byte(f64::from(uv.points[i][k]-geo.low[k])/geo.extent))
+            } else {
+                geo.normals[uv.owners[i] as usize].map(|v|byte(0.5+0.5*f64::from(v)))
+            };
+        }
+        fs::write(folder.join(format!("{name}.png")),encode(png_info(side,png::ColorType::Rgb),false,
+            |y|rgb[y*side..(y+1)*side].as_flattened())?)?;
+    }
+    if want("thickness") {
+        let triangles:Vec<_>=geo.triangles.iter().map(|t|t.map(|p|p.map(f64::from))).collect();
+        let inward=triangles.iter().map(|&[a,b,c]| {
+            [unit(cross(difference(c,a),difference(b,a))).map(|v|v as f32);3]
+        }).collect();
+        let mesh=HighMesh::new(triangles,inward)?;
+        let mut gray=vec![0;side*side];
+        for &i in &uv.ids {
+            let i=i as usize;
+            let distance=mesh.inward_distance(uv.points[i].map(f64::from),
+                geo.normals[uv.owners[i] as usize].map(f64::from),geo.extent);
+            gray[uv.png_index(i)]=byte(distance/geo.extent);
+        }
+        fs::write(folder.join("thickness.png"),encode(png_info(side,png::ColorType::Grayscale),false,
+            |y|&gray[y*side..(y+1)*side])?)?;
+    }
+    Ok(())
 }

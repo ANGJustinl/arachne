@@ -105,11 +105,11 @@ export function resourcePreview(kind,item,assetUrl){
       settings.tipAsset?loadBrushPreview(assetUrl(settings.tipAsset),true):null,
       settings.textureAsset&&settings.grain?loadBrushPreview(assetUrl(settings.textureAsset),false):null
     ]).then(([tip,texture])=>drawBrushPreview(canvas,settings,tip,texture));
-  }else if(kind==='smartMaterials'){
+  }else if(kind==='smartMaterials'||kind==='smartMasks'){
     const stack=document.createElement('span');
     stack.className='library-smart-preview';
     stack.style.setProperty('--material-color',item.color||'#808080');
-    stack.innerHTML=workspaceIcons.fillLayer;
+    stack.innerHTML=kind==='smartMasks'?workspaceIcons.mask:workspaceIcons.fillLayer;
     preview.append(stack);
   }else{
     preview.append(materialSphere(item.graph,assetUrl));

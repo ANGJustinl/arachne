@@ -124,6 +124,7 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
         "defaultValues": default_values(),
         "maskLimit": EFFECT_LIMIT,
         "maskLabels": {
+            "texture":"纹理填充","colorId":"颜色 ID","compare":"通道比较",
             "fill":"填充效果", "paint":"绘制效果",
             "invert":"反相", "levels":"色阶", "height":"位置渐变", "facing":"表面朝向",
             "edgeWear":"边缘磨损", "surfaceNoise":"表面噪声", "anchor":"引用锚点",
@@ -147,6 +148,8 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             ]
         },
         "maskDefaults":{
+            "texture":{"pattern":"checker","projection":"uv","scale":6,"rotation":0,"offsetX":0,"offsetY":0,"blend":"replace"},
+            "compare":{"input":"roughness","against":"value","test":"greater","threshold":0.5,"tolerance":0,"softness":0.1,"blend":"replace"},
             "gradientMap":{"shadows":"#122039","midtones":"#bf7157","highlights":"#fff3cd","midpoint":0.5,"blend":"replace"},
             "replaceColor":{"from":"#ff8000","to":"#3789da","tolerance":10,"softness":5,"blend":"replace"},
             "fill":{"value":1,"color":"#ffffff","blend":"replace"},
@@ -156,7 +159,7 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             "facing":{"axis":"z","center":0.7,"feather":0.25,"blend":"multiply"}
         },
         "channelBlends":[
-            ["normal","正常"],["multiply","正片叠底"],["screen","滤色"],["overlay","叠加"],
+            ["normal","正常"],["passthrough","穿透"],["multiply","正片叠底"],["screen","滤色"],["overlay","叠加"],
             ["add","相加"],["subtract","相减"],["darken","取较小值"],["lighten","取较大值"],["difference","差值"]
         ],
         "normalBlends":[["normal","替换"],["normalCombine","叠加法线细节"]]
@@ -253,6 +256,7 @@ pub(super) fn layer_channels(value: &Value) -> bool {
 }
 
 fn blend(channel: &str, value: &Value) -> bool {
+    if value=="passthrough" && matches!(channel,"normal"|"emission"){return false;}
     includes_value(
         &SCHEMA[if channel == "normal" {
             "normalBlends"
@@ -285,7 +289,33 @@ fn check_mask_effects(effects: &Value) -> Result<(), &'static str> {
         }
         let common = |key: &str| matches!(key, "kind" | "id" | "enabled" | "opacity" | "blend");
         let kind = effect["kind"].as_str().unwrap_or_default();
+        let scalar=|v:&Value| matches!(v.as_str(),Some("roughness"|"metallic"|"height"|"ao"|"alpha"));
         match kind {
+            "texture" => {
+                fields(effect,|k|common(k)||matches!(k,"asset"|"pattern"|"projection"|"rotation"|"scale"|"offsetX"|"offsetY"))?;
+                if !matches!(effect["pattern"].as_str(),Some("image"|"checker"|"dots"|"stripes"))
+                    || !matches!(effect["projection"].as_str(),Some("uv"|"xy"|"xz"|"yz"))
+                    || (effect["pattern"]=="image")!=effect["asset"].is_string()
+                    || !in_range(&effect["rotation"],-360.,360.) || !in_range(&effect["scale"],0.01,256.)
+                    || !["offsetX","offsetY"].iter().all(|k|in_range(&effect[k],-10.,10.)) {
+                    return Err("蒙版纹理或投影参数无效");
+                }
+            }
+            "colorId" => {
+                fields(effect,|k|common(k)||matches!(k,"asset"|"colors"|"tolerance"))?;
+                if !effect["asset"].is_string() || !effect["tolerance"].as_u64().is_some_and(|n|n<=255)
+                    || !effect["colors"].as_array().is_some_and(|a|(1..=32).contains(&a.len()) && a.iter().all(color)){
+                    return Err("ID 蒙版参数无效");
+                }
+            }
+            "compare" => {
+                fields(effect,|k|common(k)||matches!(k,"input"|"against"|"test"|"threshold"|"softness"|"tolerance"))?;
+                if !scalar(&effect["input"]) || !(scalar(&effect["against"]) || matches!(effect["against"].as_str(),Some("value"|"mask")))
+                    || !matches!(effect["test"].as_str(),Some("greater"|"less"|"near"))
+                    || !["threshold","softness","tolerance"].iter().all(|k|unit(&effect[k])){
+                    return Err("通道比较参数无效");
+                }
+            }
             "gradientMap" => {
                 fields(effect, |key| common(key) || matches!(key,"shadows"|"midtones"|"highlights"|"midpoint"))?;
                 if !["shadows","midtones","highlights"].iter().all(|k|color(&effect[k]))
@@ -372,7 +402,8 @@ fn check_mask_effects(effects: &Value) -> Result<(), &'static str> {
                     .as_array()
                     .ok_or("不支持的蒙版效果")?;
                 fields(effect, |key| {
-                    common(key) || specs.iter().any(|spec| spec["key"] == key)
+                    common(key) || (key=="channel" && matches!(kind,"blur"|"sharpen"|"erode"|"dilate"|"directionalBlur")
+                        && (effect[key]=="color" || scalar(&effect[key]))) || specs.iter().any(|spec| spec["key"] == key)
                 })?;
                 let valid = specs.iter().all(|spec| {
                     let value = &effect[spec["key"].as_str().unwrap()];
@@ -480,7 +511,12 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
         if effects.as_array().unwrap().iter().any(|e| matches!(e["kind"].as_str(),Some("hsl"|"gradientMap"|"replaceColor"))) {
             return Err("颜色调整仅限图层效果".into());
         }
-        if effects.as_array().unwrap().iter().any(|e| e["kind"]=="levels" && e.get("channel").is_some()) {
+        for effect in effects.as_array().unwrap() {
+            if let Some(id)=effect.get("asset").filter(|id|!id.is_null()) {
+                if !has_asset(&stack.assets,id){return Err("蒙版效果引用的图片不存在".into());}
+            }
+        }
+        if effects.as_array().unwrap().iter().any(|e| e["kind"]!="anchor" && e.get("channel").is_some()) {
             return Err("蒙版色阶只能调节灰度".into());
         }
         if invalid_anchor {

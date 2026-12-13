@@ -52,6 +52,9 @@ struct Layer {
     channels: HashMap<String, bool>,
     #[serde(default)]
     channel_opacity: HashMap<String, f64>,
+    blend: Option<String>,
+    #[serde(default)]
+    channel_blend: HashMap<String,String>,
 }
 
 #[derive(Deserialize)]
@@ -125,8 +128,16 @@ fn plan(stack: Stack, output: &mut [PlannedLayer]) -> Result<(), &'static str> {
     let inspect = index_of(inspect.as_deref());
     let isolated = index_of(isolated.as_deref());
     let target = inspect.or(isolated);
+    // Pass-through and compare both depend on the visible composite below.
+    // Keep it alive for solo views and layer thumbnails as well as mask inspection.
+    let backdrop = target.filter(|&i| {
+        let l=&layers[i];
+        l.mask_effects.iter().any(|e|e.kind=="compare" && e.enabled)
+            || isolated.is_some() && (l.blend.as_deref()==Some("passthrough")
+                || l.channel_blend.values().any(|v|v=="passthrough"))
+    });
     let mut wanted: Vec<_> = (0..layers.len())
-        .map(|i| target.is_none_or(|target| target == i))
+        .map(|i| target.is_none_or(|target| target == i) || backdrop.is_some_and(|end| i<end))
         .collect();
     if isolated.is_some() {
         for (i, parent) in parents.iter().enumerate() {
@@ -168,10 +179,11 @@ fn plan(stack: Stack, output: &mut [PlannedLayer]) -> Result<(), &'static str> {
 
     let mut folder_visible = vec![None; layers.len()];
     for (i, (layer, row)) in layers.iter().zip(output).enumerate() {
+        let below = backdrop.is_some_and(|end|i<end);
         let parent = parents[i];
         let parent_visible = parent
             .and_then(|index| folder_visible[index])
-            .unwrap_or(isolated.is_none());
+            .unwrap_or(isolated.is_none() || below);
         let visible = isolated == Some(i) || parent_visible && layer.visible;
         row.scope_from = parent
             .filter(|&id| parent_visible && id < i)
@@ -181,7 +193,7 @@ fn plan(stack: Stack, output: &mut [PlannedLayer]) -> Result<(), &'static str> {
             folder_visible[i] = Some(visible && layer.opacity > 0.0);
             row.action = if inspection {
                 INSPECT_GROUP
-            } else if inspect.is_none() && visible && layer.opacity > 0.0 {
+            } else if (inspect.is_none() || below) && visible && layer.opacity > 0.0 {
                 GROUP
             } else {
                 SKIP
@@ -189,7 +201,7 @@ fn plan(stack: Stack, output: &mut [PlannedLayer]) -> Result<(), &'static str> {
             continue;
         }
 
-        let input_only = (inspect.is_some() || isolated.is_some() && !visible) && !inspection;
+        let input_only = (inspect.is_some() && !below || isolated.is_some() && !visible) && !inspection;
         row.action = if inspection {
             INSPECT_MASK
         } else if input_only {

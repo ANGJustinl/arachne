@@ -37,7 +37,7 @@ export function createPersonalShelf({host,read,canEdit,fillDestination,importRes
     const projectQuery=matchesSearch(item.name,searchTerms(originalQuery))?originalQuery:item.name;
     const transferFocus=focus&&(document.activeElement===focus||document.activeElement===document.body);
     const selected=active&&kind===item.kind&&query===originalQuery&&onImported?.(result,doc.id,projectQuery,transferFocus)!==false;
-    notice=item.kind==='smartMaterials'?'已应用到工程 · '+item.name:
+    notice=item.kind==='smartMasks'?'已追加蒙版效果 · '+item.name:item.kind==='smartMaterials'?'已应用到工程 · '+item.name:
       selected?'':'已导入项目，保留当前选择。';
   }
   function icon(control,key,label){
@@ -106,8 +106,8 @@ export function createPersonalShelf({host,read,canEdit,fillDestination,importRes
     panel.hidden=!active;
     const selected=current();
     const destination=kind==='smartMaterials'&&read()?fillDestination('应用智能材质'):null;
-    add.textContent=destination?(destination.locked?'文件夹已锁定':'应用到工程'):'导入项目';
-    add.title=destination?.description||'导入当前工程资源库';
+    add.textContent=kind==='smartMasks'?'应用到选中图层':destination?(destination.locked?'文件夹已锁定':'应用到工程'):'导入项目';
+    add.title=kind==='smartMasks'?'保留原有蒙版，追加已保存的效果':destination?.description||'导入当前工程资源库';
     for(const control of [add,edit,star,remove])control.disabled=working||!canEdit()||!selected;
     if(destination?.locked)add.disabled=true;
     icon(star,selected?.favorite?'starFilled':'star',selected?.favorite?'取消收藏':'收藏资源');
@@ -146,7 +146,7 @@ export function createPersonalShelf({host,read,canEdit,fillDestination,importRes
             sync();
           };
         }
-        tile.title=[item.name,...(item.tags||[]),item.kind==='smartMaterials'?'双击在当前层级顶部应用，拖动可指定位置':item.kind==='materials'?'双击导入项目，拖到材质图层导入并创建填充层':'双击导入项目'].join(' · ');
+        tile.title=[item.name,...(item.tags||[]),item.kind==='smartMasks'?'双击将效果追加到当前图层的蒙版':item.kind==='smartMaterials'?'双击在当前层级顶部应用，拖动可指定位置':item.kind==='materials'?'双击导入项目，拖到材质图层导入并创建填充层':'双击导入项目'].join(' · ');
         tile.append(resourcePreview(kind,item,id=>'/api/personal-library/'+item.id+'/assets/'+id),el('span','library-name',item.name));
         if(item.favorite){
           const badge=el('span','personal-favorite-badge');
@@ -155,7 +155,7 @@ export function createPersonalShelf({host,read,canEdit,fillDestination,importRes
         return tile;
       }));
       if(!entries.length&&state)grid.append(el('p','library-empty',terms.length?'没有匹配的个人资源':
-        favoritesOnly?'没有已收藏的资源':kind==='smartMaterials'?'在材质图层中右击文件夹即可保存智能材质。':'个人库还没有这类资源'));
+        favoritesOnly?'没有已收藏的资源':kind==='smartMasks'?'右击带蒙版效果的图层，选择「保存为智能蒙版」。':kind==='smartMaterials'?'在材质图层中右击文件夹即可保存智能材质。':'个人库还没有这类资源'));
       if(focused)grid.querySelector('[data-resource-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
     }
     for(const tile of grid.querySelectorAll('.library-tile')){
@@ -166,7 +166,7 @@ export function createPersonalShelf({host,read,canEdit,fillDestination,importRes
   const notify=sync;listeners.add(notify);const timer=setInterval(()=>{if(active&&!document.hidden&&!working)void refresh().catch(e=>{error=e.message;sync();});},4000);
   return {
     set(options){const entering=options.active&&!active;kind=options.kind;query=options.query||'';active=options.active;sync();if(entering)void refresh().catch(e=>{error=e.message;sync();});},
-    async save(resourceKind,resourceId){const origin=read()&&{id:read().id,revision:read().revision,textureSet:read().textureSetName};return act(async()=>{if(!origin||!resourceId)throw Error('请先选择一个项目资源');await refresh();if(read()?.id!==origin.id||read()?.revision!==origin.revision)throw Error('工程或修订已变化，请重新选择资源');const result=await libraryRequest('save',{projectId:origin.id,projectRevision:origin.revision,revision:state.revision,kind:resourceKind,resourceId,textureSet:resourceKind==='smartMaterials'?origin.textureSet:undefined});picked=result.item.id;notice='已保存到个人库：'+result.item.name;return result;});},
+    async save(resourceKind,resourceId){const origin=read()&&{id:read().id,revision:read().revision,textureSet:read().textureSetName};return act(async()=>{if(!origin||!resourceId)throw Error('请先选择一个项目资源');await refresh();if(read()?.id!==origin.id||read()?.revision!==origin.revision)throw Error('工程或修订已变化，请重新选择资源');const result=await libraryRequest('save',{projectId:origin.id,projectRevision:origin.revision,revision:state.revision,kind:resourceKind,resourceId,textureSet:['smartMaterials','smartMasks'].includes(resourceKind)?origin.textureSet:undefined});picked=result.item.id;notice='已保存到个人库：'+result.item.name;return result;});},
     get selectedId(){return picked;},
     restoreSelection(id){picked=typeof id==='string'?id:null;},
     get working(){return working;},
