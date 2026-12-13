@@ -226,6 +226,12 @@ pub fn preview(project: Option<&str>, data: Option<PathBuf>, args: Preview) -> R
     Ok(receipt)
 }
 
+pub fn view_names() -> clap::builder::PossibleValuesParser {
+    clap::builder::PossibleValuesParser::new([
+        "left", "right", "hero", "front", "back", "top", "bottom",
+    ])
+}
+
 #[derive(Args)]
 #[command(
     after_help = "例：arachne view --project ID --views left,right,hero --output proof.png\n按顺序排版，每行最多三张。固定光照与 512 像素色彩图，未绘制的槽用中性灰，细节用 material preview --size 4096 --crop。"
@@ -235,7 +241,7 @@ pub struct View {
     #[arg(long)]
     regions: Option<PathBuf>,
     /// 正交视角（Y 向上，front 为 +Z），逗号分隔，最多六个
-    #[arg(long,value_delimiter=',',default_value="left,right,hero",value_parser=["left","right","hero","front","back","top","bottom"])]
+    #[arg(long,value_delimiter=',',default_value="left,right,hero",value_parser=view_names())]
     views: Vec<String>,
     /// 每张视角的边长 128..1024
     #[arg(long,default_value_t=512,value_parser=clap::value_parser!(u32).range(128..=1024))]
@@ -244,11 +250,33 @@ pub struct View {
     output: PathBuf,
 }
 
+impl View {
+    pub fn draft(output: PathBuf, views: Vec<String>, size: u32) -> Self {
+        Self {
+            output,
+            views,
+            size,
+            regions: None,
+        }
+    }
+}
 pub fn view(project: Option<&str>, data: Option<PathBuf>, args: View) -> Result<Value> {
-    if args.views.len() > 6 || args.output.extension().and_then(|v| v.to_str()) != Some("png") {
+    let session = registered_scene::PaintSession::open(project, data, None)?;
+    render_sheet(&session, args, None, false)
+}
+
+pub fn render_sheet(
+    session: &registered_scene::PaintSession,
+    args: View,
+    draft: Option<(&str, &[Value])>,
+    replace: bool,
+) -> Result<Value> {
+    if !(1..=6).contains(&args.views.len())
+        || args.output.extension().and_then(|v| v.to_str()) != Some("png")
+    {
         return Err(super::Error::new("usage", "请指定 1–6 个视角和 .png 新文件").into());
     }
-    if args.output.try_exists()? {
+    if args.output.try_exists()? && !replace {
         return Err(super::output_exists(&args.output).into());
     }
     let directions: Vec<_> = args
@@ -264,14 +292,12 @@ pub fn view(project: Option<&str>, data: Option<PathBuf>, args: View) -> Result<
             _ => [1., 0.47, 0.83],
         })
         .collect();
-    let session = registered_scene::PaintSession::open(project, data, None)?;
     let regions = args
         .regions
         .as_deref()
         .map(super::regions::Regions::load)
         .transpose()?;
-    let mut sheet = session.proof_views()?;
-    session.previews(&[], 512, |slot, frame| sheet.texture(slot, frame))?;
+    let sheet = session.proof_sheet(draft)?;
     let mut result = json!({"preview":args.output,"revision":session.revision,"views":args.views,"tile":args.size,"unpaintedSlots":sheet.missing()});
     let png = if let Some(map) = regions {
         let (png, angles) =
@@ -284,7 +310,17 @@ pub fn view(project: Option<&str>, data: Option<PathBuf>, args: View) -> Result<
         sheet.png(&directions, args.size as usize)?
     };
     let mut out = Output::default();
-    out.write(&args.output, &png)?;
+    if replace {
+        // Build the new sheet beside the previous preview. Keep the previous
+        // PNG intact on render, write, or rename failure.
+        let tmp = args
+            .output
+            .with_file_name(format!(".arachne-proof-{}.png", uuid::Uuid::new_v4()));
+        out.write(&tmp, &png)?;
+        fs::rename(tmp, &args.output)?;
+    } else {
+        out.write(&args.output, &png)?;
+    }
     out.complete = true;
     Ok(result)
 }

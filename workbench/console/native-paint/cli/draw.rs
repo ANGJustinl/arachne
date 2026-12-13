@@ -3,6 +3,7 @@ use super::{check, regions, registered_scene::PaintSession, Error};
 use clap::Args;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -17,7 +18,8 @@ type Bounds = [f64; 4];
  {"region":"door","text":"A12","fit":[0.1,0.1,0.9,0.6],"tracking":4,"font":"plexMono","weight":700,"color":"#ffffff"}]
 局部坐标 0..1，框为左上右下。region 也可用框。命名区域默认向内对齐 2048。文字仅主槽，fit 默认整区。
 图形也支持 polygon 多边形、path 折线，点为 [x,y]，width 相对短边。color、roughness、metallic 按需填。
-加 --baseline BASE --count door=1 --color '#60d9c5' --text door=A12 --size both 可提交后验收。失败返回 6，保留可撤销草稿。"##
+试绘用 --preview draft.png，再次试绘可加 --replace-preview。确认时改用 --confirm 确认码。
+加 --check 或 --baseline BASE，并配 --count door=1 --color '#60d9c5' --text door=A12 --size both 可提交后验收。失败返回 6，保留可撤销草稿。"##
 )]
 pub struct Draw {
     /// 材质槽，默认取区域文件中的 material
@@ -26,6 +28,24 @@ pub struct Draw {
     /// 命名区域文件
     #[arg(long)]
     regions: Option<PathBuf>,
+    /// 仅生成主材质槽的模型试绘图，不写入图层或历史。返回确认码
+    #[arg(long, conflicts_with_all=["confirm","baseline","check"])]
+    preview: Option<PathBuf>,
+    /// 允许原子替换已有试绘 PNG
+    #[arg(long, requires = "preview")]
+    replace_preview: bool,
+    /// 试绘视角，默认 left,right,hero
+    #[arg(long,requires="preview",value_delimiter=',',value_parser=super::coatings::view_names())]
+    views: Vec<String>,
+    /// 试绘的单个视角边长，默认 512
+    #[arg(long,requires="preview",value_parser=clap::value_parser!(u32).range(128..=1024))]
+    tile: Option<u32>,
+    /// 只提交与试绘匹配的工程、修订和绘制内容
+    #[arg(long)]
+    confirm: Option<String>,
+    /// 直接以本次提交前的工程为基准验收
+    #[arg(long, requires = "regions", conflicts_with = "baseline")]
+    check: bool,
     /// 提交后对照独立基准工程验收
     #[arg(long, requires = "regions")]
     baseline: Option<String>,
@@ -246,6 +266,13 @@ fn operation(
     ))
 }
 
+// No server-side draft or persistent scratch project. Bind a confirmation to
+// the resolved operations (including UV frames) and the locked project revision.
+fn confirmation(id: &str, revision: u64, operations: &[Value]) -> Result<String> {
+    let hash = Sha256::digest(serde_json::to_vec(&("draw-v1", id, revision, operations))?);
+    Ok(arachne_paint::file_hash::digest_hex(&hash[..16]))
+}
+
 pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<Value> {
     let entries: Vec<Value> = if let Some(path) = args.from {
         serde_json::from_slice(&fs::read(path)?)
@@ -279,15 +306,62 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
         boxes.push(rect);
     }
     let check = match (&args.baseline, &map) {
-        (Some(base), Some(map)) => Some(check::prepare(base, data.clone(), map, &args.rules)?),
+        (_, Some(map)) if args.check => Some(check::prepare(
+            project,
+            data.clone(),
+            map,
+            &args.rules,
+            true,
+        )?),
+        (Some(base), Some(map)) => Some(check::prepare(
+            Some(base),
+            data.clone(),
+            map,
+            &args.rules,
+            false,
+        )?),
         _ if args.rules.specified() => {
-            return Err(Error::new("usage", "绘制时验收需 --baseline 和 --regions").into())
+            return Err(Error::new(
+                "usage",
+                "提交时验收需 --regions 及 --check 或 --baseline，试绘时请去掉验收参数",
+            )
+            .into())
         }
         _ => None,
     };
     let session = PaintSession::open(project, data.clone(), args.if_revision)?;
-    if check.as_ref().is_some_and(|c| c.baseline() == session.id) {
-        return Err(Error::new("usage", "基准与待验工程须为两个独立工程").into());
+    if let Some(c) = &check {
+        c.validate_target(&session)?;
+    }
+    if args.preview.is_some() || args.confirm.is_some() {
+        let token = confirmation(&session.id, session.revision, &operations)?;
+        if args.confirm.as_ref().is_some_and(|v| v != &token) {
+            return Err(Error::new(
+                "conflict",
+                "确认码不匹配，工程修订或绘制内容可能已变，请重新试绘",
+            )
+            .into());
+        }
+        if let Some(output) = args.preview {
+            session.ensure_capacity(Some(slot), operations.len())?;
+            let views = if args.views.is_empty() {
+                vec!["left".into(), "right".into(), "hero".into()]
+            } else {
+                args.views
+            };
+            let proof = super::coatings::View::draft(output, views, args.tile.unwrap_or(512));
+            let mut receipt = super::coatings::render_sheet(
+                &session,
+                proof,
+                Some((slot, &operations)),
+                args.replace_preview,
+            )?;
+            receipt["project"] = json!(session.id);
+            receipt["confirm"] = json!(token);
+            receipt["committed"] = json!(false);
+            receipt["layerCount"] = json!(operations.len());
+            return Ok(receipt);
+        }
     }
     session.ensure_capacity(Some(slot), operations.len())?;
     let result = session.submit(
@@ -306,6 +380,9 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
     let id = session.id.clone();
     drop(session);
     let mut receipt = json!({"project":id,"revision":result["revision"],"slot":slot,"drawn":rows});
+    if args.confirm.is_some() {
+        receipt["confirmed"] = json!(true);
+    }
     if let Some(check) = check {
         let report = check
             .verify(Some(&id), data, result["revision"].as_u64())

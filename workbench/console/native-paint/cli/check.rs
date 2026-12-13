@@ -238,7 +238,13 @@ fn protected(before: &Frame, after: &Frame, allowed: &[Rect]) -> (usize, Value) 
 
 pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Check) -> Result<Value> {
     let regions = Regions::load(&args.regions)?;
-    let prepared = prepare(&args.baseline, data.clone(), &regions, &args.rules)?;
+    let prepared = prepare(
+        Some(&args.baseline),
+        data.clone(),
+        &regions,
+        &args.rules,
+        false,
+    )?;
     prepared.verify(project, data, None)
 }
 
@@ -252,15 +258,17 @@ impl Rules {
 }
 pub struct Prepared<'a> {
     before: Frame,
+    same_project: bool,
     regions: &'a Regions,
     rules: &'a Rules,
 }
 
 pub fn prepare<'a>(
-    base: &str,
+    base: Option<&str>,
     data: Option<PathBuf>,
     regions: &'a Regions,
     rules: &'a Rules,
+    same_project: bool,
 ) -> Result<Prepared<'a>> {
     let side = if rules.size.as_deref().unwrap_or("2048") == "2048" {
         2048
@@ -277,9 +285,10 @@ pub fn prepare<'a>(
             side
         },
     )?;
-    let before = Frame::read(Some(base), data, &regions.material, side)?;
+    let before = Frame::read(base, data, &regions.material, side)?;
     Ok(Prepared {
         before,
+        same_project,
         regions,
         rules,
     })
@@ -339,8 +348,17 @@ fn spec<'a>(regions: &'a Regions, args: &'a Rules, side: usize) -> Result<Spec<'
 }
 
 impl Prepared<'_> {
-    pub fn baseline(&self) -> &str {
-        &self.before.id
+    // The baseline is rendered before the write lock is acquired. Never apply
+    // the batch to a different working revision than the one we measured.
+    pub fn validate_target(&self, session: &PaintSession) -> Result<()> {
+        if self.same_project {
+            if self.before.id != session.id || self.before.revision != session.revision {
+                return Err(Error::new("conflict", "采集基准后工程已变化，请重新试绘").into());
+            }
+        } else if self.before.id == session.id {
+            return Err(usage("独立基准与目标工程相同。如需对照提交前，请使用 --check").into());
+        }
+        Ok(())
     }
     pub fn verify(
         self,
@@ -350,7 +368,11 @@ impl Prepared<'_> {
     ) -> Result<Value> {
         let mut before = self.before;
         let mut after = Frame::read(project, data, &self.regions.material, before.side)?;
-        if before.id == after.id {
+        if self.same_project {
+            if before.id != after.id || before.revision >= after.revision || revision.is_none() {
+                return Err(Error::new("conflict", "无法确认提交前后修订").into());
+            }
+        } else if before.id == after.id {
             return Err(usage("基准与待验工程须为两个独立工程").into());
         }
         if revision.is_some_and(|v| v != after.revision) {

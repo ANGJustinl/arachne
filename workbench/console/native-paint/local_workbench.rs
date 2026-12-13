@@ -66,9 +66,16 @@ impl Workbench {
     }
 
     pub(crate) fn post_preview(&self, id: &str, body: &Value) -> Result<Vec<u8>> {
+        // An older desktop must reject this request instead of returning
+        // the unmodified texture as if it were a draft.
+        let route = if body.get("operations").is_some() {
+            "draw-preview"
+        } else {
+            "live"
+        };
         let mut res = self
             .client
-            .post(format!("{}/api/projects/{id}/paint/live", self.base))
+            .post(format!("{}/api/projects/{id}/paint/{route}", self.base))
             .header("Content-Type", "application/json")
             .send(serde_json::to_vec(body)?.as_slice())?;
         if res.status().as_u16() != 200 {

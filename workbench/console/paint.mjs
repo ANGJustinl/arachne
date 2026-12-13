@@ -47,7 +47,7 @@ import {applyMaterialLayerArrangement,editMaterialProperties,planMaterialLayers}
 import {imageSelectionFields,uvShapePayload} from './public/uv-selection-region.mjs';
 import {isStrokeBlock,strokeStorageEntry} from './public/stroke-blocks.mjs';
 import {compactPaintStrokes,unpackStrokeBlock} from './stroke-compaction.mjs';
-import {livePaint} from './paint-live.mjs';
+import {livePaint,tryCoveragePreview} from './paint-live.mjs';
 import {paintToolsExecutable} from './paint-tools.mjs';
 
 export const PAINT='pbr_paint';
@@ -415,9 +415,9 @@ function fitTextScale(place,{width,height}){
 
 // Stage the rendered PNGs before committing. Only the ordinary layer operations
 // enter the project transaction, so all shapes and labels share one undo step.
-async function drawWithLabels(doc,{revision,operations}){
+async function drawWithLabels(doc,{revision,operations},preview){
   if(doc.revision!==revision)throw revisionError(doc);
-  if(operations.length>64)throw Error('每批最多 64 层');
+  if(!Array.isArray(operations)||!operations.length||operations.length>64)throw Error('每批需要 1–64 层');
   const edits=[],labels=new Map(),images=new Map(),fonts=textFontRegistry(doc);
   async function prepare(index){
     for(;index<operations.length;index++){
@@ -431,9 +431,9 @@ async function drawWithLabels(doc,{revision,operations}){
       if(!unit(x)||!unit(y)||!Array.isArray(fit)||fit.length!==2||!fit.every(n=>unit(n)&&n>0))
         throw Error('文字适配区域无效');
       const style=checkedText({...textDefaults,...item.text},fonts);
-      return withRenderedText(doc,style,png=>{
+      return withRenderedText(doc,style,(png,file)=>{
         const {entry}=png;
-        images.set(entry.id,png);
+        images.set(entry.id,{...png,file});
         labels.set(index,{style,entry});
         edits.push({op:'add',kind:'decal',patch:{image:entry.id,name:item.name??textLayerName(style),
           space:'uv',x,y,scale:fitTextScale(item.placement,entry)}});
@@ -441,11 +441,18 @@ async function drawWithLabels(doc,{revision,operations}){
       });
     }
     const created=[];
-    const saved=commit(doc.id,revision,next=>{
+    function apply(next){
       for(const {entry} of images.values())next.paint.assets[entry.id]=entry;
       applyOperations(next,edits,undefined,{created});
       for(const [i,{style}] of labels)created[i].text=style;
       validate(next);
+      return next;
+    }
+    // The staged assets live until this callback finishes. No asset is published
+    // and no project transaction is opened when preparing a proof.
+    if(preview)return preview(apply(structuredClone(doc)),images);
+    const saved=commit(doc.id,revision,next=>{
+      apply(next);
       for(const png of images.values())ensurePaintAsset(doc,png);
       return next;
     },'批量绘制图形与文字');
@@ -456,6 +463,18 @@ async function drawWithLabels(doc,{revision,operations}){
     })};
   }
   return prepare(0);
+}
+
+export async function previewDrawing(doc,body){
+  if(body.textureSet!==doc.source.material)throw Error('试绘需要主材质槽');
+  return drawWithLabels(doc,body,async(next,images)=>{
+    const input=livePaintInput(next,{revision:body.revision,resolution:512,format:'pbr8'});
+    for(const [id,{file}] of images)input.assets[id]=file;
+    const direct=await tryCoveragePreview(next,input);
+    if(direct!==null)return direct;
+    const {source,surfaceSources}=await preparePaintGeometry(next);
+    return livePaint({...input,source,surfaceSources});
+  });
 }
 
 // CLI receipts identify the actual inserted layers, including duplicate names and seeded slots.

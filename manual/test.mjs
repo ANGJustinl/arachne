@@ -1,5 +1,6 @@
 // Run after installing workbench/console's development dependencies.
 import {createRequire} from 'node:module';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(new URL('../workbench/console/package.json',import.meta.url))('playwright-core');
 const browser=await chromium.launch({executablePath:process.env.ARACHNE_BROWSER});
@@ -72,15 +73,19 @@ try{
  assert.match(await el('article').innerText(),/32 个独立会话/);
  await snap('handoff');
  const pairs=el('.livery [data-pair]');
- const frames=el('.livery figure img');
+ const receipts=JSON.parse(readFileSync(new URL('paired-receipts.json',import.meta.url))).rows;
+ const frames=el('.livery figure img:visible');
+ const roundFiles=(pair,round,view)=>['A','B'].filter(side=>receipts.find(v=>v.pair===pair&&v.round===round&&v.side===side).returned).map(side=>[pair,side,round,view].join('-')+'.jpg');
  assert.equal(await pairs.count(),9);
  assert.equal(await el('#s1 blockquote').count(),2);
  assert.equal(await el('#usage .plot-row').count(),16);
  await el('.pairs img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
  const checkFrames=async expected=>{
+   assert.equal(await el('.no-file:visible').count(),2-expected.length);
+   assert.equal(await el('.livery a[download][hidden][href],.livery .expand[hidden] img[src]').count(),0);
    await frames.evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
    assert.deepEqual(await frames.evaluateAll(imgs=>imgs.map(i=>i.src.split('/').pop())),expected);
-   assert.deepEqual(await el('.livery a[download]').evaluateAll(links=>links.map(a=>a.href.split('/').pop())),expected);
+   assert.deepEqual(await el('.livery a[download]:visible').evaluateAll(links=>links.map(a=>a.href.split('/').pop())),expected);
    assert.ok(await frames.evaluateAll(imgs=>imgs.every(i=>i.naturalWidth===1024&&i.naturalHeight===768)));
  };
  for(let i=0;i<9;i++){
@@ -100,6 +105,51 @@ try{
      await checkFrames([id+'-A-retest-'+view+'.jpg',id+'-B-'+view+'.jpg']);
    }
  }
+ await el('[data-batch=paired]').click();
+ const rounds=el('[data-round]');
+ assert.equal(await rounds.count(),6);
+ for (const k of ['H06','H07']) for(const n of [1,2,3]){
+   await el('[data-round="'+k+'-'+n+'"]').click();
+   for(const view of ['hero','right','left','detail']){
+     await el('[data-view='+view+']').click();
+     await checkFrames(roundFiles(k,n,view));
+   }
+   assert.match(await el('.plates small').first().innerText(),/扣除缓存/);
+ }
+ await page.keyboard.press('ArrowRight');
+ await checkFrames(['H06-A-1-detail.jpg','H06-B-1-detail.jpg']);
+ for (const key of ['gross','time','net']) {
+   await el('label[for=paired-'+key+']').click();
+   assert.equal(await el('.paired-plot:visible').count(),1);
+   const chart=el('.plot-'+key);
+   assert.equal(await chart.locator('.plot-row:visible').count(),8);
+   const usage=v=>{
+     if(key==='time')return v.elapsed_ms;
+     if(!v.usage)return null;
+     return v.usage.input+v.usage.output-(key==='net'?v.usage.cached:0);
+   };
+   const format=n=>n===null?'—':key==='time'?Math.round(n/1000)+' s':n.toLocaleString('en-US');
+   const both=['A','B'];
+   const pairs=['H06','H07'];
+   const median=(pair,side)=>{
+     const ns=receipts.filter(v=>v.pair===pair&&v.side===side).map(usage);
+     return ns.includes(null)?null:ns.sort((a,b)=>a-b)[1];
+   };
+   const sum=ns=>!ns.length||ns.includes(null)?null:ns.reduce((a,b)=>a+b,0);
+   const numbers=selector=>chart.locator(selector).evaluateAll(els=>els.map(e=>e.textContent));
+   assert.deepEqual(await numbers('.median .bar-line b'),pairs.flatMap(k=>both.map(s=>format(median(k,s)))));
+   assert.deepEqual(await numbers('.paired-total :is(.cli,.mcp)'),both.map(s=>format(sum(pairs.map(k=>median(k,s))))));
+   await chart.locator('summary').click();
+   const complete=receipts.filter(v=>receipts.every(x=>x.pair!==v.pair||x.round!==v.round||x.returned));
+   const groups=complete.length===receipts.length?[receipts]:[receipts,complete];
+   assert.deepEqual(await numbers('.paired-sum :is(.cli,.mcp)'),groups.flatMap(group=>both.map(s=>format(sum(group.filter(v=>v.side===s).map(usage))))));
+ }
+ await chartSnap('.livery','paired-gallery');
+ await chartSnap('figure.paired','paired-net');
+ await el('.plot-net [data-show-run="H07-2"]').click();
+ await checkFrames(roundFiles('H07',2,'detail'));
+ await chartSnap('.livery','paired-round2');
+ await el('[data-batch=pilot]').click();
  await pairs.nth(8).click();
  for(const side of ['A','B']){
    await el('[data-mode='+side+']').click();
@@ -129,6 +179,14 @@ try{
        await el('[data-view=right]').click();
        await checkFrames(['H01-A-right.jpg','H01-B-right.jpg']);
        if(width===390 && p==='handoff.html') await snap('handoff-mobile');
+       await el('[data-batch=paired]').click();
+       await checkFrames(['H06-A-1-right.jpg','H06-B-1-right.jpg']);
+       if(width===390 && p==='handoff.html') await chartSnap('figure.paired','paired-mobile');
+       for (const key of ['net','gross','time']) {
+         await el('label[for=paired-'+key+']').click();
+         await el('.plot-'+key+' summary').click();
+         assert.ok(await page.evaluate(()=>[...document.querySelectorAll('.paired,.livery')].every(c=>c.scrollWidth<=c.clientWidth+1)),width+' '+p+' '+key);
+       }
      }
      if(p.endsWith('benchmark.html')){
        for(const control of ['results-2','resources-2','results-1','resources-1']){
@@ -141,6 +199,9 @@ try{
      if(width===390&&!p)await snap('mobile');
    }
  }
+ await page.goto(base+'handoff.html#paired');
+ assert.equal(await el('[data-batch=paired]').getAttribute('aria-pressed'),'true');
+ await checkFrames(roundFiles('H06',1,'hero'));
  await page.setViewportSize({width:375,height:810});
  await el('.mobile').click();
  await el('nav a[href="r17.html"]').click();

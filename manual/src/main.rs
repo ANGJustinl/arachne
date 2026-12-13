@@ -1,4 +1,5 @@
 mod handoff;
+mod paired;
 mod study;
 use pulldown_cmark::{html, Event, Options, Parser};
 use serde_json::{json, Value};
@@ -76,6 +77,8 @@ fn main() {
         "q4-20261213.json",
         "handoff-v1.json",
         "handoff-freeze-v1.json",
+        "paired-v5.json",
+        "paired-receipts.json",
     ] {
         fs::copy(file, assets.join(file)).unwrap();
     }
@@ -243,8 +246,15 @@ fn build(out: &Path, next: bool, en: bool) {
             let (heading, content) = part.split_once('\n').unwrap();
             let (id, html) = match (slug, k) {
                 ("handoff", 0) => ("gallery".to_owned(), handoff::gallery(en) + &md(content)),
-                ("handoff", 1) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
-                ("handoff", 2) => (
+                ("handoff", 1) => {
+                    let (summary, method) = content.trim().split_once("\n\n").unwrap();
+                    (
+                        "paired".to_owned(),
+                        md(summary) + &paired::chart(en) + &md(method),
+                    )
+                }
+                ("handoff", 2) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
+                ("handoff", 3) => (
                     "retest".to_owned(),
                     md(content) + &handoff::retest_chart(en),
                 ),

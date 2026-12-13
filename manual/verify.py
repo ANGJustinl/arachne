@@ -74,4 +74,37 @@ with (assets / 'handoff-review.csv').open() as f:
     reviews = list(csv.DictReader(f))
 assert len(reviews) == 32 and all(not any(r.values()) for r in reviews)
 assert not {'pair', 'interface', 'model'} & set(reviews[0])
+paired = json.loads((assets / "paired-v5.json").read_text())
+results = json.loads((assets / "paired-receipts.json").read_text())
+assert results["settings_sha256"] == sha256((assets / "paired-v5.json").read_bytes()).hexdigest()
+assert results["id"] == paired["id"]
+expected = [(k, r, s) for k, r, sides in paired["order"] for s in sides]
+assert len(set(expected)) == len(expected) == 12
+assert [(v["pair"], v["round"], v["side"]) for v in results["rows"]] == expected
+assert results["models"] == freeze["models"]
+assert set(results["input_sha256"]) == {"scene.arcd", "scene.blend", "regions.json", "regions.png"}
+assert all(freeze["hashes"][k] == v for k, v in results["input_sha256"].items())
+assert re.fullmatch("[0-9a-f]{64}", results["cli_sha256"])
+assert not re.search(r'/Users/|/private/|session_id|thread_id', (assets / "paired-receipts.json").read_text())
+for key, rnd, _ in paired["order"]:
+    both = [v for v in results["rows"] if (v["pair"], v["round"]) == (key, rnd)]
+    thumb = assets / "handoff" / f"{key}-{rnd}-thumb.jpg"
+    assert thumb.is_file() == any(v["returned"] for v in both)
+
+for v in results["rows"]:
+    assert v["returned"] == bool(v["sha256"])
+    assert v["elapsed_ms"] >= 0 and v["setup_ms"] >= 0
+    if v["usage"] is not None:
+        u = v["usage"]
+        assert 0 <= u["cached"] <= u["input"] and 0 <= u["reasoning"] <= u["output"]
+    technical = v["technical"]
+    assert technical["reopened"] == v["returned"]
+    assert technical["views"] == (4 if v["returned"] else 0)
+    if not v["returned"]:
+        assert technical["reason"]
+    if v["returned"]:
+        assert re.fullmatch("[a-f0-9]{64}", v["sha256"])
+    for view in ["hero", "left", "right", "detail"]:
+        path = assets/"handoff"/f"{v['pair']}-{v['side']}-{v['round']}-{view}.jpg"
+        assert path.is_file() == v["returned"], path
 print(f"Verified {len(pages)} pages, {len(links)} HTML links, M-01 reference and handoff sheets")

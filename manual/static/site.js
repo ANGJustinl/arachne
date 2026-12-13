@@ -163,12 +163,15 @@ for(const pre of all('pre')){
 }
 
 function initGallery(gallery) {
-  const pairs = all('.livery [data-pair]');
+  const pilot = all('.livery [data-pair]');
+  const rounds = all('.livery [data-round]');
+  const batches = all('.livery [data-batch]');
+  let pairs = pilot;
   const views = all('.livery [data-view]');
   const modes = all('.livery [data-mode]');
   const plates = all('.livery figure');
   const base = new URL('.', plates[0].querySelector('img').src);
-  const revision = pairs.length - 1;
+  const revision = pilot.length - 1;
   let current = 0, view = 0, mode = 'both';
 
   function draw() {
@@ -176,7 +179,10 @@ function initGallery(gallery) {
     gallery.dataset.tone = pair.tone;
     gallery.querySelector('.livery-head strong').textContent = pair.title;
     gallery.querySelector('.livery-head span').textContent = (current+1)+' / '+pairs.length;
-    const editing = current === 0 || current === revision;
+    const editing = pairs === pilot && (current === 0 || current === revision);
+    gallery.querySelector('.pairs').hidden = pairs !== pilot;
+    gallery.querySelector('.rounds').hidden = pairs !== rounds;
+    batches.forEach(btn => btn.setAttribute('aria-pressed', (btn.dataset.batch==='pilot') === (pairs===pilot)));
     gallery.querySelector('.modes').hidden = !editing && !pair.retest;
     const revised = mode==='A'||mode==='B';
     pairs.forEach((btn,i)=>btn.setAttribute('aria-pressed',i===current));
@@ -191,16 +197,27 @@ function initGallery(gallery) {
       const side = revised ? mode : mode==='retest' ? 'A' : ['A','B'][column];
       const index = revised ? (column ? revision : 0) : current;
       const sample = pairs[index].dataset;
-      const [tokens,seconds] = rerun ? JSON.parse(pair.retest) : JSON.parse(sample.usage)[side==='A' ? 0 : 1];
-      const pairId = sample.pair.split('-')[0];
-      const file = pairId+'-'+side+(rerun?'-retest':index===revision?'-R':'')+'-'+views[view].dataset.view+'.jpg';
+      const [tokens,seconds,returned=true] = rerun ? JSON.parse(pair.retest) : JSON.parse(sample.usage)[side==='A' ? 0 : 1];
+      const [pairId,round] = (sample.round || sample.pair).split('-');
+      const suffix = sample.round ? '-'+round : rerun ? '-retest' : index===revision ? '-R' : '';
+      const file = pairId+'-'+side+suffix+'-'+views[view].dataset.view+'.jpg';
       const url = new URL(file,base).href;
       const app = side==='A' ? 'Arachne CLI' : 'Blender MCP';
       const stage = rerun ? t('复测','Retest') : index===revision ? t('改稿','Revision') : t('首稿','Draft');
       const img = plate.querySelector('img');
       plate.querySelector('strong').textContent = app+(mode==='both' ? '' : ' · '+stage);
-      plate.querySelector('small').textContent = tokens.toLocaleString('en-US')+t(' Token · ',' tokens · ')+seconds+t(' 秒',' s');
-      plate.querySelector('a').href = url;
+      const unit = sample.round ? t(' Token（扣除缓存）',' uncached tokens') : t(' Token（含缓存）',' total tokens');
+      plate.querySelector('small').textContent = (tokens===null ? '—' : tokens.toLocaleString('en-US'))+unit+' · '+seconds+t(' 秒',' s');
+      const download = plate.querySelector('a');
+      plate.querySelector('.no-file').hidden = returned;
+      download.hidden = img.closest('.expand').hidden = !returned;
+      if (!returned) {
+        download.removeAttribute('href');
+        img.removeAttribute('src');
+        img.alt = '';
+        return;
+      }
+      download.href = url;
       img.alt = sample.title+' · '+app+' · '+views[view].textContent;
       if(img.src!==url) img.src=url;
     });
@@ -210,7 +227,23 @@ function initGallery(gallery) {
     mode='both';
     draw();
   }
-  pairs.forEach((btn,i)=>btn.onclick=()=>go(i));
+  function selectBatch(list,index=0) {
+    if (!list.length || index<0) return;
+    pairs=list;
+    go(index);
+  }
+  pilot.forEach((btn,i)=>btn.onclick=()=>selectBatch(pilot,i));
+  rounds.forEach((btn,i)=>btn.onclick=()=>selectBatch(rounds,i));
+  batches.forEach(btn=>btn.onclick=()=>{
+    const list=btn.dataset.batch==='paired'?rounds:pilot;
+    if (list!==pairs) selectBatch(list);
+  });
+  for(const link of all('[data-show-run]')){
+    link.onclick=()=>{
+      selectBatch(rounds,rounds.findIndex(btn=>btn.dataset.round===link.dataset.showRun));
+      gallery.querySelector('[data-batch=paired]').focus({preventScroll:true});
+    };
+  }
   views.forEach((btn,i)=>btn.onclick=()=>{view=i;draw();});
   modes.forEach(btn=>btn.onclick=()=>{
     mode=btn.dataset.mode;
@@ -246,6 +279,8 @@ function initGallery(gallery) {
       draw();
     }
   });
-  draw();
+  // Direct links to the new figures should also open their image collection.
+  if(location.hash==='#paired' && rounds.length)selectBatch(rounds);
+  else draw();
 }
 if($('.livery')) initGallery($('.livery'));

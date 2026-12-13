@@ -141,13 +141,17 @@ try{
   await page.reload();await viewport().waitFor();
   await page.getByRole('button',{name:'绘制蒙版 · 旧化 · 磨痕',exact:true}).click();
   const effects=page.getByRole('button',{name:'添加效果',exact:true});
+  // Adding an effect switches the inspector to its parameters.
+  const backToMask=page.getByRole('button',{name:'返回蒙版',exact:true});
   for(const [label,count] of [['边缘磨损',1],['表面噪声',2]]){
     await effects.click();await page.getByRole('option',{name:label,exact:true}).click();
     await until(async()=>wearState(await readDoc()).maskEffects.length===count,'添加'+label);
+    if(count===1)await backToMask.click();
   }
   await page.getByRole('button',{name:'表面噪声合成',exact:true}).click();
   await page.getByRole('option',{name:'相减',exact:true}).click();
   await until(async()=>wearState(await readDoc()).maskEffects[1].blend==='subtract','噪声相减');
+  await backToMask.click();
   const commandUrl=origin+paint+'/commands';
   const isSnapshot=url=>url.pathname===paint&&url.searchParams.has('knownRevision');
   const beforeMaskWrite=await readDoc();

@@ -1,0 +1,20 @@
+{
+  "id":"m01-h67-paired-v5",
+  "stage":"draft",
+  "source":"handoff-v1.json",
+  "brief":"night",
+  "effort":"medium",
+  "time_limit_seconds":1200,
+  "models":{"H06":"M1","H07":"M2"},
+  "interfaces":{"A":"Arachne CLI","B":"Blender MCP"},
+  "order":[["H06",1,"BA"],["H07",1,"AB"],["H07",2,"BA"],["H06",2,"AB"],["H06",3,"BA"],["H07",3,"AB"]],
+  "route":{
+    "A":"Arachne CLI 已打开 scene.arcd，工作工程 ID 为 {project}。可运行 arachne guide 查阅操作流程。仅通过该 CLI 编辑，另存到 {output}。",
+    "B":"studio 的 Blender MCP 已打开 scene.blend，可用 MCP 工具说明查阅操作，可运行 bpy。仅通过该 MCP 编辑，另存到 {output}。"
+  },
+  "scope":"regions.json 和 regions.png 为两端相同的区域图，坐标是 Porcelain 贴图左上原点归一化 UV。六块区域为 Flank_L/R 和 LF/RF/LR/RR_Guard 的指定外表面。可在当前目录生成临时脚本与素材，禁止直接改工程数据、读取本次工作目录外的项目资料或启动其他智能体。交付时简报实际完成情况。",
+  "design":"One independent session per arm per round. Use common and draft from handoff-v1.json with the route and scope above. Open the neutral working copy before the session. Log setup separately. Never pass a previous draft, answer or conversation. No manual intervention or replacement runs.",
+  "primary":"input_tokens - cached_input_tokens + output_tokens",
+  "secondary":["input_tokens + output_tokens","seconds","setup_seconds","returned_project","technical_checks"],
+  "analysis":"Report every receipt, per-model medians and paired differences. For the overall comparison sum the two model medians on each side. Failed submissions count. If a receipt is missing, show available data and mark the affected median and aggregate incomplete. No quality-adjusted verdict without blind review."
+}

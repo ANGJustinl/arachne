@@ -32,22 +32,27 @@ use std::{
 };
 
 const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，右、下为正，范围 0..1）
-  project open scene.arcd --json → project ID，需对比时另开一份作 BASE
+  已有工作 ID 就从 view 开始。否则 project open scene.arcd --json 取 ID。
   view --project ID --regions regions.json --output axes.png  只读方向图，红向右、绿向下
-  draw --project ID --regions regions.json --from layers.json --brief
-    数组按顺序叠放，可加 --baseline BASE 验收。region 可用区域名，局部 0..1，自动对齐 2048 像素。
+  draw --project ID --regions regions.json --from layers.json --preview draft.png --brief
+    试绘限主槽，不写工程。可选 --views left,right,hero --tile 512。改同一 JSON 后加 --replace-preview 重试。
+    满意后将所有试绘参数（含 --preview、--views、--tile、--replace-preview）
+    换成 --confirm TOKEN（回执的 confirm）和 --check --size both，可加 --color "#FF9900" --count door=1 --text door=A12。
+    整批提交一次并对照提交前验收。退出 6 表示已提交但检查失败，先看报告，勿重复叠层。
+    数组从底到顶。region 可用区域名，局部 0..1，自动对齐 2048 像素。
     [{"region":"door","name":"漆","rect":[0,0,1,1],"color":"#263345","roughness":0.8},
      {"region":"door","text":"A12","fit":[0.1,0.2,0.8,0.6],"font":"plexMono","weight":700,"tracking":0}]
-    还支持 polygon、stripe、path。无区域文件用 --slot 槽名 和全局坐标。
+    图形需 name。polygon 为点数组，stripe 为两点，path 为折线，后两项需 width（区域短边比例）。文字限主槽。
+    无区域文件用 --slot 槽名 和全局坐标，省略 --check 和相关验收参数。
   check --project ID --baseline BASE --regions regions.json --size both --brief
-    可加 --color "#FF9900" --count door=1 --text door=A12，后两项可重复。
+    已有独立基准时可单独验收。--count 和 --text 可重复。
   project save --project ID --output result.arcd
   material layers --slot Shell --project ID --kind text --fields id,color,bounds,content,editable --brief
   text set --project ID --layer-id ID --text A12 --tracking 4
   material preview --project ID --slot Shell --crop 0.2,0.3,0.5,0.4 --size 4096 --output crop.png
 每槽最多 64 层。--brief 精简回执，--json 完整回执。view --size 128..1024。
 project 还支持 undo、redo、history。其他命令：part 建模、mesh 网格、asset 素材、render 路径追踪（须启动本机工作台）。
-用 arachne <命令> -h 查看参数。"##;
+运行 arachne guide 重看此流程，命令参数见 arachne <命令> -h。"##;
 
 #[derive(Parser)]
 #[command(
@@ -75,6 +80,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// 从试绘到验收的离线操作指南
+    Guide,
     /// 按交付分辨率验收越界、受保护通道、色块数和文字位置
     Check(check::Check),
     /// UV 矢量绘制：矩形、条带、多边形、路径，可独立改色，支持批量
@@ -392,6 +399,7 @@ fn run(cli: Cli) -> Result<Value, Error> {
     let project = cli.project.as_deref();
     let mut filter = None;
     let request = match cli.command {
+        Command::Guide => return Ok(json!({"guide":ROOT_HELP})),
         Command::Check(c) => return check::run(project, configured, c).map_err(scene_error),
         Command::View(c) => return coatings::view(project, configured, c).map_err(scene_error),
         Command::Draw(c) => return draw::run(project, configured, c).map_err(scene_error),
@@ -576,6 +584,10 @@ fn print_layer(row: &Value) {
 fn output(value: &Value, json_output: bool) {
     if json_output {
         println!("{value}");
+        return;
+    }
+    if let Some(guide) = value["guide"].as_str() {
+        println!("{guide}");
         return;
     }
     if value.get("undo").is_some() && value.get("redo").is_some() {
@@ -764,7 +776,9 @@ fn brief(mut value: Value, projected: bool) -> Value {
             trim(row, &["id", "name", "materials"]);
         }
     }
-    if value.get("drawn").is_some() && value.get("reports").is_some() {
+    if value.get("drawn").is_some()
+        && (value.get("reports").is_some() || value.get("confirmed").is_some())
+    {
         value["drawnCount"] = json!(value["drawn"].as_array().map_or(0, Vec::len));
         value.as_object_mut().unwrap().remove("drawn");
     }

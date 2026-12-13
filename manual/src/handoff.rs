@@ -185,7 +185,7 @@ pub fn retest_chart(en: bool) -> String {
     html
 }
 
-const VIEWS: [&str; 4] = ["hero", "right", "left", "detail"];
+pub(super) const VIEWS: [&str; 4] = ["hero", "right", "left", "detail"];
 const REVISION: (&str, [(u32, u32); 2]) = ("H01-R", [(573423, 118), (481379, 116)]);
 
 pub fn copy_gallery(assets: &Path) {
@@ -196,6 +196,9 @@ pub fn copy_gallery(assets: &Path) {
         fs::copy(Path::new("screens/handoff").join(&name), dest.join(&name))
             .unwrap_or_else(|e| panic!("Gallery asset {name}: {e}"));
     };
+    for name in super::paired::images() {
+        copy(name);
+    }
     for (id, _) in RETESTS {
         for view in VIEWS {
             copy(format!("{id}-A-retest-{view}.jpg"));
@@ -217,6 +220,7 @@ pub fn gallery(en: bool) -> String {
     let t = |zh, eng| if en { eng } else { zh };
     let plan: Value = serde_json::from_str(include_str!("../handoff-v1.json")).unwrap();
     let mut thumbs = String::new();
+    let rounds = super::paired::thumbs(en);
     let mut first = String::new();
     for (idx, (id, [a, b])) in DRAFTS.iter().chain([&REVISION]).enumerate() {
         let (label, title, tone) = if *id == REVISION.0 {
@@ -261,10 +265,14 @@ pub fn gallery(en: bool) -> String {
     let mut plates = String::new();
     for (side, app) in [("A", "Arachne CLI"), ("B", "Blender MCP")] {
         let src = format!("assets/handoff/H01-{side}-hero.jpg");
-        write!(plates,r#"<figure><figcaption><strong>{app}</strong><a download href="{src}">{} ↗</a></figcaption><button class="expand"><img width="1024" height="768" src="{src}" alt="H01 · {app}"></button><small></small></figure>"#,t("下载","Download")).unwrap();
+        write!(plates,r#"<figure><figcaption><strong>{app}</strong><a download href="{src}">{} ↗</a></figcaption><button class="expand"><img width="1024" height="768" src="{src}" alt="H01 · {app}"></button><div class="no-file" hidden>{}</div><small></small></figure>"#,t("下载","Download"),t("未收到工程，无法生成对比图","No project returned. No image available.")).unwrap();
     }
     format!(
         r#"<div class="livery" data-tone="ice">
+    <div class="switches batches" role="group" aria-label="{}">
+      <button data-batch="pilot" aria-pressed="true">{}</button>
+      <button data-batch="paired" aria-pressed="false">{}</button>
+    </div>
     <div class="livery-head"><strong aria-live="polite">{first}</strong>
     <div><button data-step="-1" aria-label="{}">‹</button><span>1 / 9</span><button data-step="1" aria-label="{}">›</button></div></div>
     <div class="livery-tools">
@@ -276,7 +284,11 @@ pub fn gallery(en: bool) -> String {
       <button data-mode="retest" aria-pressed="false" hidden>{}</button>
       <button data-mode="compare" aria-pressed="false" hidden>{}</button>
     </div></div>
-    <div class="plates">{plates}</div><div class="pairs">{thumbs}</div></div>"#,
+    <div class="plates">{plates}</div><div class="pairs">{thumbs}</div>
+    <div class="pairs rounds" hidden>{rounds}</div></div>"#,
+        t("实验批次", "Study"),
+        t("原实验与改稿", "Pilot and edits"),
+        t("双端三轮复测", "Three paired rounds"),
         t("上一组", "Previous pair"),
         t("下一组", "Next pair"),
         t("视角", "View"),

@@ -269,3 +269,70 @@ test('M-01 guides and mixed drawing share named regions and a single undo step',
   assert.equal(bad.status,6);
   assert.equal(JSON.parse(bad.stdout).checks.panel.text.actual,'A12');
 });
+
+test('M-01 trial sheets stay private until the reviewed batch is confirmed',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arachne-cli-trial-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const env={ARACHNE_DATA_DIR:path.join(dir,'data'),ARACHNE_USER_DATA_DIR:path.join(dir,'home'),ARACHNE_ALLOW_EXTERNAL_DATA:'1'};
+  const call=(...args)=>{
+    const r=runCli([...args,'--json'],env);
+    assert.equal(r.status,0,r.stderr||r.stdout);
+    return JSON.parse(r.stdout);
+  };
+  const guide=call('guide').guide;
+  for(const arg of ['--preview','--replace-preview','--confirm','--check','project save'])assert.ok(guide.includes(arg));
+  const source=path.resolve(import.meta.dirname,'../../../examples/m01/M-01.arcd');
+  const {project,revision}=call('project','open',source);
+  const projectDir=path.join(env.ARACHNE_DATA_DIR,'projects',project);
+  const regionFile=path.join(dir,'regions.json'),file=path.join(dir,'layers.json');
+  await fs.writeFile(regionFile,JSON.stringify({material:'Porcelain',regions:{panel:[.63,.24,.76,.39]}}));
+  const draw=['draw','--project',project,'--regions',regionFile,'--from',file];
+  const preview=path.join(dir,'trial.png'),proof=path.join(dir,'proof.png');
+  const trial=['--preview',preview,'--views','left,hero','--tile','256','--brief'];
+  const state=async()=>({
+    history:call('project','history','--project',project),
+    assets:(await fs.readdir(path.join(projectDir,'assets'))).sort(),
+    stages:(await fs.readdir(projectDir)).filter(n=>n.startsWith('.file-import-')),
+    layers:call('material','layers','--slot','Porcelain','--project',project,'--fields','id,name,color,content','--brief')
+  });
+  const before=await state();
+  const draft=[
+    {region:'panel',name:'Base',rect:[0,0,1,1],color:'#142333',roughness:.8},
+    {region:'panel',name:'Band',rect:[.1,.7,.9,.9],color:'#60d9c5'},
+    {region:'panel',text:'A12',fit:[.1,.1,.9,.6],font:'plexMono',weight:700,tracking:4,color:'#ffffff'}
+  ];
+  const write=()=>fs.writeFile(file,JSON.stringify(draft));
+  await write();
+  const first=call(...draw,...trial);
+  assert.equal(first.revision,revision);
+  assert.equal(first.committed,false);
+  assert.match(first.confirm,/^[0-9a-f]{32}$/);
+  const original=await fs.readFile(preview);
+  assert.equal(original.readUInt32BE(16),512);
+  assert.equal(runCli([...draw,...trial],env).status,4);
+  assert.equal(runCli([...draw,...trial,'--check'],env).status,2);
+  assert.equal(runCli([...draw,...trial,'--confirm',first.confirm],env).status,2);
+  draft[2].font='wrong-font';
+  await write();
+  assert.notEqual(runCli([...draw,...trial,'--replace-preview'],env).status,0);
+  assert.deepEqual(await fs.readFile(preview),original);
+  draft[2].font='plexMono';
+  draft[2].text='B46';
+  draft[0].color='#a32253';
+  await write();
+  const last=call(...draw,...trial,'--replace-preview');
+  assert.notEqual(last.confirm,first.confirm);
+  assert.notDeepEqual(await fs.readFile(preview),original);
+  assert.equal(runCli([...draw,'--confirm',first.confirm],env).status,4);
+  assert.deepEqual(await state(),before);
+  const saved=call(...draw,'--confirm',last.confirm,'--check','--size','both','--text','panel=B46','--brief');
+  assert.equal(saved.passed,true,JSON.stringify(saved));
+  assert.equal(saved.drawnCount,3);
+  assert.equal(saved.revision,revision+1);
+  assert.equal(saved.confirmed,true);
+  assert.equal(runCli([...draw,'--confirm',last.confirm],env).status,4);
+  call('view','--project',project,'--views','left,hero','--size','256','--output',proof);
+  assert.deepEqual(await fs.readFile(proof),await fs.readFile(preview));
+  call('project','undo','--project',project);
+  assert.deepEqual((await state()).layers.layers,before.layers.layers);
+});

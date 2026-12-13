@@ -192,6 +192,65 @@
       "onFailure": [
         "Exit 6 retains the committed batch. Inspect the report before undoing or editing."
       ]
+    },
+    {
+      "id": "agentGuide",
+      "development": true,
+      "command": "arachne guide --json",
+      "requires": [],
+      "verify": [
+        "guide"
+      ]
+    },
+    {
+      "id": "trialDraw",
+      "development": true,
+      "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --preview draft.png --brief",
+      "requires": [
+        "Fresh M-01 working project",
+        "regions.json and layers.json from the CLI guide",
+        "Unused PNG path"
+      ],
+      "verify": [
+        "committed",
+        "revision",
+        "preview",
+        "confirm",
+        "layerCount"
+      ]
+    },
+    {
+      "id": "replaceTrial",
+      "development": true,
+      "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --preview draft.png --replace-preview --brief",
+      "requires": [
+        "Same project and adjusted drawing inputs",
+        "Permission to replace draft.png"
+      ],
+      "verify": [
+        "committed",
+        "preview",
+        "confirm"
+      ]
+    },
+    {
+      "id": "confirmTrial",
+      "development": true,
+      "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --confirm TOKEN --check --size both --color \"#60d9c5\" --count panel=1 --text panel=A12 --brief",
+      "requires": [
+        "TOKEN from the latest matching trial",
+        "Same project and drawing inputs"
+      ],
+      "verify": [
+        "confirmed",
+        "revision",
+        "drawnCount",
+        "passed",
+        "reports[].protectedPixelsChanged"
+      ],
+      "onFailure": [
+        "On a stale code, review changes and preview again. Exit 6 indicates the batch was committed, inspect the check results before retrying."
+      ]
     }
   ]
 }

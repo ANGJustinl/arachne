@@ -4,9 +4,27 @@
 
 ## Compare the liveries
 
-Select an image to enlarge it. Choose H01 to compare drafts with revisions. In H06 and H07, compare the CLI rerun with the original CLI or Blender MCP draft. Use the left and right arrow keys to change pairs and 1–4 to change views. All images share Blender Cycles cameras, lighting and exposure. CLI renders use 2048 px textures exported from the native projects.
+Select “Three paired rounds” to see the submitted drafts with cached input excluded. “Pilot and edits” shows the earlier work with cache hits included.
 
-## Draft tokens and time
+Select an image to enlarge it. In the pilot, H01 compares drafts with revisions and H06 and H07 include a CLI-only rerun. Use the left and right arrow keys to change pairs and 1–4 to change views. All images share Blender Cycles cameras, lighting and exposure. CLI renders use 2048 px textures exported from the native projects.
+
+## H06 and H07 · Three paired rounds
+
+**Arachne used fewer uncached tokens in all six pairs.** The two model medians sum to 65,669 for Arachne and 139,727 for Blender MCP, a 53.0% reduction. The test covers one brief. The designs have yet to be reviewed blind.
+
+**Files delivered**　Arachne returned six projects and Blender returned five. Blender crashed in H07 round 2. Its 46,670 tokens count and the session was never replaced. Summing only the five pairs with both projects, Arachne used 198,787 tokens and Blender MCP used 338,555, a 41.3% reduction.
+
+**Method**　H06 and H07 used different models on the same M-01 night patrol brief. Each model ran three times per workflow, alternating which went first. All 12 sessions started fresh with a neutral project open and had 20 minutes. Setup time is separate. Usage equals input minus cached input plus output, including help, previews, checks and retries. Percentages use Blender MCP as the baseline.
+
+**Project checks**　All 11 projects reopened. The six CLI drafts used 25 trial previews and one confirmed batch each. All six passed 2K and 4K protection checks, independent color changes to eight marks, edits to both IDs and undo. In supplemental tests on Blender copies, one control changed all eight marks together in H06 round 1. H07 round 3 lacked a T glyph, so we could only verify N-94 in place of N-08. The other ten projects supported T-94.
+
+The full acceptance procedures differ across workflows. We changed both IDs together. No fresh session took over a revision. These results cannot establish equal-quality costs or isolate the effect of either protocol.
+
+Click a round to inspect the matching views. Earlier results below are separate.
+
+[Download this protocol](assets/paired-v5.json) · [Individual usage and project hashes](assets/paired-receipts.json)
+
+## Pilot · Draft tokens and time
 
 **The pilot ended early on 13 December 2026.** Each workflow delivered eight drafts. Two revisions were submitted. A connection failure required a rerun of the fourth pair. Only the rerun counts. One revision was interrupted at cutoff and excluded.
 
@@ -14,7 +32,7 @@ Across eight drafts per workflow, Arachne CLI used 10,241,933 tokens and Blender
 
 [Run settings and SHA-256 hashes](assets/handoff-freeze-v1.json) · [Download the Chinese prompts and pairing schedule](assets/handoff-v1.json) · [Previous results](benchmark.html)
 
-## H06 and H07 · CLI retest
+## Pilot · H06 and H07 CLI retest
 
 **Together, the two drafts used 29.9% fewer tokens and took 43.9% less time than the original CLI runs.** The new total of 2,111,328 tokens was 19.0% above the original Blender MCP total for these pairs. Excluding cached input gives 122,208 for the new CLI and 84,340 for the original MCP. Bar lengths include cached input.
 

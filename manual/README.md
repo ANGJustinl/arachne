@@ -30,3 +30,5 @@ python3 -m http.server 8784 --bind 127.0.0.1 --directory public
 [中文实验页](https://avroracl.github.io/arachne/benchmark.html) 和[英文实验页](https://avroracl.github.io/arachne/en/benchmark.html) 由同一份数据生成。运行 `cargo test --locked` 检查配对、失败与负节省率，再按上方步骤构建。
 
 `study-20261204.json` 保存按冻结顺序排列的历史样本。每条记录的 `requests` 按文件开头的 `request_columns` 排列，构建时逐列相加核对。编号后缀 A 为 CLI，B 为 MCP。`pair_eligible` 记录入口合规性，独立于验收结果 `passed`。Q6 的 `material_scores` 按评审顺序记录两次材质辨识度评分。新批次应使用独立文件，保留原始失败记录。公开数据只包含实验配置、验收与用量，勿提交会话标识、个人路径或对话原文。
+
+[H06、H07 复测](https://avroracl.github.io/arachne/handoff.html#paired) 使用 `paired-v5.json` 的顺序和 `paired-receipts.json` 的逐次用量。每端按模型取三次中位数，再相加。默认扣除缓存输入，输出中已经包含推理用量。图表的差异为相对 Blender MCP 的增减百分比，负值表示 CLI 较低。缺少回执时保留该轮，相关中位数和合计显示为破折号。原实验和早期仅复测 CLI 的记录单列。

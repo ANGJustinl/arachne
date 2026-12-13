@@ -114,3 +114,28 @@ Save the following as `layers.json`. Named regions use local coordinates and sna
 Mixed drawing targets the primary slot. Edit layers individually or undo the batch in one step. Invalid parameters prevent submission. Checks run after submission. A failed check returns exit code 6 and keeps the draft for review or undo. Use `--size both` to check 2K and 4K from the same image. With checks enabled, `--brief` reports the number of added layers and expands failures. Use `--json` for all layer IDs.
 
 Use `material layers --fields id,content,color,editable` to check whether label text or fill color is editable. Reposition and adjust spacing with `text set --layer-id LAYER_ID --regions regions.json --region panel --fit 0.1,0.1,0.9,0.6 --tracking -4`. Tracking accepts -64 through 256.
+
+## Preview a batch before committing
+
+Use the previous section’s `regions.json` and `layers.json` on a fresh working copy. Reuse the project ID if the file is already open.
+
+{{agentGuide}}
+
+Check orientation with a direction guide. List the full stack in one file from bottom to top. Trial sheets support the primary material of registered GLB projects.
+
+{{trialDraw}}
+
+Inspect `draft.png`. The receipt says `committed: false`. The revision, layers and undo history stay unchanged. Choose angles with `--views left,right,hero` and set the pixel size of each tile with `--tile 768`. The sheet uses a 512 px color map to check layout and orientation.
+
+Edit the layer file. Pick a new filename or explicitly replace the previous preview. A failed trial leaves the earlier image intact.
+
+{{replaceTrial}}
+
+Replace `TOKEN` with the latest receipt’s `confirm` value. Use the same drawing inputs and commit once.
+
+{{confirmTrial}}
+
+- `--check` compares the new batch with the state immediately before the commit. To check against the original project, use `--baseline BASE_ID` instead.
+- Exit 4 reports a conflict or an existing output. If the confirmation code no longer matches, check the project, revision and drawing inputs, then preview again.
+- Exit 6 means the batch was committed and failed a check. Review the failures and history before undoing the entire batch in one step.
+- Use `project save` after confirming. Trial sheets require no save or undo.

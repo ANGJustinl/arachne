@@ -286,8 +286,32 @@ impl PaintSession {
         Ok(doc)
     }
 
-    pub fn proof_views(&self) -> Result<arachne_paint::ProofViews> {
-        arachne_paint::ProofViews::open(&self.document()?)
+    pub fn proof_sheet(
+        &self,
+        draft: Option<(&str, &[Value])>,
+    ) -> Result<arachne_paint::ProofViews> {
+        let doc = self.document()?;
+        let mut sheet = arachne_paint::ProofViews::open(&doc)?;
+        let mut slots = preview_slots(doc, self.revision)?;
+        if let Some((slot, operations)) = draft {
+            if slot != slots[0] {
+                return Err(super::Error::new("usage", "试绘支持主材质槽，请先选择主槽").into());
+            }
+            let body = json!({"revision":self.revision,"operations":operations,"textureSet":slot});
+            let frame = match &self.service {
+                PaintService::Desktop(client) => client.post_preview(&self.id, &body)?,
+                PaintService::Offline { data, .. } => pipe_bytes(
+                    offline_command(data)?,
+                    &json!({"id":self.id,"drawPreview":body}),
+                )?,
+            };
+            sheet.texture(slot, &frame)?;
+            slots.remove(0);
+        }
+        if !slots.is_empty() {
+            self.previews(&slots, 512, |slot, frame| sheet.texture(slot, frame))?;
+        }
+        Ok(sheet)
     }
 
     pub fn ensure_capacity(&self, slot: Option<&str>, needed: usize) -> Result<()> {

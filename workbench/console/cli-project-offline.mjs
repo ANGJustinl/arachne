@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {DATA,read} from './store.mjs';
-import {restorePaint,runPaintCommands,importPreparedPaint,savePaintText,textureSetDocument,livePaintInput} from './paint.mjs';
+import {restorePaint,runPaintCommands,previewDrawing,importPreparedPaint,savePaintText,textureSetDocument,livePaintInput} from './paint.mjs';
 import {preparePaintGeometry} from './project-model.mjs';
 import {livePaint,stopLivePaint} from './paint-live.mjs';
 import {editRegisteredParts} from './cli-part-edit.mjs';
@@ -27,6 +27,9 @@ async function execute(){
   }else if(request.meshEdit){
     const {editProjectMesh}=await import('./mesh-edit.mjs');
     console.log(JSON.stringify(await editProjectMesh(read(request.id),request.meshEdit)));
+  }else if(request.drawPreview){
+    try{process.stdout.write(await previewDrawing(read(request.id),request.drawPreview));}
+    finally{stopLivePaint();}
   }else if(request.commands){
     console.log(JSON.stringify(await runPaintCommands(read(request.id),request.commands,{receipt:true})));
   }else if(request.preview){

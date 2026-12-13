@@ -8,7 +8,7 @@ import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
 import {modelUploadLimit,planFileUpload} from './public/uv-selection-geometry.mjs';
 import {stageMultipartUpload,stageRawUpload} from './file-upload.mjs';
 import {saveProjectModel,preparePaintGeometry,prepareModelGeometry,modelGeometryStatus,modelGeometryLog,stopModelGeometry} from './project-model.mjs';
-import {runPaintCommands,textureSetDocument,placeSourceMark,PAINT,createPaint,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb} from './paint.mjs';
+import {runPaintCommands,previewDrawing,textureSetDocument,placeSourceMark,PAINT,createPaint,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb} from './paint.mjs';
 import {livePaint,liveUvGuide,stopLivePaint,tryCoveragePreview} from './paint-live.mjs';
 import {assetPreview} from './asset-preview.mjs';
 import {resolvePaintRenderSettings} from './render-options.mjs';
@@ -409,7 +409,7 @@ const server=http.createServer(async(req,res)=>{
       }
       send(res,200,travel(id,head.value,operation,paintInput.steps,url.searchParams.get('receipt')==='1'));return;
     }
-    const livePreview=paintWrite&&(operation==='image-live'||operation==='live');
+    const livePreview=paintWrite&&(operation==='image-live'||operation==='live'||operation==='draw-preview');
     const passiveView=req.method==='GET'&&(action==='viewport'||action==='jobs');
     const view=livePreview||passiveView?readPreviewProject(id):null;
     const version=livePreview?view.version:paintWrite&&deferredPaintReplies.has(operation)?projectFileVersion(id):null;
@@ -463,6 +463,13 @@ const server=http.createServer(async(req,res)=>{
         res.on('close',()=>{if(!res.writableEnded)controller.abort();});
         const result=await placeSourceMark(doc,b,{signal:controller.signal});
         if(!res.destroyed)send(res,200,result);return;
+      }
+      if(operation==='draw-preview'){
+        const pixels=await previewDrawing(doc,b);
+        if(res.destroyed)return;
+        if(!paintRevisionMatches(doc,version)){send(res,409,{error:'试绘期间工程修订已变化'});return;}
+        res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store'});
+        res.end(pixels);return;
       }
       if(operation==='commands'){
         send(res,200,await runPaintCommands(doc,b,{deferred:true,receipt:url.searchParams.get('receipt')==='1'}));

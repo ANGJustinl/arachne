@@ -2,11 +2,11 @@
 
 **Which workflow used fewer tokens to get the job right?** In the December 4, 2026 study the CLI used fewer tokens to locate a layer, edit one material and model to specification. It failed all four lens revisions. The evidence supports savings on specific tasks only.
 
-These results describe a pre-release build. The new study below has yet to run on 0.1.0 or the development build.
+This page preserves the six pre-release tasks. The subsequent M-01 livery study uses a separate brief and scoring method.
 
 [Lens rework retest](#s5) · Direct edits passed on all four full project copies.
 
-[New study design · Livery handoff](handoff.html)
+[Compare M-01 designs](handoff.html) · [Three paired rounds of H06 and H07](handoff.html#paired)
 
 ## Six tasks
 
@@ -35,7 +35,7 @@ The same Mac and model (logged as `gpt-6.2-sol`, medium) ran all trials with Ble
 2. Read each request using `request_columns`. Total tokens equal input plus output, including repeated context. Cached tokens are part of input and reasoning tokens are part of output. Count each once. Sessions may share cached prefixes. Token counts alone do not establish monetary savings.
 3. A denotes Arachne CLI and B denotes Blender MCP. For totals and outputs separately, calculate `(1 − A ÷ B) × 100%` within each pair, then take the median per task. At most four pairs per task support descriptive results only. Comparing different hosts with one model cannot isolate protocol effects.
 
-## New study · Livery handoff
+## M-01 livery handoff
 
 **One agent designs a livery. A fresh agent revises it using only the project.** Compare the finished work, continued editability and tokens per accepted delivery.
 
