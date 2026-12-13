@@ -1,14 +1,14 @@
 # 工作台操作编排 v1
 
-## 先试一次
+## AI 执行入口
 
-打开 M-01 **副本**，选择「窗口 → 操作编排」，导入 [m01.json](../examples/ui/m01.json)，点击「回放」。打开「教学」会显示指针、反馈、数字渐变和字幕。关闭「教学」可快速执行同一份脚本。Esc 可中止后续步骤。脚本通过当前工作台实际修改工程，停止不会回滚已完成的操作。
+智能体先运行 `arachne ui guide --json`，直接读取[教学模式手册](../manual/zh/teaching.md)和可运行的 example 对象。普通工作台没有录制面板，也不会连接控制通道。需要视频时用下方隔离运行器和 [M-01 示例](../examples/ui/m01.json)。
 
 试试 [M-01 笔触与拖拽示例](../examples/ui/m01-gestures.json)。它从仓库里的初始 M-01 开始，拖动时间轴与关键帧，在机身绘制蓝色材质笔触和洋红色 UDIM 笔触，分别检查并撤销修改。实际写入会增加工程修订号，演示结束后会保留视角和工具设置。
 
-## 录自己的操作
+## 轨迹采集
 
-准备好工程与目标图层，点「录制」，画一笔或拖动控件，松开并等保存完成后点「停止录制 → 存脚本」。录制器还会记录已登记控件、视口姿态和撤销快捷键。请检查停止时的警告。
+经操作者同意，在专用协作页通过 CLI 的 record 和 stop 采集已登记控件、笔触、视角与拖拽。检查返回的 warnings，回放前恢复初始状态。
 
 | 操作 | 回放依据 |
 | --- | --- |
@@ -20,22 +20,19 @@
 
 在相同初始工程上回放。目标图层和物体要存在、可用，UDIM 要处于相同的材质槽、通道和分辨率。在脚本里新建材质层时，录制器用 bind 把原 ID 对应到本次新层的 ID。已有图像文档、图层和关键帧依赖原 ID 或轨道。外部文件拖入、批量图层排序、编辑模式顶点拖动、UV 编辑器笔触、拾取、组合键选择和未登记的控件不保证录制，请分开处理。
 
-支持共享窗口和 VP8 编码的浏览器可用「录视频」，选择工作台标签或窗口。会重新执行一次教学并下载无声 WebM。请避免录入隐私信息。共享期间保持工作台在前台，保持窗口尺寸不变。若无该按钮，可使用下方隔离运行器。
+## 从 CLI 驱动专用工作台
 
-## 从 CLI 驱动当前工作台
-
-在面板上点「连接 CLI」。每个工程只允许一个页面接管。用 query 返回的工程修订号替换 N，用实际工程 ID 替换 ID。开发环境可追加 --data-dir 指定运行中服务的数据目录。
+先执行 `arachne ui connect --project ID --json`，在本机新标签页打开返回的 url。链接仅可使用一次，120 秒失效。每个工程只允许一个协作页。用 query 返回的工程修订号替换 N，用实际工程 ID 替换 ID。开发环境可追加 --data-dir 指定运行中服务的数据目录。
 
 ```sh
 arachne ui query --project ID --prefix workspace. --json
 arachne ui record --project ID --json
 arachne ui stop --project ID --output my-flow.json --json
 arachne ui run --project ID --from my-flow.json --if-revision N --teach --speed 1.25 --json
-arachne ui cancel --project ID --json
-arachne ui resume --project ID --json
+arachne ui disconnect --project ID --json
 ```
 
-不加 --teach 时默认快速执行。速度范围 0.1 到 8，只影响教学动作与字幕。关闭面板、切换工程或断开页面会断开连接。信任边界是本机用户，连接期间本机程序可向此工程提交操作。脚本不接受任意 JavaScript、选择器、文件路径或屏幕坐标。导入只做解析，请先检查来源与内容。
+不加 --teach 时默认快速执行。速度范围 0.1 到 8，只影响教学动作与字幕。刷新、切换工程或关闭页面会断开连接。信任边界是本机用户，连接期间本机程序可向此工程提交操作。脚本不接受任意 JavaScript、选择器、文件路径或屏幕坐标。执行前请检查来源与内容。
 
 ## 脚本
 
@@ -66,7 +63,7 @@ arachne ui resume --project ID --json
 
 query 只列当前可见的已登记控件。常用前缀有 workspace.、texture.、material.、image.、scene.、viewport.、timeline.、motion. 和 history.。例如 workspace.material、texture.size、material.opacity.图层ID、scene.object.物体ID、viewport.overlays、timeline.frame。动态面板需要先打开再查询。history.undo 和 history.redo 会自动打开菜单。
 
-脚本按顺序执行，每次重新定位目标并等待工作台的写入队列。返回 trace、checkpoints 和首个失败步骤，断言失败附带 observed。执行失败时 CLI 返回非零。若 canResume 为真，排除原因后可以点「继续」或执行 resume。仅同一会话、同一工程修订及工作区可从失败步骤继续。已发出但结果不确定的操作、中止和断线不会自动重试。检查点是观察记录，不能恢复工程文件。需要可重复的初始状态时，每次从同一个归档恢复副本。
+脚本按顺序执行，每次重新定位目标并等待工作台的写入队列。返回 trace、checkpoints 和首个失败步骤，断言失败附带 observed。执行失败时 CLI 返回非零。若 canResume 为真，排除原因后可执行 `arachne ui resume --project ID --json`。仅同一会话、同一工程修订及工作区可从失败步骤继续。已发出但结果不确定的操作、中止和断线不会自动重试。用 Esc 或 `arachne ui cancel --project ID --json` 中止。检查点是观察记录，不能恢复工程文件。需要可重复的初始状态时，每次从同一个归档恢复副本。
 
 ## 测试、录制和故障现场
 

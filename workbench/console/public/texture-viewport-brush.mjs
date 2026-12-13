@@ -89,7 +89,7 @@ export function viewportBrush({bridge,button,diameter,status,read,run}){
     s.canvas.remove();status.textContent='已取消笔触';
   }
   function escape(event){
-    if(event.key!=='Escape'||!active()||playingGestures)return;
+    if(event.key!=='Escape'||!active()||playingGestures||recordedGesture)return;
     event.preventDefault();event.stopImmediatePropagation();
     if(stroke)cancel();else disarm(false);
   }

@@ -177,15 +177,22 @@
 
 界面显示已经提交的修改。批量绘制按一次提交显示，定位最后一层。连续命令以最新修订为准。查询、试绘、失败的命令和其他工程的操作不会带走当前视角。
 
-## 录制与回放工作台操作
+## AI 教学模式
 
-在「窗口 → 操作编排」点「录制」，完成操作后点「停止录制 → 存脚本」。导入脚本后即可回放。打开「教学」能看到指针、高亮和字幕。Esc 中止后续步骤，已执行的修改会保留，建议用工程副本练习。可录制二维图像、三维材质和 UDIM 笔触，以及物体变换、图像移动、单层排序、数值、时间轴和关键帧拖动。回放前请恢复相同的初始工程。试试 [M-01 笔触与拖拽示例](https://github.com/AvroraCL/arachne/blob/main/examples/ui/m01-gestures.json)。
+阅读 [AI 教学模式](teaching.html)，或让智能体离线读取同一份说明和可执行示例。
 
-点「连接 CLI」后，智能体可以查询和操作当前工程。关闭面板即断开。
+{{uiGuide}}
 
-```sh
-arachne ui query --project ID --json
-arachne ui run --project ID --from m01.json --teach --json
-```
+{{uiConnect}}
 
-查看 [M-01 示例脚本](https://github.com/AvroraCL/arachne/blob/main/examples/ui/m01.json) 和 [脚本、视频及测试说明](https://github.com/AvroraCL/arachne/blob/main/docs/ui-flow.md)。
+在本机新标签页打开返回的一次性链接，保持前台。
+
+{{uiQuery}}
+
+核对工程与修订后，将 example 保存为 demo.json，在 M-01 副本运行。
+
+{{uiTeach}}
+
+核对回执，结束协作。
+
+{{uiDisconnect}}

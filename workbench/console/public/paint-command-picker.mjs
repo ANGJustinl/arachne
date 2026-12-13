@@ -32,7 +32,6 @@ const commands=[
   {area:'modeling',name:'切换到建模',group:'工作区',keys:'modeling'},
   {area:'material',name:'切换到材质',group:'工作区',keys:'涂装 material'},
   {area:'drawing',name:'切换到绘制',group:'工作区',keys:'绘图画布 drawing paint'},
-  {target:'open-ui-flow',name:'操作编排',group:'窗口',keys:'ui flow record replay 录制 回放 教学'},
   {target:'open-workspace-layouts',name:'工作区布局',group:'窗口',keys:'布局导入导出 workspace layout'},
   {target:'open-settings',name:'设置',group:'应用',keys:'偏好 preferences settings'},
 ];

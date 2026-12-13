@@ -3059,7 +3059,7 @@ async function load(id,{initialLayer,restoring=false}={}){
   setTextPlacement(false);
   clearTimeout(autoTimer);
   liveView.clear();
-  uiFlow?.close();
+  uiFlow?.close();uiFlow=null;
   doc=next;materialSlot=doc.textureSetName?{base:doc.paint.base}:null;projectGeneration++;snapshotTag=null;projectSaveErrors.delete(id);cliFollow.open(names);
   setLayerSearch(false,false);
   pendingBackupId=null;
@@ -4729,15 +4729,6 @@ $('inspect-channel').onclick=()=>{
   if(inspectChannel&&view==='uv')showView('split');
   else void renderTexture();
 };
-$('open-ui-flow').onclick=async()=>{
-  $('window-menu').open=false;
-  if(!doc){$('status').textContent='请先打开工程';return;}
-  const {mountFlow}=await import('./ui-session.mjs');
-  uiFlow??=mountFlow({areas:areaSystem.areas,read:()=>projectDocument(doc),
-    busy:()=>writingProject()||checkpointSaving||areaSystem.strokeSaveStatus().some(item=>item.pending),
-    layerSelection:()=>[...selection],previewPending:areaSystem.previewPending,editing:hasActiveEdits,queue:()=>lightRunQueue,project:areaSystem.project});
-  uiFlow.open();
-};
 if(areaSystem)setupWorkspaceLayouts({areas:areaSystem.areas,canOpen:canOpenProjectDialog});
 const welcome=setupProjectWelcome({list:projects,open:(id,error)=>run(()=>load(id),error),
   current:()=>doc,canOpen:canOpenProjectDialog,newProject:newProjectFromTemplate});
@@ -4755,6 +4746,10 @@ taskMonitor=setupTaskMonitor({project:()=>doc,jobs:()=>jobs,busy:()=>busy,canOpe
 });
 const rememberedWorkbench=restoreWorkbenchSession();
 const launchParams=new URLSearchParams(location.search);
+// Only a CLI-issued launch link opts this page into agent control.
+// load() replaces the URL. Never keep the ticket in history or preferences.
+const agentTicket=/^#agent=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
+if(agentTicket)history.replaceState(null,'',location.pathname+location.search);
 await run(async()=>{
   const id=launchParams.has('project')?launchParams.get('project'):rememberedWorkbench.projectId||launchParams.get('starter');
   let problem='';
@@ -4776,6 +4771,16 @@ else if(!launchParams.has('project')||launchParams.get('welcome')==='1')welcome.
 const requestedArea=preferences.startupArea==='last'?rememberedWorkbench.workArea:preferences.startupArea;
 if(!areaSystem&&doc&&Object.hasOwn(areaViews,requestedArea))selectWorkArea(requestedArea);
 areaSystem?.sync();
+if(agentTicket&&areaSystem&&doc?.id===launchParams.get('project')){
+  const generation=projectGeneration;
+  try{
+    const {connectFlow}=await import('./ui-session.mjs');
+    if(generation===projectGeneration)uiFlow=connectFlow({areas:areaSystem.areas,read:()=>projectDocument(doc),
+      busy:()=>writingProject()||checkpointSaving||areaSystem.strokeSaveStatus().some(item=>item.pending),
+      layerSelection:()=>[...selection],previewPending:areaSystem.previewPending,editing:hasActiveEdits,
+      queue:()=>lightRunQueue,project:areaSystem.project},agentTicket);
+  }catch(error){workbenchStatus.textContent=error.message;}
+}
 async function pollProject(){
   if(document.hidden||!doc||busy||polling)return;
   if(cliFollow.defer())return;

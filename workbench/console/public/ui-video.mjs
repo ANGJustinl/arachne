@@ -36,35 +36,3 @@ export async function lessonEncoder(width,height,fps=24){
     }
   };
 }
-
-// This path can only be entered from the local Export button. Scripts and CLI
-// cannot request screen sharing. The isolated runner captures just its own tab.
-export async function captureLesson(stream,play){
-  const video=document.createElement('video');video.muted=true;video.srcObject=stream;
-  let encoder,id,error,ended=false;
-  const track=stream.getVideoTracks()[0];
-  try{
-    await video.play();
-    const {videoWidth:w,videoHeight:h}=video;
-    encoder=await lessonEncoder(w,h);
-    const start=performance.now();
-    async function frame(){
-      try{
-        if(video.videoWidth!==w||video.videoHeight!==h)throw Error('录制中画面尺寸已变化');
-        await encoder.add(video,performance.now()-start);
-        if(!ended)id=video.requestVideoFrameCallback(frame);
-      }catch(e){error=e;}
-    }
-    await frame();
-    if(error)throw error;
-    const result=await play();
-    ended=true;video.cancelVideoFrameCallback(id);
-    if(!result.passed)return result;
-    if(error||track.readyState==='ended')throw error||Error('屏幕共享已中止');
-    await encoder.finish();
-    return result;
-  }finally{
-    ended=true;video.cancelVideoFrameCallback(id);encoder?.close();video.srcObject=null;
-    for(const t of stream.getTracks())t.stop();
-  }
-}

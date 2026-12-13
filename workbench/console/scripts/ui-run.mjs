@@ -33,7 +33,7 @@ const {port}=socket.address();await new Promise(resolve=>socket.close(resolve));
 const base='http://127.0.0.1:'+port;
 const child=spawn(process.execPath,['server.mjs','--port',String(port)],{cwd:root,stdio:['ignore','ignore','pipe'],windowsHide:true,
   env:{...process.env,ARACHNE_DATA_DIR:run.path,ARACHNE_ALLOW_EXTERNAL_DATA:'1'}});
-let browser,page,id,logs='',movie,report;
+let browser,page,id,invite,logs='',movie,report;
 const errors=[],shots=[];
 child.stderr.on('data',chunk=>logs=(logs+chunk).slice(-8000));
 const doc=async()=>await (await fetch(base+'/api/projects/'+id)).json();
@@ -92,12 +92,12 @@ async function setup(){
       if(await locator.count())await locator.blur();
     }
   });
-  await page.goto(base+'/paint.html?project='+id);
-  await page.locator('[data-area-mode="material"]:enabled').waitFor({timeout:30000});
-  await page.locator('#window-menu summary').click();
-  await page.locator('#open-ui-flow').click();
-  await page.locator('.flow-dock [data-link]').click();
-  await page.locator('.flow-dock output').filter({hasText:'CLI 已连接'}).waitFor();
+  invite=await invoke('connect');
+  if(!invite.passed||invite.project!==id||new URL(invite.url).origin!==base)throw Error('未取得本机协作链接');
+  await page.goto(invite.url);
+  await page.locator('.agent-status[data-state=ready]').waitFor({timeout:30000});
+  if(new URL(page.url()).hash||await page.locator('#open-ui-flow,.flow-dock').count())
+    throw Error('链接未清理或仍存在用户录制面板');
   const query=await invoke('query','--prefix','workspace.');
   if(query.controls?.length!==4)throw Error('工作区控件未就绪');
   return query.revision;
@@ -130,7 +130,7 @@ async function verify(){
   await fs.writeFile(probe,JSON.stringify({version:1,steps:[{op:'pause',ms:30000},
     {op:'set',target:'texture.diameter',value:99}]}));
   const playing=invoke('run','--from',probe);
-  await page.locator('.flow-dock').waitFor({state:'hidden'});
+  await page.locator('.agent-status[data-state=playing]').waitFor();
   const cancelled=await invoke('cancel');assert.ok(cancelled.requested);
   assert.equal((await playing).passed,false);
   assert.equal(await input.inputValue(),'38');
@@ -146,6 +146,17 @@ try{
   if((await doc()).revision!==report.final.revision)throw Error('工程回读失败');
   if(options.verify)await verify();
   if(options.gestures)report.gestures=await (await import('../tests/ui-gesture-integration.mjs')).verifyGestures({page,invoke,doc,out});
+  if(!(await invoke('disconnect')).disconnected)throw Error('未断开协作');
+  await page.locator('.agent-status').waitFor({state:'detached'});
+  if(options.verify){
+    const key=new URL(invite.url).hash.slice('#agent='.length);
+    const reuse=await fetch(base+'/api/projects/'+id+'/ui/connect?ticket='+key);
+    await reuse.body.cancel();
+    if(reuse.status!==403)throw Error('已用链接未失效');
+    await page.reload();
+    await page.locator('[data-area-mode="material"]:enabled').waitFor({timeout:30000});
+    if(await page.locator('.agent-status,#open-ui-flow,.flow-dock').count())throw Error('普通页面不应接入协作');
+  }
   if(errors.length)throw Error(errors.join(' · '));
   console.log('通过',report.trace.length,'步',report.checkpoints.length,'个检查点',out);
 }catch(e){

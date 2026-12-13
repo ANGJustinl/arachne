@@ -1,7 +1,12 @@
 // One opted-in page per project. Requests live only for the lifetime of both
 // connections. Never replay a mutation on EventSource reconnect.
 import {randomUUID} from 'node:crypto';
-const sessions=new Map();
+const sessions=new Map(),tickets=new Map();
+const ttl=120_000;
+function revoke(id){
+  clearTimeout(tickets.get(id)?.timer);
+  tickets.delete(id);
+}
 
 export async function uiChannel({req,res,id,operation,body,send}){
   const reject=(status,error)=>send(res,status,{error});
@@ -9,6 +14,10 @@ export async function uiChannel({req,res,id,operation,body,send}){
   const session=sessions.get(id);
   if(operation==='connect'&&req.method==='GET'){
     if(session)return reject(409,'另一个窗口已连接');
+    const ticket=tickets.get(id);
+    if(!ticket||ticket.expires<=Date.now()||new URL(req.url,'http://localhost').searchParams.get('ticket')!==ticket.value)
+      return reject(403,'协作链接无效或已过期');
+    revoke(id);
     const current={res,token:randomUUID()};
     sessions.set(id,current);
     res.once('close',()=>{
@@ -20,11 +29,28 @@ export async function uiChannel({req,res,id,operation,body,send}){
     return;
   }
   if(req.method!=='POST')return reject(405,'仅支持 POST');
-  if(!session)return reject(409,'请在此工程的「窗口 → 操作编排」中连接 CLI');
-  if(operation==='run'&&(req.headers.origin||req.headers['x-arachne-client']!=='arachne-cli'))
+  if(operation!=='result'&&(req.headers.origin||req.headers['x-arachne-client']!=='arachne-cli'))
     return reject(403,'仅供本机 CLI 调用');
   const data=await body(req,operation==='result'?4_000_000:1_200_000);
   if(sessions.get(id)!==session)return reject(409,'连接已变化');
+  if(operation==='invite'){
+    if(session)return reject(409,'已有 AI 工作台，请先查询或断开');
+    revoke(id);
+    const value=randomUUID(),timer=setTimeout(()=>revoke(id),ttl);
+    timer.unref();
+    tickets.set(id,{value,timer,expires:Date.now()+ttl});
+    send(res,200,{ticket:value,expiresInMs:ttl});return;
+  }
+  if(operation==='disconnect'){
+    if(session?.job)return reject(409,'请先取消正在执行的脚本并核对工程状态');
+    revoke(id);
+    if(session){
+      sessions.delete(id);
+      session.res.end('data: {"disconnect":true}\n\n');
+    }
+    send(res,200,{passed:true,project:id,disconnected:true});return;
+  }
+  if(!session)return reject(409,'请执行 arachne ui connect 并打开返回的本机链接');
   const emit=value=>session.res.write('data: '+JSON.stringify(value)+'\n\n');
   if(operation==='result'){
     if(data?.token!==session.token||!session.job||session.job.key!==data.key)return reject(409,'回执已失效');

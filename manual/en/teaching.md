@@ -1,0 +1,77 @@
+# AI teaching mode
+
+An agent guide for live demonstrations, video production and reproduction of UI actions. Use matching workbench and CLI builds from main. Release 0.1.0 lacks these commands. [Development Markdown](https://avroracl.github.io/arachne/next/en/teaching.md) · [Agent JSON](https://avroracl.github.io/arachne/next/en/teaching.json)
+
+{{development}}
+## Choose an execution mode
+
+- **Live collaboration.** Run `ui run --teach` in a dedicated workbench tab. The pointer, click rings, parameter transitions and captions accompany real actions. These can change the project.
+- **Video or tests.** Restore a project archive in the isolated runner. Add `--video` to capture the workbench. Omit it to check the same script at full speed. Never replay on a production project just to capture footage.
+- **Delivering artwork.** Use direct material, drawing or modeling commands. Follow Agent displays committed changes. Ordinary tabs do not accept UI scripts.
+
+Read this chapter offline with `arachne ui guide --lang en --json`. The response contains `guide` and an executable `example` object. Use the [command index](operations.json) for preconditions and verification fields.
+
+## Start one session
+
+1. Start the local workbench. Verify the target with `arachne project list --json` and replace `PROJECT_ID` below. In a local development build, pass the running service's `--data-dir` with project commands. Prefer a copy for demos.
+2. Run `arachne ui connect --project PROJECT_ID --json`. Open the returned `url` in a new local tab, keep it in front and wait for “AI 已连接” in the status bar. This single-use link expires after 120 seconds. Issuing a new one revokes the previous one. Keep links out of reports and scripts.
+3. Run `arachne ui query --project PROJECT_ID --json`. Check `project`, `workspace`, `revision` and `controls` against your authorization. Only one agent tab can connect to a project. Verify ownership of any existing session.
+4. Substitute the observed revision for `REVISION` and run the script below. Finish with `arachne ui disconnect --project PROJECT_ID --json`. Reloading, closing the tab or switching projects also disconnects it. Other tabs stay separate.
+
+## First executable script
+
+Download [demo.json](demo.json) or save the CLI’s `example` object as UTF-8 JSON using that filename. With the default M-01 layout it shows the right view, finds the UDIM brush and adjusts its diameter. This changes the workspace, view and tool setting without editing project data.
+
+```json
+{
+  "version": 1,
+  "steps": [
+    {"op":"click","target":"workspace.material","caption":"Switch to Materials"},
+    {"op":"wait","path":"viewportReady","equals":true,"timeout":30000},
+    {"op":"view","value":"right","caption":"Inspect the right side"},
+    {"op":"reveal","target":"texture.diameter"},
+    {"op":"set","target":"texture.diameter","value":48,"writes":0,"caption":"Set the brush diameter to 48 pixels"},
+    {"op":"assert","target":"texture.diameter","path":"value","equals":48},
+    {"op":"checkpoint","name":"brush"}
+  ]
+}
+```
+
+```sh
+arachne ui run --project PROJECT_ID --from demo.json --if-revision REVISION --teach --speed 1.25 --json
+```
+
+Require `passed:true`, seven steps in `trace`, brush in `checkpoints[0].name` and an unchanged `final.revision`. Live checkpoints record state. The isolated runner also captures screenshots.
+
+## Plan shots and actions
+
+Choose one observable result per shot and the shortest sequence that shows it. Use `caption` on the relevant step. Skip narration of routine clicks. Teaching speed accepts `--speed` from 0.1 to 8 and defaults to 1. Omit `--teach` to run identical actions and assertions without the presentation.
+
+|Goal|Script contract|
+|---|---|
+|Locate|Filter with `ui query --prefix texture.`. Only visible controls are returned. Use `reveal` to open a panel, then query again. Use the returned `id`. Never guess coordinates, layer IDs or option values.|
+|Navigate or adjust|Use `click` for buttons, `set` with a typed `value` for fields, and `options` for choice values. Use `view` for right, front, fit or another camera pose.|
+|Synchronize and check|`wait` waits until `path` matches `equals`. Supply `timeout` in milliseconds. `assert` checks immediately. Include target to read a control, omit it to read workspace or project state. Check the relevant `paint` fields after writes.|
+|Hold and capture|Give each `checkpoint` a unique name. Reserve `pause` with ms for pacing. Use state waits for loading. `writes` checks a revision delta of 0 or 1 after execution.|
+|Reproduce gestures|Reuse recorded `stroke` and `drag` data. Match the initial model, layers, texture set and channel. Keep `bind` for new material layers. Never invent pressure, transforms or projection data.|
+
+## Collect gestures and export video
+
+With the operator's consent, run `arachne ui record --project PROJECT_ID --json` in the dedicated session. The status bar indicates recording. Once changes are saved, run `arachne ui stop --project PROJECT_ID --output take.json --json`. Review `warnings` before replaying from the same initial state. Esc discards the capture. The script contains actions only.
+
+Supported gestures include image, material and UDIM strokes, object transforms, moving image layers, single-layer reordering, numeric adjustments and timeline drags. External file drops, multi-layer reordering and vertex drags are incomplete. See the [recorded M-01 example](https://github.com/AvroraCL/arachne/blob/main/examples/ui/m01-gestures.json).
+
+From `workbench/console` in the source tree, use Node 24, built native tools and Playwright Chromium. Each run restores an independent copy of M-01.
+
+```sh
+npm run ui:run -- --from demo.json --out test-data/check
+npm run ui:run -- --from demo.json --video --speed 1.25 --out test-data/lesson
+```
+
+Use `--archive` to select another archive. Review `report.json` and checkpoint PNGs, then inspect captions, stroke placement and the final frame in `lesson.webm`. A successful run alone cannot establish visual quality.
+
+## Stop on failure
+
+Stop on `passed:false`, a nonzero exit, a revision conflict or user takeover. Keep `step`, `error` and any `observed` value. Query actual state first. Use `arachne ui resume --project PROJECT_ID --json` only when `canResume:true`, the cause is resolved and the session, revision and workspace are unchanged.
+
+Esc or `arachne ui cancel --project PROJECT_ID --json` stops playback. Committed changes remain. Checkpoints do not roll them back. Never repeat an uncertain write after a disconnect. Report actual changes, checks and remaining failures.

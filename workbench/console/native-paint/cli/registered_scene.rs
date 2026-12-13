@@ -136,7 +136,7 @@ pub fn history(project: Option<&str>, configured: Option<PathBuf>) -> Result<Val
     }
 }
 
-fn desktop_revision(service: &Workbench, id: &str) -> Result<u64> {
+pub(super) fn desktop_revision(service: &Workbench, id: &str) -> Result<u64> {
     service.request(&format!("/api/projects/{id}?fields=revision"), None)?["revision"]
         .as_u64().ok_or_else(|| "缺少工程修订".into())
 }

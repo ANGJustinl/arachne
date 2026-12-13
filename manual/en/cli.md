@@ -177,15 +177,22 @@ Following controls the view in this tab. Pausing it still lets the CLI write to 
 
 The view tracks committed changes. A drawing batch reveals its last layer. Rapid commands follow the latest revision. Queries, previews, failed commands and edits in other projects leave this view in place.
 
-## Record and replay workbench actions
+## AI teaching mode
 
-Open Window → 操作编排, choose 录制 to record, then 停止录制 and 存脚本 to save the script. Import a script and choose 回放 to replay it. 教学 adds a pointer, highlights and captions. Esc stops future steps. Previous changes remain, so practice on a project copy. Record brush strokes on images, 3D materials and UDIM tiles. Drag objects, image layers, individual layer rows, numeric controls, the playhead or keyframes. Replay from the same initial project state. Try the [M-01 gesture example](https://github.com/AvroraCL/arachne/blob/main/examples/ui/m01-gestures.json).
+Read [AI teaching mode](teaching.html) or have the agent load the guide and executable example offline.
 
-Choose 连接 CLI to let a local agent query and drive this project. Closing the panel disconnects it.
+{{uiGuide}}
 
-```sh
-arachne ui query --project ID --json
-arachne ui run --project ID --from m01.json --teach --json
-```
+{{uiConnect}}
 
-See the [M-01 example](https://github.com/AvroraCL/arachne/blob/main/examples/ui/m01.json) and [script, video and test guide in Chinese](https://github.com/AvroraCL/arachne/blob/main/docs/ui-flow.md).
+Open the one-time URL in a new local tab and keep it in front.
+
+{{uiQuery}}
+
+Verify the project and revision, save example as demo.json and run on an M-01 copy.
+
+{{uiTeach}}
+
+Check the result and disconnect.
+
+{{uiDisconnect}}

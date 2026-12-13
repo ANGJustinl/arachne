@@ -331,7 +331,7 @@ export function recordFlow(host){
   listen('pointercancel',()=>{slider=null;});
   function handle(event){
     const el=event.target;
-    if(full||el.closest('.flow-dock'))return;
+    if(full)return;
     if(event.type==='input'&&slider?.e===el&&el.closest('[data-dragging]')){
       if(slider.path.length<=8192)slider.path.push([Math.round(performance.now()-slider.started),value(el)]);
       return;

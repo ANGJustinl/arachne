@@ -48,6 +48,14 @@ for folder in [root, root/"en", root/"next", root/"next/en"]:
     commands = json.loads((folder/"operations.json").read_text())["operations"]
     for item in commands:
         assert item["command"] in (folder/"cli.md").read_text()
+    if "next" in folder.relative_to(root).parts:
+        guide = json.loads((folder/"teaching.json").read_text())
+        assert guide["lang"] == ("en" if folder.name == "en" else "zh")
+        assert guide["guide"] == (folder/"teaching.md").read_text()
+        assert guide["example"] == json.loads((folder/"demo.json").read_text())
+        assert "(teaching.json)" in (folder/"llms.txt").read_text()
+    else:
+        assert not (folder/"teaching.json").exists()
     assert {p.stem for p in folder.glob("*.html")} == {p.stem for p in Path("zh").glob("*.md")}
 
 # Verify the published protocol against its pre-run commitment. Native files

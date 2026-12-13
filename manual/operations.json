@@ -303,6 +303,85 @@
       "onFailure": [
         "Confirm that the project and material slot are correct."
       ]
+    },
+    {
+      "id": "uiGuide",
+      "development": true,
+      "command": "arachne ui guide --json",
+      "requires": [
+        "Matching development CLI. No live workbench required."
+      ],
+      "verify": [
+        "guide",
+        "example.steps"
+      ],
+      "onFailure": [
+        "Check CLI version."
+      ]
+    },
+    {
+      "id": "uiConnect",
+      "development": true,
+      "command": "arachne ui connect --project PROJECT_ID --json",
+      "requires": [
+        "Running local workbench, verified project and permission for a dedicated session."
+      ],
+      "verify": [
+        "project",
+        "url",
+        "expiresInMs"
+      ],
+      "onFailure": [
+        "Check for an existing session before requesting a new link."
+      ]
+    },
+    {
+      "id": "uiQuery",
+      "development": true,
+      "command": "arachne ui query --project PROJECT_ID --json",
+      "requires": [
+        "Open the single-use URL in a dedicated local tab."
+      ],
+      "verify": [
+        "project",
+        "revision",
+        "workspace",
+        "controls"
+      ],
+      "onFailure": [
+        "Check the agent tab and data directory."
+      ]
+    },
+    {
+      "id": "uiTeach",
+      "development": true,
+      "command": "arachne ui run --project PROJECT_ID --from demo.json --if-revision REVISION --teach --speed 1.25 --json",
+      "requires": [
+        "Save only ui guide example to demo.json. Use a fresh M-01 copy and the current revision."
+      ],
+      "verify": [
+        "passed",
+        "trace",
+        "checkpoints",
+        "final.revision"
+      ],
+      "onFailure": [
+        "Stop, check step, observed and project state. Never retry an uncertain write."
+      ]
+    },
+    {
+      "id": "uiDisconnect",
+      "development": true,
+      "command": "arachne ui disconnect --project PROJECT_ID --json",
+      "requires": [
+        "Owned session only. Finish or cancel the active job first."
+      ],
+      "verify": [
+        "disconnected"
+      ],
+      "onFailure": [
+        "Check active work and session ownership."
+      ]
     }
   ]
 }

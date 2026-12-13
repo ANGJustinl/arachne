@@ -1,6 +1,7 @@
 mod handoff;
 mod paired;
 mod study;
+mod teaching;
 use pulldown_cmark::{html, Event, Options, Parser};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
@@ -17,6 +18,7 @@ const CHAPTERS: &[(&str, &str, &str, &str)] = &[
     ("m01", "bot", "M-01 逐野号", "M-01 rover"),
     ("r17", "box", "R17 潮位站", "R17 tide station"),
     ("cli", "terminal", "AI 协作与 CLI", "Agents and CLI"),
+    ("teaching", "terminal", "AI 教学模式", "AI teaching mode"),
     ("benchmark", "list", "CLI 与 MCP 实验", "CLI vs MCP"),
     ("handoff", "file", "涂装交接实验", "Livery handoff"),
     ("shortcuts", "keys", "快捷键速查", "Shortcuts"),
@@ -167,6 +169,12 @@ fn build(out: &Path, next: bool, en: bool) {
     let name = |i: usize| if en { CHAPTERS[i].3 } else { CHAPTERS[i].2 };
     let mut index = Vec::new();
     let mut llms = format!("# Arachne {version}\n\n[CLI operations](operations.json)\n\n");
+    if next {
+        let guide = teaching::guide(lang).expect("AI teaching guide");
+        write(&dir.join("teaching.json"), &guide.to_string());
+        write(&dir.join("demo.json"), &guide["example"].to_string());
+        llms += "[AI teaching guide and runnable example](teaching.json)\n\n";
+    }
     for (i, &(slug, _, _, _)) in CHAPTERS.iter().enumerate() {
         let mut nav = String::new();
         let mut group = "";

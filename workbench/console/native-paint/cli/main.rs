@@ -51,7 +51,7 @@ const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，�
   check --project ID --baseline BASE --regions regions.json --size both --brief
     已有独立基准时可单独验收。--count 和 --text 可重复。
   project save --project ID --output result.arcd
-  ui query --project ID · ui run --from demo.json --teach （窗口 → 操作编排 → 连接 CLI）
+  ui guide --json  读取 AI 教学模式说明和示例。ui connect --project ID --json 获取一次性协作链接
   animation --project ID [--frame 24 | --from clip.json] --json
   material layers --slot Shell --project ID --kind text --fields id,color,bounds,content,editable --brief
   text set --project ID --layer-id ID --text A12 --tracking 4
@@ -90,7 +90,7 @@ enum Command {
     Guide,
     /// 读取、采样或替换工程动画（需启动工作台）
     Animation(animation_cli::Animation),
-    /// 工作台操作编排、演示与录制
+    /// AI 工作台协作、教学演示及自动化测试
     #[command(subcommand)]
     Ui(ui_cli::Ui),
     /// 按交付分辨率验收越界、受保护通道、色块数和文字位置

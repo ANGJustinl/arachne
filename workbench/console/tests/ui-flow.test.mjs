@@ -91,3 +91,24 @@ test('invalid canvas geometry, wrong controls and unsafe transforms fail preflig
     {op:'drag',target:'image.transform',writes:1,value:{kind:'layout',document:'doc',ids:['a'],mask:false,path:[[0,.5,.5,0,0,-1,0]]}}
   ])assert.throws(()=>validateFlow(flow(bad)));
 });
+
+test('both agent manuals contain equivalent executable demos without project edits',async()=>{
+  let previous;
+  for(const lang of ['zh','en']){
+    const source=await readFile(new URL('../../../manual/'+lang+'/teaching.md',import.meta.url),'utf8');
+    const demo=validateFlow(JSON.parse(source.split('```json')[1].split('```')[0]));
+    const steps=demo.steps.map(({caption,...s})=>s);
+    assert.equal(steps.length,7);
+    assert.deepEqual(steps.at(-1),{op:'checkpoint',name:'brush'});
+    assert.ok(steps.every(s=>!s.writes));
+    if(previous)assert.deepEqual(steps,previous);
+    previous=steps;
+  }
+});
+
+test('ordinary workbench has no recording menu, command or mounted recorder panel',async()=>{
+  for(const name of ['paint.html','paint-command-picker.mjs','paint-ui.mjs','ui-session.mjs','ui-session.css']){
+    const source=await readFile(new URL('../public/'+name,import.meta.url),'utf8');
+    assert.doesNotMatch(source,/open-ui-flow|flow-dock|getDisplayMedia|data-rec\b|data-play\b/);
+  }
+});
