@@ -1744,6 +1744,25 @@ export function registerAreaEditors(registry,bridge){
         if(mode!=='view')return false;
         surfaceToRestore=null;viewport.select(name,label,id);return true;
       },
+      async followObjects(nodes,current){
+        // Reloading a registered GLB replaces all of its scene objects.
+        // A new command or manual input can supersede this one during the load.
+        const task=loading;
+        await task;
+        if(disposed||!shown||task!==loading||!current()||view.dataset.state!=='ready'||
+           !inModeling()||cameraLocked||!canDragView())return false;
+        if(mode!=='object')setMode('object');
+        const ids=nodes.filter(id=>modelState?.visibility.get(id)==='visible');
+        if(!ids.length)return false;
+        project.selectSceneElement?.(null,'scene');
+        modeler.setObjectSelection(ids,ids.at(-1));
+        const selected=modelState.selectedIds.filter(id=>ids.includes(id));
+        if(!selected.length)return false;
+        leaveCameraFrame();
+        if(!modeler.frameObjects(selected))return false;
+        const name=project.scene?.inspectObject(selected.at(-1))?.label;
+        return selected.length===1?name||'已定位物体':'已定位 '+selected.length+' 个物体';
+      },
       async selectPickedObject(surface){
         const task=loading;
         await task;

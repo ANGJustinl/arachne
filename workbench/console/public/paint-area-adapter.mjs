@@ -382,6 +382,34 @@ export function setupPaintAreas(hooks){
     maskTarget({openViewport=true,mode='mask'}={}){if(openViewport&&!materialViewport())areas.openEditor('viewport');materialViewport()?.setPaintMode(mode);project.setEditorDomain('material');},
     reproject(layerId){const target=targetViewport();if(!target)throw Error('请先打开三维视口');target.reproject(layerId);},
     openImage(documentId){if(documentId&&!areas.switchWorkspace('drawing'))return;areas.openEditor('image');if(documentId)project.selectImage({documentId,layerId:null,target:'pixels'});project.setEditorDomain('image');},
+    async followCli(target,current,automatic){
+      if(!current()||!areas.switchWorkspace(target.area))return false;
+      if(target.area==='modeling'){
+        const view=areas.active?.kind==='viewport'?areas.active:areas.editors().find(e=>e.followObjects);
+        return view?.followObjects(target.nodes,current);
+      }
+      if(target.area==='drawing'){
+        const {documentId,layerId}=target;
+        const image=project.document.paint.imageDocuments?.[documentId];
+        const layer=image?.layers.find(l=>l.id===layerId);
+        if(!image||!imageEditor()||layerId&&!layer)return false;
+        project.selectImage({documentId,layerId:layerId??null,layerIds:layerId?[layerId]:[],target:'pixels'},
+          undefined,{force:true,reveal:true});
+        project.setEditorDomain('image');
+        return image.name+(layer?' / '+layer.name:'');
+      }
+      const {slot,layerId}=target,doc=project.document;
+      const stack=slot===doc.source.material?doc.paint:doc.paint.textureSets?.[slot];
+      const layer=stack?.layers?.find(item=>item.id===layerId);
+      if(!stack||layerId&&!layer)return false;
+      if(!automatic){
+        if(!this.revealMaterialLayer(slot,layerId))return false;
+      }else{
+        if(project.selectTextureSet(slot,layerId)===false)return false;
+        if(layerId)project.selectLayer(layerId);
+      }
+      return slot+(layer?' / '+layer.name:'');
+    },
     revealMaterialLayer(slot,id){
       if(!areas.switchWorkspace('material'))return false;
       areas.openEditor('properties',{placement:'sidebar'});

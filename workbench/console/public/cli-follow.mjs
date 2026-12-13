@@ -1,0 +1,150 @@
+// A session belongs to a single open project and is opt-in on each page.
+// Navigation never writes project data. Only the newest *committed* revision
+// can move the view, including when a prior model is still loading.
+export function createCliFollow({button,notice,read,blocked,refresh,areas,undo,report}){
+  const text=notice.querySelector('output'),locate=notice.querySelector('[data-locate]');
+  const undoButton=notice.querySelector('[data-undo]'),details=notice.querySelector('details');
+  const caption=button.querySelector('span');
+  let stream,project,receipt,observed,enabled=false,generation=0,flashTimer;
+  let pending=false;
+  const latest=target=>target&&target===receipt&&target.project===read()?.id&&target.revision===read().revision;
+  const navigable=target=>target.area==='modeling'?target.nodes.length>0:
+    target.area==='drawing'||target.area==='material';
+  function toggle(value,manual=false){
+    enabled=value;
+    button.setAttribute('aria-pressed',String(value));
+    button.dataset.follow=enabled?'active':manual?'paused':'off';
+    caption.textContent=enabled?'跟随中':manual?'继续跟随':'跟随智能体';
+    button.title=enabled?'正在跟随本工程的 CLI 修改 · 点击关闭，手动操作自动暂停':
+      (manual?'已暂停 · 点击继续跟随':'跟随智能体 · 自动切换工作区并定位 CLI 的修改');
+    if(!enabled){generation++;pending=false;}
+    else if(receipt&&navigable(receipt)){
+      pending=true;sync();
+    }
+  }
+  button.onclick=()=>toggle(!enabled);
+  function takeOver(event){
+    if(!enabled||event.composedPath().includes(button)&&
+       (event.type==='pointerdown'||['Enter',' '].includes(event.key)))return;
+    if(event.type==='keydown'&&['Shift','Control','Alt','Meta'].includes(event.key))return;
+    toggle(false,true);
+  }
+  for(const type of ['pointerdown','wheel','keydown'])
+    window.addEventListener(type,takeOver,{capture:true,passive:true});
+
+  function flash(id){
+    if(!id)return;
+    clearTimeout(flashTimer);
+    const key=CSS.escape(id);
+    const rows=document.querySelectorAll('[data-layer-id="'+key+'"],[data-material-layer-id="'+key+'"],[data-image-layer-id="'+key+'"]');
+    for(const row of document.querySelectorAll('[data-cli-flash]'))row.removeAttribute('data-cli-flash');
+    for(const row of rows){
+      if(!row.getClientRects().length)continue;
+      void row.offsetWidth;
+      row.setAttribute('data-cli-flash','');
+      row.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+    flashTimer=setTimeout(()=>{for(const row of rows)row.removeAttribute('data-cli-flash');},2400);
+  }
+  function show(target,phase=''){
+    if(receipt!==target)return;
+    text.title=text.textContent=[target.summary,phase].filter(Boolean).join(' · ');
+  }
+  function clear(){
+    generation++;pending=false;
+    receipt=observed=null;notice.hidden=true;details.open=false;
+  }
+  async function reveal(target,automatic){
+    const token=++generation;
+    const current=()=>generation===token&&latest(target)&&!document.hidden&&!blocked();
+    if(!current())return;
+    const failure=target.area==='modeling'?'暂时无法定位，请检查可见性或相机锁定':'暂时无法定位，请检查工作区';
+    try{
+      const result=await areas()?.followCli(target,current,automatic);
+      if(!current())return;
+      if(!result){show(target,failure);return;}
+      if(target.layerId)flash(target.layerId);
+      if(!target.changes)show(target,result);
+      else areas()?.observeMaterialFrame(target,phase=>{if(latest(target))show(target,phase);});
+    }catch(error){
+      if(current()){show(target,failure);if(!automatic)report(error.message);}
+    }
+  }
+  function sync(){
+    const target=receipt;
+    if(!target)return;
+    const doc=read();
+    if(doc?.id!==target.project||doc.revision>target.revision){clear();return;}
+    const ready=latest(target);
+    locate.disabled=!ready;
+    if(undoButton)undoButton.disabled=!ready||blocked();
+    if(!ready)return;
+    if(observed!==target){
+      observed=target;
+      if(target.changes){
+        show(target,'正在更新材质视口');
+        if(button.dataset.follow==='off')flash(target.layerId);
+        areas()?.observeMaterialFrame(target,phase=>{if(latest(target))show(target,phase);});
+      }else show(target,target.layer??'');
+    }
+    if(enabled&&pending&&!blocked()&&!document.hidden){
+      pending=false;
+      const token=generation;
+      requestAnimationFrame(()=>{
+        if(token!==generation||!enabled||!latest(target))return;
+        if(blocked()||document.hidden){pending=true;return;}
+        void reveal(target,true);
+      });
+    }
+  }
+  function receive(event,material){
+    const data=JSON.parse(event.data),doc=read();
+    if(!doc||event.target!==stream||data.project!==doc.id||data.revision<doc.revision||
+       receipt&&receipt.revision>=data.revision)return;
+    if(!enabled&&!material&&button.dataset.follow!=='paused'){
+      if(doc.revision<data.revision)void refresh();
+      return;
+    }
+    generation++;
+    const target=receipt={...data,area:material?'material':data.area};
+    if(material){
+      const values=data.changes.map(({field,before,after})=>
+        (channelNames[field.split('.')[1]]??field)+' '+before+' → '+after);
+      target.summary=['CLI 已修改 '+data.slot+' / '+data.layer,values.join('，')].filter(Boolean).join(' · ');
+      const checks=[data.otherSlotsUnchanged&&'其他材质槽未改动',data.maskUnchanged&&'目标图层蒙版未改动'].filter(Boolean);
+      details.querySelector('span').textContent='已回读正式工程 r'+data.revision+' · '+checks.join(' · ');
+    }else target.summary='CLI · '+data.label+' · r'+data.revision;
+    details.hidden=!material;details.open=false;
+    locate.hidden=!navigable(target);
+    locate.textContent=target.area==='modeling'?'定位物体':'定位图层';
+    if(undoButton)undoButton.hidden=target.area==='history';
+    notice.hidden=false;
+    pending=enabled&&navigable(target);
+    show(target,'正在更新工作台');sync();
+    if(doc.revision<data.revision)void refresh();
+  }
+  let channelNames={};
+  function connect(){
+    stream?.close();
+    const doc=read();
+    if(!doc)return;
+    if(project!==doc.id){clear();project=doc.id;toggle(false);}
+    button.disabled=false;
+    const events=stream=new EventSource('/api/projects/'+doc.id+'/paint/material-events?since='+doc.revision);
+    events.onmessage=event=>receive(event,true);
+    events.addEventListener('activity',event=>receive(event,false));
+  }
+  window.addEventListener('pagehide',()=>{stream?.close();generation++;});
+  window.addEventListener('pageshow',event=>{if(event.persisted)connect();});
+  notice.querySelector('[data-dismiss]').onclick=clear;
+  locate.onclick=()=>{
+    if(blocked()){report('暂时无法定位，请先结束当前编辑');return;}
+    if(latest(receipt))void reveal(receipt,false);
+  };
+  if(undoButton)undoButton.onclick=()=>{if(latest(receipt)&&!blocked())undo();};
+  return {sync,open(names){channelNames=names;clear();connect();},
+    defer(){
+      if(!receipt||receipt.revision<=read()?.revision||!blocked())return false;
+      show(receipt,'结束当前编辑后同步');return true;
+    }};
+}

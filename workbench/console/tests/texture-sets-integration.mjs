@@ -286,6 +286,31 @@ async function verifyTextureCommands(doc,route){
       assert.deepEqual((await json(route)).paint,edited);
     }
     assert.equal(await notice.isVisible(),false);assert.deepEqual(errors,[]);
+    const follow=page.getByRole('button',{name:'跟随智能体',exact:true});
+    const modeling=page.locator('[data-area-mode=modeling]'),material=page.locator('[data-area-mode=material]');
+    assert.equal(await follow.getAttribute('aria-pressed'),'false');
+    await modeling.click();
+    await follow.click();
+    const fill=name=>JSON.parse(execFileSync(exe,['--data-dir',data,'material','fill','--project',doc.id,
+      '--slot','Latch','--layer',name,'--color','#ef8125','--json'],{encoding:'utf8'}));
+    const applied=fill('自动跟随');
+    await notice.locator('output').filter({hasText:'Latch / 自动跟随'}).waitFor();
+    assert.equal(await material.getAttribute('aria-pressed'),'true');
+    assert.equal(await slot.getAttribute('aria-label'),'Latch');
+    assert.equal((await json(route)).revision,applied.revision);
+    await modeling.click();
+    assert.equal(await follow.getAttribute('aria-pressed'),'false');
+    const paused=fill('手动接管');
+    await notice.locator('output').filter({hasText:'手动接管'}).waitFor();
+    assert.equal(await modeling.getAttribute('aria-pressed'),'true');
+    await follow.click();
+    await notice.locator('output').filter({hasText:'Latch / 手动接管'}).waitFor();
+    assert.equal(await material.getAttribute('aria-pressed'),'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await follow.getAttribute('aria-pressed'),'false');
+    assert.equal((await json(route)).revision,paused.revision);
+    assert.deepEqual(errors,[]);
+    console.log('PASS CLI follow, manual takeover and resume without an extra edit');
     console.log('PASS CLI r'+saved.revision+' rendered in open viewport, Shell selection preserved, locate Latch, UI undo/redo and full paint equality');
     return;
   }

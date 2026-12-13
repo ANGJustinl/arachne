@@ -164,3 +164,15 @@ Find `Flank_L-009` in `panels`. Confirm that `mm` is `[220, 79]`. Island numbers
 {{panelRead}}
 
 To edit one side, include its `layerId` and the changed `mark` fields in the drawing array, for example `{"layerId":"REPLACE_WITH_ID","mark":{"line":3}}`. Omit `pair` when editing existing layers. To replace a single plain UV mask with a marking, specify `convert:true` and a complete shape.
+
+## Follow the agent
+
+1. Open a project and click 跟随智能体 in the upper right. The button turns blue and reads 跟随中. The agent should use the matching CLI build, data folder and open project ID.
+2. Material and drawing commands reveal the affected texture set and layer. A 2D text edit opens the corresponding canvas. Moving a part or duplicating a mesh selects and frames the visible objects. Check the footer for the latest action.
+3. Click the canvas, scroll, press `Esc` or switch workspaces to take over. Click 继续跟随 to return to the latest applicable edit. Click the blue 跟随中 button to turn following off. Opening another project or reloading the page starts with following off.
+
+![After a CLI duplication, the viewport selects and frames the new white cover in a copy of M-01.](assets/manual-agent-follow.jpg)
+
+Following controls the view in this tab. Pausing it still lets the CLI write to the project and the changes still sync. Ask the agent to stop before working on the same area. Changing follow mode adds no undo steps.
+
+The view tracks committed changes. A drawing batch reveals its last layer. Rapid commands follow the latest revision. Queries, previews, failed commands and edits in other projects leave this view in place.

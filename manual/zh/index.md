@@ -35,3 +35,4 @@
 - [在三维视口和 UV 之间同步选区](uv.html#s7)
 - [单独编辑颜色和透明度通道](drawing.html#s4)
 - [切刀与融并](model.html#s9) · [滑移与比例编辑](model.html#s10)
+- [跟随智能体切换工作区、定位物体和图层](cli.html#s10)

@@ -9,7 +9,7 @@ const execute=promisify(execFile);
 
 // The native command accepts paths only from the registered document and
 // this server-owned staging directory. Requests contain names and PBR values.
-export async function editRegisteredParts(doc,request){
+export async function editRegisteredParts(doc,request,onCommit){
   if(!doc.source?.reviewSource||doc.source.format!=='glb')throw Error('请选择已登记的 GLB 工程');
   const scratch=await fs.mkdtemp(path.join(DATA,'.edit-parts-'));
   try{
@@ -38,6 +38,10 @@ export async function editRegisteredParts(doc,request){
         }
       }
     },receipt.derived?.map(({source,name})=>({source,name,nodes:request.names})));
-    return {...receipt,project:saved.id,revision:saved.revision};
+    // The workbench follows the exact GLB nodes resolved by Rust. Keep their
+    // numeric IDs internal so the CLI receipt stays compact.
+    const {nodeIds,...fields}=receipt;
+    onCommit?.({revision:saved.revision,nodeIds});
+    return {...fields,project:saved.id,revision:saved.revision};
   }finally{await fs.rm(scratch,{recursive:true,force:true})}
 }

@@ -85,7 +85,8 @@ fn translate(
     delta: [f64; 3],
     reference: Option<&str>,
 ) -> Result<Value> {
-    let selected: HashSet<_> = selection(doc, plan, names)?.into_iter().collect();
+    let node_ids = selection(doc, plan, names)?;
+    let selected: HashSet<_> = node_ids.iter().copied().collect();
     let world = worlds(plan);
     let axes = match reference {
         Some(name) => world[&find(doc, plan, name)?],
@@ -133,7 +134,7 @@ fn translate(
         }
         changes.push(json!({"name":target["name"],"before":&before[..3],"after":after}));
     }
-    Ok(json!({"changes":changes,"worldDelta":shift,"selected":names}))
+    Ok(json!({"changes":changes,"worldDelta":shift,"selected":names,"nodeIds":node_ids}))
 }
 
 fn pivot_matrix(frame: Matrix, axis: &str, degrees: f64) -> Result<Matrix> {
@@ -172,7 +173,8 @@ fn rotate(
     axis: &str,
     degrees: f64,
 ) -> Result<Value> {
-    let selected: HashSet<_> = selection(doc, plan, names)?.into_iter().collect();
+    let node_ids = selection(doc, plan, names)?;
+    let selected: HashSet<_> = node_ids.iter().copied().collect();
     let world = worlds(plan);
     let turn = pivot_matrix(world[&find(doc, plan, pivot)?], axis, degrees)?;
     let mut moved = HashSet::new();
@@ -213,7 +215,7 @@ fn rotate(
         let packed: [f64; 16] = std::array::from_fn(|i| local[i % 4][i / 4]);
         node.insert("matrix".into(), json!(packed));
     }
-    Ok(json!({"selected":names,"pivot":pivot,"axis":axis,"degrees":degrees}))
+    Ok(json!({"selected":names,"nodeIds":node_ids,"pivot":pivot,"axis":axis,"degrees":degrees}))
 }
 
 fn matching_metadata(input: &Path, output: &Path, changed: &str) -> Result<(Vec<u8>, Vec<u8>)> {
@@ -392,7 +394,7 @@ fn material(
     let mut derived = HashMap::new();
     let mut remapped_mesh = HashMap::new();
     let mut copies = Vec::new();
-    for id in selected {
+    for &id in &selected {
         let old = doc["nodes"][id]["mesh"]
             .as_u64()
             .ok_or("所选物体不包含网格")? as usize;
@@ -440,7 +442,7 @@ fn material(
         doc["nodes"][id]["mesh"] = json!(index);
         remapped_mesh.insert(old, index);
     }
-    Ok(json!({"selected":names,"derived":copies}))
+    Ok(json!({"selected":names,"nodeIds":selected,"derived":copies}))
 }
 
 /// Reconstruct the original GLB from the independently reopened copy. Only
@@ -750,7 +752,7 @@ mod tests {
         let initial = doc.clone();
         let plan = parse(&doc);
         let before = worlds(&plan);
-        translate(
+        let receipt = translate(
             &mut doc,
             &plan,
             &["Mount".into(), "Lens".into()],
@@ -758,6 +760,7 @@ mod tests {
             Some("Frame"),
         )
         .unwrap();
+        assert_eq!(receipt["nodeIds"], json!([1, 2]));
         let after = worlds(&parse(&doc));
         for id in [1, 2] {
             for (axis, expected) in [0., 0.002, 0.].into_iter().enumerate() {

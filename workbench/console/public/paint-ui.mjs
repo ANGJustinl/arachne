@@ -1,3 +1,4 @@
+import {createCliFollow} from './cli-follow.mjs';
 import {materialView,projectDocument,targetMaterialEdit} from './material-focus.mjs';
 import {createInlineBlendSelect,createInlineOpacityScrub,layerMixControls} from './material-layer-controls.mjs';
 import {imageColorSpaces} from './image-color-spaces.mjs';
@@ -2422,7 +2423,7 @@ function render(keepLayerRows=false){
   renderProjection();
   renderAssets();renderAssetRoles();renderProperties();uvSelection.sync();renderJobs();
   surfaceTools.render();
-  renderCanvasChrome();areaSystem?.sync();syncCliReceipt();
+  renderCanvasChrome();areaSystem?.sync();cliFollow.sync();
 }
 function renderAssetRoles(){
   const l=selection.size===1?layer():null,select=$('asset-role'),previous=select.value;
@@ -2643,71 +2644,15 @@ function renderDelivery(j,active,last){
 function deliveryLink(text,url){
   const node=link(text,url);node.target='_blank';return node;
 }
-const cliNotice=$('cli-material-notice'),cliText=cliNotice.querySelector('output'),cliLocate=cliNotice.querySelector('[data-locate]'),cliUndo=cliNotice.querySelector('[data-undo]');
 const workbenchStatus=$('status');
 new MutationObserver(()=>{workbenchStatus.title=workbenchStatus.textContent;})
   .observe(workbenchStatus,{childList:true,characterData:true,subtree:true});
-let cliEvents=null,cliReceipt=null,observedReceipt=null,cliFlashTimer=null;
-function flashCliLayer(layerId){
-  if(!layerId)return;
-  clearTimeout(cliFlashTimer);
-  const selector=`[data-layer-id="${CSS.escape(layerId)}"],[data-material-layer-id="${CSS.escape(layerId)}"]`;
-  const rows=[...document.querySelectorAll(selector)];
-  for(const row of rows){
-    row.removeAttribute('data-cli-flash');
-    void row.offsetWidth;
-    row.setAttribute('data-cli-flash','');
-    row.scrollIntoView({block:'nearest',inline:'nearest'});
-  }
-  if(rows.length)cliFlashTimer=setTimeout(()=>{for(const row of rows)row.removeAttribute('data-cli-flash');},2400);
-}
-function clearCliReceipt(){
-  cliReceipt=observedReceipt=null;cliNotice.hidden=true;cliNotice.querySelector('details').open=false;
-}
-function syncCliReceipt(){
-  if(!cliReceipt)return;
-  if(doc.id!==cliReceipt.project||doc.revision>cliReceipt.revision){clearCliReceipt();return;}
-  const ready=doc.revision===cliReceipt.revision;
-  cliLocate.disabled=!ready;
-  if(cliUndo)cliUndo.disabled=!ready||busy;
-  if(!ready||observedReceipt===cliReceipt)return;
-  const receipt=observedReceipt=cliReceipt;
-  showCliChange(receipt,'正在更新材质视口');
-  flashCliLayer(receipt.layerId);
-  areaSystem?.observeMaterialFrame(receipt,phase=>{
-    if(cliReceipt===receipt)showCliChange(receipt,phase);
-  });
-}
-function showCliChange(receipt,phase){
-  const values=receipt.changes.map(({field,before,after})=>(names[field.split('.')[1]]??field)+' '+before+' → '+after);
-  cliText.title=cliText.textContent=['CLI 已修改 '+receipt.slot+' / '+receipt.layer,values.join('，'),phase].filter(Boolean).join(' · ');
-}
-function watchCliEdits(){
-  cliEvents?.close();const events=cliEvents=new EventSource(route()+'/material-events?since='+doc.revision);
-  events.onmessage=event=>{
-    const receipt=JSON.parse(event.data);
-    if(events!==cliEvents||receipt.project!==doc.id||receipt.revision<doc.revision)return;
-    cliReceipt=receipt;cliNotice.hidden=false;cliNotice.querySelector('details').open=false;
-    const checks=[receipt.otherSlotsUnchanged&&'其他材质槽未改动',receipt.maskUnchanged&&'目标图层蒙版未改动'].filter(Boolean);
-    cliNotice.querySelector('details span').textContent='已回读正式工程 r'+receipt.revision+' · '+checks.join(' · ');
-    showCliChange(receipt,'正在更新工作台');syncCliReceipt();
-    if(doc.revision<receipt.revision)void pollProject();
-  };
-}
-cliNotice.querySelector('[data-dismiss]').onclick=clearCliReceipt;
-cliLocate.onclick=()=>{
-  if(!cliReceipt||doc.revision!==cliReceipt.revision)return;
-  if(busy||hasActiveEdits()||!areaSystem?.revealMaterialLayer(cliReceipt.slot,cliReceipt.layerId)){
-    $('status').textContent='暂时无法定位图层，请先结束当前编辑';return;
-  }
-  requestAnimationFrame(()=>flashCliLayer(cliReceipt?.layerId));
-};
-if(cliUndo)cliUndo.onclick=()=>{
-  if(!cliReceipt||doc.revision!==cliReceipt.revision||busy||hasActiveEdits())return;
-  $('undo')?.click();
-};
-window.addEventListener('pagehide',()=>cliEvents?.close());
-window.addEventListener('pageshow',event=>{if(event.persisted&&doc)watchCliEdits();});
+const cliFollow=createCliFollow({
+  button:$('agent-follow'),notice:$('cli-material-notice'),read:()=>doc,areas:()=>areaSystem,
+  blocked:()=>busy||savingImageStroke||hasPendingProjectWrites()||hasActiveEdits()||
+    !!document.querySelector('dialog[open]')||areaSystem?.strokeSaveStatus().some(item=>item.pending),
+  refresh:pollProject,undo:()=>$('undo')?.click(),report:message=>{$('status').textContent=message;}
+});
 function applyDocumentUpdate(nextDoc,{checkCheckpoint=false,imageLayout=false}={}){
   if(!doc||!nextDoc||nextDoc.id!==doc.id||nextDoc.revision<doc.revision)return false;
   nextDoc=activeStack(nextDoc);
@@ -2722,7 +2667,7 @@ function applyDocumentUpdate(nextDoc,{checkCheckpoint=false,imageLayout=false}={
       doc=nextDoc;
       if(viewportReady())viewport.syncDocument(doc);
       $('revision').textContent='修订 '+doc.revision;
-      renderProjectState();historyPanel?.sync();renderJobs();syncCliReceipt();
+      renderProjectState();historyPanel?.sync();renderJobs();cliFollow.sync();
       areaSystem?.syncImageLayout(doc);
       schedulePreview(true);
       return true;
@@ -2869,7 +2814,7 @@ async function load(id,{initialLayer}={}){
   setTextPlacement(false);
   clearTimeout(autoTimer);
   liveView.clear();
-  doc=next;materialSlot=doc.textureSetName?{base:doc.paint.base}:null;projectGeneration++;snapshotTag=null;projectSaveErrors.delete(id);clearCliReceipt();watchCliEdits();
+  doc=next;materialSlot=doc.textureSetName?{base:doc.paint.base}:null;projectGeneration++;snapshotTag=null;projectSaveErrors.delete(id);cliFollow.open(names);
   setLayerSearch(false,false);
   pendingBackupId=null;
   collapsedFolders=new Set();
@@ -4529,9 +4474,8 @@ if(!areaSystem&&doc&&Object.hasOwn(areaViews,requestedArea))selectWorkArea(reque
 areaSystem?.sync();
 async function pollProject(){
   if(document.hidden||!doc||busy||polling)return;
-  if(cliReceipt&&doc.revision<cliReceipt.revision&&hasActiveEdits()){
-    showCliChange(cliReceipt,'结束当前编辑后同步');return;
-  }
+  if(cliFollow.defer())return;
+  cliFollow.sync();
   polling=true;
   try{await refresh();}
   catch(error){$('status').textContent=error.message;}

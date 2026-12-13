@@ -35,3 +35,4 @@ Geometry forms the loom. Images supply the thread. Teach the machine to weave.
 - [Sync selections between 3D and UV](uv.html#s7)
 - [Edit color and alpha channels separately](drawing.html#s4)
 - [Knife and dissolve](model.html#s9) · [Slide and proportional editing](model.html#s10)
+- [Follow agent edits across workspaces, objects and layers](cli.html#s10)

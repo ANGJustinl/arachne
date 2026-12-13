@@ -42,6 +42,9 @@ impl Workbench {
             self.client
                 .post(&url)
                 .header("Content-Type", "application/json")
+                // Distinguish CLI edits from workbench clicks for optional view following.
+                // This is a presentation hint, never an authorization credential.
+                .header("X-Arachne-Client", env!("CARGO_PKG_NAME"))
                 .send(serde_json::to_vec(&data)?.as_slice())?
         } else {
             let request = self.client.get(&url);
@@ -98,6 +101,7 @@ impl Workbench {
     pub(crate) fn upload_png(&self, id: &str, file: File, options: &Value) -> Result<Value> {
         let mut res = self.client.post(format!("{}/api/projects/{id}/paint/assets", self.base))
             .header("Content-Type", "image/png")
+            .header("X-Arachne-Client", env!("CARGO_PKG_NAME"))
             .query("options", serde_json::to_string(options)?)
             .query("receipt", "1")
             .send(file)?;

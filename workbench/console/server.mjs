@@ -2,6 +2,7 @@ import {editRegisteredParts} from './cli-part-edit.mjs';
 import {installedProfileCatalog} from './installed-color-profiles.mjs';
 import {createGeometryQueue} from './geometry-queue.mjs';
 import {importModelProject,updateProjectGlb} from './model-registration.mjs';
+import {cliActivity} from './cli-activity.mjs';
 import {editProjectMesh,stopMeshWorker} from './mesh-edit.mjs';
 import {createPersonalLibrary} from './personal-library-store.mjs';
 import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
@@ -79,15 +80,26 @@ function sendDesktopProfile(res,action,input){
   const {status=200,...profile}=callProjectStorage(DATA,action,input);
   send(res,profile.error&&status===200?400:status,profile);
 }
-// Only the latest verified edit is needed to catch a workbench reconnecting mid-command.
-const materialListeners=new Set(),lastMaterialEdit=new Map();
+// Share the material event stream. Reconnects only need the newest target.
+const cliListeners=new Set(),lastCliEdit=new Map();
+function publishCli(data,type=''){
+  const {project,revision}=data;
+  if(lastCliEdit.get(project)?.revision>=revision)return;
+  const event=(type?'event: '+type+'\n':'')+'id: '+revision+'\ndata: '+JSON.stringify(data)+'\n\n';
+  lastCliEdit.delete(project);
+  lastCliEdit.set(project,{revision,event});
+  if(lastCliEdit.size>128)lastCliEdit.delete(lastCliEdit.keys().next().value);
+  for(const {project:id,res} of cliListeners)if(id===project&&!res.destroyed)res.write(event);
+}
+function notifyCli(req,project,kind,input,result,primary){
+  if(req.headers['x-arachne-client']!=='arachne-cli')return;
+  const target=cliActivity(kind,input,result,primary);
+  if(target)publishCli({project,...target},'activity');
+}
 function announceMaterialEdit(receipt){
   const {project,revision,slot,layerId,layer,changes,verification}=receipt;
-  const event='id: '+revision+'\ndata: '+JSON.stringify({project,revision,slot,layerId,layer,
-    changes:changes.map(({field,before,after})=>({field,before,after})),
-    maskUnchanged:verification.maskUnchanged,otherSlotsUnchanged:verification.otherSlotsUnchanged})+'\n\n';
-  lastMaterialEdit.set(project,{revision,event});
-  for(const listener of materialListeners)if(listener.project===project)listener.res.write(event);
+  publishCli({project,revision,slot,layerId,layer,changes:changes.map(({field,before,after})=>({field,before,after})),
+    maskUnchanged:verification.maskUnchanged,otherSlotsUnchanged:verification.otherSlotsUnchanged});
 }
 function sendPaintSnapshot(req,res,id,url){
   const known=url.searchParams.get("knownRevision");
@@ -249,6 +261,7 @@ const server=http.createServer(async(req,res)=>{
       if(!currentProjectHead(id).paint)throw Error('请选择涂装工程');
       const result=await withFileImport(req,24*1024*1024,'PNG 文件不能超过 24 MiB',
         (stage,chunks)=>importBinaryPaint(id,options,stage,chunks),projectDir(id));
+      notifyCli(req,id,'asset',options,result,result.document.source.material);
       send(res,201,url.searchParams.get('receipt')==='1'
         ?{revision:result.document.revision,asset:result.asset}:result);
       return;
@@ -362,7 +375,9 @@ const server=http.createServer(async(req,res)=>{
     const id=parts[2],action=parts[3],operation=parts[4];
     if(req.method==='POST'&&action==='part-edit'&&parts.length===4){
       const request=await body(req);
-      send(res,200,await editRegisteredParts(read(id),request));return;
+      const doc=read(id);
+      send(res,200,await editRegisteredParts(doc,request,result=>
+        notifyCli(req,id,'part',{...request,revision:doc.revision},result)));return;
     }
     if(req.method==='GET'&&parts.length===3){
       if(url.searchParams.get('fields')==='revision'){
@@ -380,9 +395,9 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='GET'&&action==='paint'&&parts.length===5&&parts[4]==='material-events'){
       res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-store'});
       res.write(': connected\n\n');
-      const listener={project:id,res};materialListeners.add(listener);
-      res.on('close',()=>materialListeners.delete(listener));
-      const last=lastMaterialEdit.get(id),seen=Number(req.headers['last-event-id']??url.searchParams.get('since'));
+      const listener={project:id,res};cliListeners.add(listener);
+      res.on('close',()=>cliListeners.delete(listener));
+      const last=lastCliEdit.get(id),seen=Number(req.headers['last-event-id']??url.searchParams.get('since'));
       if(last&&last.revision>seen)res.write(last.event);
       return;
     }
@@ -407,7 +422,9 @@ const server=http.createServer(async(req,res)=>{
       if(!Number.isSafeInteger(paintInput?.revision)||paintInput.revision!==head.value){
         send(res,409,{error:'工程修订已变化',currentRevision:head.value});return;
       }
-      send(res,200,travel(id,head.value,operation,paintInput.steps,url.searchParams.get('receipt')==='1'));return;
+      const result=travel(id,head.value,operation,paintInput.steps,url.searchParams.get('receipt')==='1');
+      notifyCli(req,id,operation,paintInput,result);
+      send(res,200,result);return;
     }
     const livePreview=paintWrite&&(operation==='image-live'||operation==='live'||operation==='draw-preview'||operation==='uv-panels');
     const passiveView=req.method==='GET'&&(action==='viewport'||action==='jobs');
@@ -478,7 +495,9 @@ const server=http.createServer(async(req,res)=>{
         res.end(pixels);return;
       }
       if(operation==='commands'){
-        send(res,200,await runPaintCommands(doc,b,{deferred:true,receipt:url.searchParams.get('receipt')==='1'}));
+        const result=await runPaintCommands(doc,b,{deferred:true,receipt:url.searchParams.get('receipt')==='1'});
+        notifyCli(req,id,'commands',b,result,doc.source.material);
+        send(res,200,result);
         return;
       }
       if(operation==='image-layer-bake'||operation==='image-clone-source'){
@@ -650,11 +669,16 @@ const server=http.createServer(async(req,res)=>{
       }
       if(operation==='model-prepare'){void preparePaintGeometry(doc).catch(()=>{});send(res,202,await modelGeometryStatus(doc));return;}
       if(operation==='model'){send(res,200,await saveProjectModel(doc,b));return;}
-      if(operation==='mesh-edit'&&parts.length===5){send(res,200,await editProjectMesh(doc,b));return;}
+      if(operation==='mesh-edit'&&parts.length===5){
+        const result=await editProjectMesh(doc,b);
+        notifyCli(req,id,'mesh',b,result);
+        send(res,200,result);return;
+      }
       if(operation==='assets')send(res,201,b.openWorkingSpace!==undefined?await openDocumentPhoto(doc,b):b.inputFormat?await importDocumentPhoto(doc,b):await importPaint(doc,b));
       else if(operation==='fonts'&&parts.length===5)send(res,201,await importPaintFont(doc,b));
       else if(operation==='text'){
         const result=await savePaintText(doc,b);
+        notifyCli(req,id,'text',b,result,doc.source.material);
         send(res,201,url.searchParams.get('receipt')==='1'
           ?{revision:result.document.revision,layerId:result.layerId}:result);
       }
