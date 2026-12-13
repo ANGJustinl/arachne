@@ -152,9 +152,13 @@ function openMenu(select,wrapper,button){
     if(event.key==='Tab'){closeMenu(true);return;}
     // Groups can wrap. Move horizontally within a heading row and vertically
     // through all groups sharing the same column.
-    const group=groups.size>1&&focused?.parentElement;
+    // Flat options and optgroups can share one column with different padding.
+    // Only constrain navigation when two groups actually sit side by side.
+    const visibleGroups=[...groups.values()].filter(g=>!g.hidden);
+    const multiColumn=visibleGroups.some(g=>g.offsetLeft!==visibleGroups[0].offsetLeft);
+    const group=multiColumn&&focused?.parentElement!==menu&&focused?.parentElement;
     if(group&&['ArrowLeft','ArrowRight'].includes(event.key)){
-      const columns=[...groups.values()].filter(g=>!g.hidden&&g.offsetTop===group.offsetTop);
+      const columns=visibleGroups.filter(g=>g.offsetTop===group.offsetTop);
       if(columns.length>1){
         event.preventDefault();event.stopPropagation();
         const target=columns[menuFocusIndex(columns.length,columns.indexOf(group),event.key)];
