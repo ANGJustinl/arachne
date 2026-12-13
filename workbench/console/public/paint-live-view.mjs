@@ -639,6 +639,7 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
     else view.refresh();
   }
   const view={getFrame:()=>visibleFrame(frame),
+    pendingFrame:()=>visible&&!!(lanes.pending||lanes.fast||lanes.detail||detailTimer!==null||retryTimer!==null),
     setVisible(next){
       if(visible===next)return;
       visible=next;

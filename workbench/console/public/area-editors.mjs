@@ -1747,7 +1747,14 @@ export function registerAreaEditors(registry,bridge){
     });
     setMode(mode);viewportControllers.set(ctx.areaId,publishScene);
     viewport.setActive(true);void sync().catch(ctx.error);
-    return {kind:'viewport',viewport,pickedSurface:()=>!disposed&&shown&&mode==='view'?viewport.pickedSurface():null,
+    return {kind:'viewport',viewport,
+      flowView(value){
+        if(cameraLocked)throw Error('请先解除相机锁定');
+        if(typeof value==='string'&&value!=='oblique')return navigate(value==='selection'?'focus':value);
+        leaveCameraFrame();
+        if(value==='oblique')viewport.direction(value);else viewport.applyCamera(value);
+        return true;
+      },pickedSurface:()=>!disposed&&shown&&mode==='view'?viewport.pickedSurface():null,
       inspectModelSurface(name,label,id){
         if(mode!=='view')return false;
         surfaceToRestore=null;viewport.select(name,label,id);return true;
@@ -2514,12 +2521,13 @@ function createSceneEditor(ctx){
   let matches=0,totalObjects=0,collectionMatches=0,activeExtra=null;
   let renderFlags=null,renderSource=null,renderPending=false,renderDisposed=false,lastRenderKey='',renderRetryAt=0;
   const arrow='<svg class="chrome-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
-  search.type='search';search.placeholder='搜索物体';search.setAttribute('aria-label','搜索物体');search.value=state.query||'';
+  search.dataset.flow='scene.search';search.type='search';search.placeholder='搜索物体';search.setAttribute('aria-label','搜索物体');search.value=state.query||'';
   const clear=button('清除物体搜索',clearSearch);
   chromeButton(clear,'close','清除物体搜索');clear.classList.add('outline-search-clear');
   searchField.append(search,clear);
   const show=button('显示全部',()=>project.scene?.showAll?.());chromeButton(show,'eye','显示全部');show.title='显示全部物体';
   const locate=button('定位活动物体',locateActive);chromeButton(locate,'focus','定位活动物体');locate.title='定位活动物体 · .';
+  locate.dataset.flow='scene.locate';clear.dataset.flow='scene.clear';show.dataset.flow='scene.showAll';
   const defaultOpts={
     showExclude:true,showSelectable:true,showEye:true,showRender:true,showHoldout:true,
     sortAlpha:false,syncSelection:true,

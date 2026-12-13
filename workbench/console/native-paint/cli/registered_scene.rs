@@ -185,7 +185,7 @@ pub fn desktop_workbench(
         Access::Desktop(lock) => Ok((Workbench::from_url(&lock.url)?, id, data)),
         Access::Offline(_) => Err(super::Error::new(
             "service",
-            "渲染需要连接运行中的阿拉克涅工作台，请先启动工作台服务",
+            "此操作需要连接运行中的阿拉克涅工作台，请先启动工作台服务",
         )
         .into()),
     }

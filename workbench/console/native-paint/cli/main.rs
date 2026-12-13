@@ -15,6 +15,7 @@ mod regions;
 mod registered_scene;
 mod render_cli;
 mod scene;
+mod ui_cli;
 #[allow(dead_code)]
 #[path = "../service_lock.rs"]
 mod service_lock;
@@ -50,6 +51,7 @@ const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，�
   check --project ID --baseline BASE --regions regions.json --size both --brief
     已有独立基准时可单独验收。--count 和 --text 可重复。
   project save --project ID --output result.arcd
+  ui query --project ID · ui run --from demo.json --teach （窗口 → 操作编排 → 连接 CLI）
   animation --project ID [--frame 24 | --from clip.json] --json
   material layers --slot Shell --project ID --kind text --fields id,color,bounds,content,editable --brief
   text set --project ID --layer-id ID --text A12 --tracking 4
@@ -88,6 +90,9 @@ enum Command {
     Guide,
     /// 读取、采样或替换工程动画（需启动工作台）
     Animation(animation_cli::Animation),
+    /// 工作台操作编排、演示与录制
+    #[command(subcommand)]
+    Ui(ui_cli::Ui),
     /// 按交付分辨率验收越界、受保护通道、色块数和文字位置
     Check(check::Check),
     /// 测量可印面、列出 UV 岛与可复用的区域坐标
@@ -439,6 +444,7 @@ fn run(cli: Cli) -> Result<Value, Error> {
             return registered_scene::travel(project, configured, "redo", if_revision, steps)
                 .map_err(scene_error)
         }
+        Command::Ui(c) => return ui_cli::run(project, configured, c).map_err(scene_error),
         Command::Animation(c) => return animation_cli::run(project, configured, c).map_err(scene_error),
         Command::Render(c) => return render_cli::run(project, configured, c).map_err(scene_error),
         Command::Asset(c) => {
@@ -828,7 +834,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let checking = matches!(&cli.command, Command::Check(_) | Command::Draw(_));
+    let checking = matches!(&cli.command, Command::Check(_) | Command::Draw(_) | Command::Ui(_));
     let projected = matches!(&cli.command, Command::Material(Material::Layers{query,..}|Material::Inspect{query,..}) if !query.fields.is_empty());
     let short = cli.brief;
     match run(cli) {

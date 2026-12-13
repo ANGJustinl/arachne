@@ -176,3 +176,16 @@
 跟随只控制当前页面的显示。暂停跟随后，CLI 仍能写入工程，修改也会同步。需要同时改同一处时，请先让智能体停下。切换跟随状态不会增加撤销记录。
 
 界面显示已经提交的修改。批量绘制按一次提交显示，定位最后一层。连续命令以最新修订为准。查询、试绘、失败的命令和其他工程的操作不会带走当前视角。
+
+## 录制与回放工作台操作
+
+在「窗口 → 操作编排」点「录制」，完成操作后点「停止录制 → 存脚本」。导入脚本后即可回放。打开「教学」能看到指针、高亮和字幕。Esc 中止后续步骤，已执行的修改会保留，建议用工程副本练习。首版可录已登记控件与视角，画布笔触和任意拖拽不在范围内。
+
+点「连接 CLI」后，智能体可以查询和操作当前工程。关闭面板即断开。
+
+```sh
+arachne ui query --project ID --json
+arachne ui run --project ID --from m01.json --teach --json
+```
+
+查看 [M-01 示例脚本](https://github.com/AvroraCL/arachne/blob/main/examples/ui/m01.json) 和 [脚本、视频及测试说明](https://github.com/AvroraCL/arachne/blob/main/docs/ui-flow.md)。

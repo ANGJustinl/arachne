@@ -67,10 +67,10 @@ function element(id,body){
 }
 const group=(id,...children)=>element(id,new Blob(children));
 const num=(id,n)=>element(id,bytes(n,Math.max(1,Math.ceil(n.toString(16).length/2))));
-function webm(width,height,fps,count,packets){
+export function webm(width,height,fps,count,packets,durationFrames=count){
   const header=group(0x1a45dfa3,num(0x4286,1),num(0x42f7,1),num(0x42f2,4),num(0x42f3,8),
     element(0x4282,'webm'),num(0x4287,2),num(0x4285,2));
-  const duration=new DataView(new ArrayBuffer(8));duration.setFloat64(0,count*1000/fps);
+  const duration=new DataView(new ArrayBuffer(8));duration.setFloat64(0,durationFrames*1000/fps);
   const info=group(0x1549a966,num(0x2ad7b1,1000000),element(0x4d80,'Arachne'),element(0x5741,'Arachne'),
     element(0x4489,new Uint8Array(duration.buffer)));
   const sampleRate=new DataView(new ArrayBuffer(8));sampleRate.setFloat64(0,rate);

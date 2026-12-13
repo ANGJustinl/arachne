@@ -1361,6 +1361,8 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     scheduleFrame(false);
   }
   return {
+    viewMoving:()=>!!axisMotion,
+    slotPreviewPending:()=>[...slotTextures.values()].some(entry=>entry.view.pendingFrame()),
     udimSurface(){
       if(!model||!camera||host.dataset.state!=='ready')throw Error('请等待模型载入');
       if(pathTracer?.enabled())throw Error('请先切换至实时材质预览');

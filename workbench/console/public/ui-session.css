@@ -1,0 +1,22 @@
+.flow-dock, .flow-stage {position:fixed; z-index:21000; color:#eaecef; font:13px/1.45 system-ui,sans-serif}
+.flow-dock {bottom:38px; left:50%; transform:translateX(-50%); width:min(472px,94vw); padding:12px 14px; border-radius:10px; background:#222326; box-shadow:0 6px 30px #0008,0 0 0 1px #ffffff12}
+.flow-dock header,.flow-dock nav,.flow-dock footer {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.flow-dock header {margin-bottom:10px}
+.flow-dock header strong {font-weight:600;margin-right:auto}
+.flow-dock button,.flow-dock select {border:0; border-radius:5px; color:inherit; background:#393a3e; padding:4px 9px; cursor:pointer; font:inherit}
+.flow-dock button:hover {background:#494c52}
+.flow-dock button[aria-pressed=true],.flow-dock [data-play] {background:#3d6caa}
+.flow-dock [data-rec][aria-pressed=true] {background:#983e49}
+.flow-dock button:disabled {opacity:.46; cursor:default}
+.flow-dock footer {margin-top:9px;color:#b5b8be;font-size:12px}
+.flow-dock output {max-width:100%;overflow-wrap:anywhere}
+.flow-dock [data-close] {background:none;font-size:16px;padding:1px 6px}
+.flow-dock [data-teach] {margin-left:auto}
+.flow-stage {pointer-events:none;inset:0}
+.flow-pointer,.flow-box {position:absolute;top:0;left:0}
+.flow-pointer {filter:drop-shadow(0 2px 4px #0009)}
+.flow-pointer i {position:absolute;left:-15px;top:-15px;width:32px;height:32px;border:2px solid #94c4ff;border-radius:50%;opacity:0}
+.flow-pointer b {position:absolute;top:21px;background:#2f649e;padding:3px 10px;white-space:nowrap;border-radius:5px;font-variant-numeric:tabular-nums}
+.flow-box {box-shadow:0 0 0 2px #8abfff,0 0 12px #2d7acd80;background:#589af119;border-radius:6px}
+.flow-caption {position:absolute;bottom:7%;left:50%;transform:translateX(-50%);max-width:75%;background:#11141bed;color:white;font-size:clamp(16px,1.35vw,28px);font-weight:500;letter-spacing:.03em;padding:.45em 1em;text-align:center;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+.flow-caption:empty {display:none}

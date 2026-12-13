@@ -31,6 +31,9 @@ export function texturePanel(root,project,bridge){
   for(const n of sizes)size.add(new Option(n===512?'512 px':sizeLabel(n)+' · '+n,n));
   for(const [id,[label]] of Object.entries(channels))channel.add(new Option(label,id));
   [size,channel].forEach(n=>enhanceSelectMenu(n));
+  for(const [key,control] of Object.entries({size,channel,expand,number,color,
+      apply:find('[data-add]'),remove:find('[data-remove]'),diameter:find('[aria-label="视口画笔直径"]')}))
+    control.dataset.flow='texture.'+key;
   let slot,identity,renderKey,locked=false,abort,dead=false;
   const read=()=>projectDocument(project.document);
   const layout=()=>textureLayout(read(),slot);

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "steps": [
+    {"op":"click","target":"workspace.material","caption":"切换到材质工作区"},
+    {"op":"wait","path":"viewportReady","equals":true,"timeout":30000},
+    {"op":"view","value":"fit"},
+    {"op":"view","value":"right","caption":"从右侧检查机身"},
+    {"op":"assert","path":"camera.projection","equals":"orthographic"},
+    {"op":"reveal","target":"texture.diameter","caption":"展开 UDIM，定位视口画笔"},
+    {"op":"set","target":"texture.diameter","value":48,"caption":"将画笔直径调整到 48 像素"},
+    {"op":"assert","target":"texture.diameter","path":"value","equals":48},
+    {"op":"checkpoint","name":"brush"},
+    {"op":"set","target":"texture.size","value":"2048","writes":1,"caption":"把纹理集切换到 2K"},
+    {"op":"assert","path":"paint.textureLayout.Porcelain.size","equals":2048},
+    {"op":"checkpoint","name":"texture"},
+    {"op":"click","target":"history.undo","writes":1,"caption":"撤销这次分辨率修改"},
+    {"op":"wait","target":"texture.size","path":"value","equals":"4096"},
+    {"op":"click","target":"workspace.animation","caption":"切换到动画工作区"},
+    {"op":"set","target":"timeline.frame","value":36,"caption":"定位到第 36 帧"},
+    {"op":"assert","target":"timeline.frame","path":"value","equals":36},
+    {"op":"wait","path":"viewportReady","equals":true},
+    {"op":"checkpoint","name":"timeline"}
+  ]
+}

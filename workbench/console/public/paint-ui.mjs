@@ -131,6 +131,7 @@ let locatingUV=false,uvPin=null;
 let uvHandHeld=false,showUVGuide=true,placingText=false;
 let uvZoomTool=false,uvZoomDirection='in',uvPointerInside=false,uvZoomMode='fit';
 let savingImageStroke=false;
+let uiFlow=null;
 let doc=null,jobs=[],selected=null,busy=false,polling=false,view='uv',textureKey='',selectedAsset=null,drag=null,transform='move';
 const projectWrites=new Map(),projectSaveErrors=new Map();
 const autoSaveKey='arachne-project-autosave-v1',autoSaveControl=$('project-autosave');
@@ -3013,6 +3014,7 @@ async function runNow(action,errorOutput=null,{backgroundStroke=false,lightweigh
     return true;
   }
   catch(error){
+    uiFlow?.onCommandError(error);
     if(error.status===409)await refresh();
     if(errorOutput!==false)(errorOutput||$(!doc?'welcome-error':$('delivery-dialog').open?'delivery-error':'status')).textContent=error.message;
     return false;
@@ -3057,6 +3059,7 @@ async function load(id,{initialLayer,restoring=false}={}){
   setTextPlacement(false);
   clearTimeout(autoTimer);
   liveView.clear();
+  uiFlow?.close();
   doc=next;materialSlot=doc.textureSetName?{base:doc.paint.base}:null;projectGeneration++;snapshotTag=null;projectSaveErrors.delete(id);cliFollow.open(names);
   setLayerSearch(false,false);
   pendingBackupId=null;
@@ -4725,6 +4728,15 @@ $('inspect-channel').onclick=()=>{
   inspectChannel=!inspectChannel;
   if(inspectChannel&&view==='uv')showView('split');
   else void renderTexture();
+};
+$('open-ui-flow').onclick=async()=>{
+  $('window-menu').open=false;
+  if(!doc){$('status').textContent='请先打开工程';return;}
+  const {mountFlow}=await import('./ui-session.mjs');
+  uiFlow??=mountFlow({areas:areaSystem.areas,read:()=>projectDocument(doc),
+    busy:()=>writingProject()||checkpointSaving||areaSystem.strokeSaveStatus().some(item=>item.pending),
+    previewPending:areaSystem.previewPending,editing:hasActiveEdits,queue:()=>lightRunQueue,project:areaSystem.project});
+  uiFlow.open();
 };
 if(areaSystem)setupWorkspaceLayouts({areas:areaSystem.areas,canOpen:canOpenProjectDialog});
 const welcome=setupProjectWelcome({list:projects,open:(id,error)=>run(()=>load(id),error),

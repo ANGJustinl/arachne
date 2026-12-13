@@ -1279,6 +1279,7 @@ export function createDocumentEditor(ctx,bridge){
     zoom/=fitScale();layout();
   });
   const actualSize=button('实际像素',()=>{zoom=1/fitScale();pan=[0,0];layout();});
+  fitCanvas.dataset.flow='image.fit';actualSize.dataset.flow='image.actual';
   const viewMenu=el('details','document-brush-popup document-orientation-menu'),viewSummary=el('summary');
   const viewPopup=el('div','document-brush-popup-content document-orientation-popup');
   viewPopup.setAttribute('role','dialog');viewPopup.setAttribute('aria-label','画布视图');
@@ -2707,6 +2708,7 @@ export function createImagePanel(type,ctx){
     disclosure.className='document-group-disclosure';
     disclosure.innerHTML=workspaceIcons.chevron;
     row.dataset.imageLayerId=item.id;
+    select.dataset.flow='image.select.'+item.id;eye.dataset.flow='image.visibility.'+item.id;
     row.append(eye,select,link,mask,name,lock,clipMark,clipEdge,disclosure);
     Object.assign(view,{eye,select,lock,mask,link,clipEdge,disclosure});
     bindReorder(view);

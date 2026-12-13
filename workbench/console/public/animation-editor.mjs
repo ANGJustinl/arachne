@@ -138,6 +138,7 @@ function inspector(ctx,s){
         });
         n.dataset.scrubNumber='';n.dataset.scrubSpeed='.01';const cell=el('div','motion-key-field');
         const dot=button(name+' 独立关键帧',()=>s.toggleChannel(index),'motion-dot','◇');
+        n.dataset.flow='motion.'+kind+'.'+index;dot.dataset.flow=n.dataset.flow+'.key';
         cell.append(n,dot);inputs.push([n,index,dot]);field(body,name,cell);
       }
       body.append(el('h4','','关键帧'));
@@ -328,12 +329,15 @@ function timeline(ctx,s){
   transport.append(icon('起始帧','first',()=>s.seek(s.clip.start)),icon('上一关键帧','prev',()=>s.jump(-1)),play,
     icon('下一关键帧','prev',()=>s.jump(1),true),icon('结束帧','first',()=>s.seek(s.clip.end),true),loop,now);
   bar.append(edit,transport,range);
+  for(const [key,control] of Object.entries({frame:now,view,loop,auto,trail,insert:add,remove,component}))
+    control.dataset.flow='timeline.'+key;
   const fields=[];
   for(const [key,label,min,max] of [['start','开始',0,100000],['end','结束',0,100000],['fps','帧率',1,120]]){
     const input=num(label,s.clip[key],min,max,1,v=>{
       if(key==='start'&&v>s.clip.end||key==='end'&&v<s.clip.start){input.value=s.clip[key];ctx.error(Error('开始帧不能大于结束帧'));return;}
       s.write({...s.clip,[key]:v});
     });
+    input.dataset.flow='timeline.'+key;
     const row=el('label','',label);row.append(input);fields.push([input,key]);range.append(row);
   }
   const output=button('导出动画',exp.open,'motion-output','');

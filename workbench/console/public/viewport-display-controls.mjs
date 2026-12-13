@@ -67,6 +67,7 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
 
   const overlayGroup=group('叠加层');
   const overlayButton=toggle('显示叠加层',icons.overlays,()=>{overlays=!overlays;update();});
+  overlayButton.dataset.flow='viewport.overlays';
   overlayGroup.append(overlayButton);
   const overlayMenu=menu(overlayGroup,'叠加层设置');
   const source=document.getElementById('display-options').cloneNode(true);
@@ -94,6 +95,7 @@ export function createViewportDisplayControls({ctx,view,viewport,change,onMode,o
     });
     if(value==='path-traced')button.title='渲染预览 · 路径追踪';
     if(value==='wire')button.title+=' · Shift Z';
+    button.dataset.flow='viewport.shading.'+value;
     buttons.set(value,button);shading.append(button);
   }
   const shadingMenu=menu(shading,'着色设置');

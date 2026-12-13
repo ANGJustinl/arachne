@@ -381,7 +381,7 @@ export function setupPaintAreas(hooks){
     const editors=areas.editors();
     return editors.includes(preferredCanvas)&&preferredCanvas.getBrushSettings?preferredCanvas:editors.find(editor=>editor.getBrushSettings);
   }
-  return {project,areas,
+  return {project,areas,previewPending:()=>activePreview().pendingFrame(),
     layerPlacementView:()=>(preferredLayers??visibleEditors.find(editor=>editor.kind==='layers'))?.placementView,
     editorCommand(action,focused){
       const editor=areas.editorFor(focused)??areas.active;
