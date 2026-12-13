@@ -36,6 +36,21 @@ function coordinates(length){
   return new Float64Array(kernel.memory.buffer,coordinatePointer,length);
 }
 
+// The cached source is also used for color sampling. Never modify it in place.
+export function previewRGBAChannel(input,output,channel){
+  const index=['r','g','b','a'].indexOf(channel);
+  if(index<0||input.length%4||input.length!==output.length)throw Error('无效的 RGBA 通道预览');
+  const step=1024*1024;
+  const scratch=coordinates(Math.ceil(Math.min(step,input.length)/8));
+  for(let start=0;start<input.length;start+=step){
+    const count=Math.min(step,input.length-start);
+    const bytes=new Uint8Array(scratch.buffer,scratch.byteOffset,count);
+    bytes.set(input.subarray(start,start+count));
+    kernel.preview_channel(scratch.byteOffset,count/4,index);
+    output.set(bytes,start);
+  }
+}
+
 function writePairs(data,offset,points){
   for(const [x,y] of points){data[offset++]=x;data[offset++]=y;}
   return offset;

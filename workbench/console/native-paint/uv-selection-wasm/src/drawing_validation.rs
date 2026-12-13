@@ -22,6 +22,7 @@ pub(super) const LAYER_FIELDS: &[&str] = &[
     "visible",
     "locked",
     "alphaLocked",
+    "writeChannel",
     "opacity",
     "blend",
     "maskEnabled",
@@ -204,6 +205,15 @@ fn validate_layer<'a>(
         return Err(INVALID_LAYER);
     }
     validate_resources(layer, &input.assets, pixel)?;
+    if let Some(channel) = layer.get("writeChannel") {
+        if !(pixel || image) || !matches!(channel.as_str(), Some("r" | "g" | "b" | "a")) {
+            return Err("单通道只能用于像素或图像图层，请指定 R、G、B 或 A");
+        }
+        if !layer["styles"].is_null() || layer["clipped"] == true
+            || matches!(blend, "color" | "hue" | "saturation" | "luminosity") {
+            return Err("通道图层不支持图层样式、剪贴蒙版或色相类混合");
+        }
+    }
     if layer
         .get("clipped")
         .is_some_and(|value| !value.is_boolean())

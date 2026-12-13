@@ -1385,3 +1385,25 @@ test('dragging a pixel layer outside the canvas preserves off-canvas ink and ext
  const greenPx=(32*64+19)*4;
  assert.ok(afterMixed[greenPx+1]>180&&afterMixed[greenPx+3]===255,'intervening stroke moved back with layer');
 });
+
+test('RGBA channel preview preserves the cached non-premultiplied image and validates plane writes',async()=>{
+ const {previewRGBAChannel}=await import('../public/uv-selection-geometry.mjs');
+ const data=Uint8Array.from([17,38,97,0,218,82,33,161]),preview=new Uint8ClampedArray(8);
+ const original=data.slice();
+ const paint=defaults(),layerId='plane';
+ edit(paint,'create');edit(paint,'addLayer',{layerId,kind:'pixel',patch:{writeChannel:'r'}});
+ for(const [index,key] of ['r','g','b','a'].entries()){
+   previewRGBAChannel(data,preview,key);
+   const first=data[index],second=data[index+4];
+   assert.deepEqual([...preview],[first,first,first,255,second,second,second,255]);
+   assert.deepEqual(data,original);
+   edit(paint,'updateLayer',{layerId,patch:{writeChannel:key}});
+   validateImageDocuments(paint,checks);
+   const plan=await imageExportInput({id:'drawing',revision:4,paint},{documentId:'doc',revision:4,imageChannel:key});
+   assert.equal(plan.imageChannel,index);
+   assert.equal(plan.exportDocument,true);
+ }
+ paint.imageDocuments.doc.layers[0].writeChannel='color';
+ assert.throws(()=>validateImageDocuments(paint,checks),/单通道/);
+ assert.throws(()=>previewRGBAChannel(data,preview,'color'),/通道/);
+});

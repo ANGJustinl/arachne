@@ -5,6 +5,7 @@ import {createMovePreview,isMoveSelection,isTransformPreview} from './image-move
 import {hasWideGamut,imageDisplaySpace,needsDisplayRGB,preferredDisplaySpace,writeDisplayRGB} from './image-display-rgb.mjs';
 import {previewDimensions,documentFrame} from './image-document-size.mjs';
 import {liveStride} from './paint-channels.mjs';
+import {previewRGBAChannel} from './uv-selection-geometry.mjs';
 import {renderChannel,renderUVGuide} from './paint-live-raster.mjs';
 import {canDisplayLiveFrame,classifyLiveFrameReply,createLivePreviewTransport,liveBoundedWindow,liveMoveWindow,liveStrokeWindow,liveTileRows,planImageFrameHandoff,planLiveFrameRequest,preferredLivePreviewSize,sampleLiveMaterialValues,validLiveFrameBytes} from './uv-selection-geometry.mjs';
 const workingSize=256,detailSize=4096;
@@ -233,7 +234,12 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
     const space=request.inspectMask?null:request.colorSpace,displaySpace=imageDisplaySpace(space,canvasSpace);
     if(canvas.width!==width)canvas.width=width;
     if(canvas.height!==height)canvas.height=height;
-    if(rgba)bindImagePixels(pixels,width,height,space,state.gamutWarning,displaySpace);
+    if(rgba&&channel&&channel!=='color'){
+      if(!image||imageUsesPixels||image.width!==width||image.height!==height||imageSpace!=='srgb')
+        image=ctx.createImageData(width,height,{colorSpace:'srgb'});
+      imageSpace='srgb';imageUsesPixels=false;
+      previewRGBAChannel(pixels,image.data,channel);
+    }else if(rgba)bindImagePixels(pixels,width,height,space,state.gamutWarning,displaySpace);
     else{
       if(!image||image.width!==width||image.height!==height)
         image=ctx.createImageData(width,height,{colorSpace:displaySpace});
@@ -640,7 +646,7 @@ export function createLiveView({viewport,canvas,guide,context:readContext,localB
     },
     displayChanged(){
       const state=context();
-      if(!rgba||!hasWideGamut(drawn?.colorSpace)||!image||!state)return;
+      if(!rgba||!hasWideGamut(drawn?.colorSpace)||!image||!state||drawn.channel!=='color')return;
       bindImagePixels(drawn.pixels,image.width,image.height,drawn.colorSpace,state.gamutWarning,imageSpace);
       ctx.putImageData(image,0,0);
       if(patched?.pixels)drawPatch(patched,state.gamutWarning);

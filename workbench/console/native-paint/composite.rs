@@ -316,7 +316,7 @@ pub(crate) fn draw_source(
 
 fn draw_source_mode<const MODE: u8>(
     target: &mut [[f32; 4]], pixels: impl Iterator<Item = (usize, [f32; 4])> + Clone,
-    options: &TileBlend, mask: Option<&DrawingMask>, store: bool, mut gates: Option<&mut ToneGates>,
+    options: &TileBlend, mask: Option<&DrawingMask>, store: bool, gates: Option<&mut ToneGates>,
 ) -> f32 {
     if mask.is_none() && !options.clipped && gates.is_none() && options.edge.is_null() {
         let mut picked = -1.0;
@@ -334,6 +334,51 @@ fn draw_source_mode<const MODE: u8>(
         }
         return picked;
     }
+    draw_weighted(target, pixels, options, mask, store, gates, |back, ink, opacity| {
+        composite::<MODE>(back, ink, opacity, options.clipped)
+    })
+}
+
+// Coverage is independent of the gray value: a fully opaque black stroke can
+// write zero to any component, including alpha. Work in document code values,
+// since a copy to/from alpha must not pass through the RGB transfer function.
+pub(crate) fn draw_channel(
+    target: &mut [[f32; 4]], pixels: impl Iterator<Item = (usize, [f32; 4])> + Clone,
+    options: &TileBlend, mask: Option<&DrawingMask>, gates: Option<&mut ToneGates>,
+    channel: usize, transfer: WorkingTransfer,
+) -> f32 {
+    let blend = match options.mode {
+        HUE | COLOR | SATURATION | LUMINOSITY => blend_channel::<NORMAL> as ChannelBlend32,
+        mode => select_channel_blend(mode).0,
+    };
+    draw_weighted(target, pixels, options, mask, false, gates, |back, ink, opacity| {
+        let coverage = opacity * ink[3];
+        if coverage <= 0.0 { return; }
+        let [r, g, b] = transfer.encode(straight(ink));
+        let value = r + (g - r) * 0.59 + (b - r) * 0.11;
+        let rgb = straight(back);
+        // A power-of-two carrier retains unassociated RGB even at byte alpha 0
+        // through the premultiplied raster. Both 8- and 16-bit output round to 0.
+        const TRANSPARENT: f32 = 1.0 / (1u32 << 30) as f32;
+        let previous = if channel == 3 {
+            if back[3] <= TRANSPARENT { 0.0 } else { back[3] }
+        } else { transfer.encode(rgb)[channel] };
+        let result = previous + coverage * (blend(previous, value) - previous);
+        if channel == 3 {
+            let a = result.clamp(TRANSPARENT, 1.0);
+            *back = [rgb[0] * a, rgb[1] * a, rgb[2] * a, a];
+        } else {
+            back[3] = back[3].max(TRANSPARENT);
+            back[channel] = transfer.decode([result; 3])[channel] * back[3];
+        }
+    })
+}
+
+fn draw_weighted(
+    target: &mut [[f32; 4]], pixels: impl Iterator<Item = (usize, [f32; 4])> + Clone,
+    options: &TileBlend, mask: Option<&DrawingMask>, store: bool, mut gates: Option<&mut ToneGates>,
+    blend: impl Fn(&mut [f32; 4], &[f32; 4], f32),
+) -> f32 {
     let enabled = |back: &[f32; 4]| !options.clipped || back[3] > 0.0;
     let mut scratch = Vec::new();
     let mut weights = mask.map(|mask| {
@@ -360,7 +405,7 @@ fn draw_source_mode<const MODE: u8>(
             if id as isize == options.sample {
                 picked = ink[3] * opacity;
             }
-            composite::<MODE>(back, &ink, opacity, options.clipped);
+            blend(back, &ink, opacity);
         }
     }
     picked
@@ -597,4 +642,40 @@ pub unsafe extern "C" fn arachne_blend_rgb_v1(
         (from_raw_parts(base, count), from_raw_parts(source, count), from_raw_parts_mut(output, count))
     };
     dispatch!(mode, blend_pixels(base, source, output));
+}
+
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+    use crate::color_pixels::ColorEncoding;
+
+    fn color(space: WorkingTransfer, rgba: [u8; 4]) -> [f32; 4] {
+        let [r, g, b, a] = rgba.map(|v| v as f32 / 255.0);
+        let [r, g, b] = space.decode([r, g, b]);
+        [r * a, g * a, b * a, a]
+    }
+
+    #[test]
+    fn channel_writes_round_trip_all_bytes_even_under_zero_alpha() {
+        for space in ["srgb", "linear-srgb", "rec709"] {
+            let transfer = WorkingTransfer::new(space);
+            let encoding = ColorEncoding::working(space);
+            let mut expected: Vec<_> = (0..=255).map(|n| [n, 255-n, n/2, 133]).collect();
+            let mut target: Vec<_> = expected.iter().map(|&p| color(transfer, p)).collect();
+            let mut output = vec![[0; 4]; 256];
+            let options = TileBlend::drawing(1.0, NORMAL, false, None);
+            for channel in [3, 2, 1, 0, 3] {
+                let ink = expected.iter_mut().enumerate().map(|(i, pixel)| {
+                    let v = if channel == 3 && pixel[3] == 133 { 0 } else { 255-i as u8 };
+                    pixel[channel] = v;
+                    (i, color(transfer, [v, v, v, 255]))
+                }).collect::<Vec<_>>();
+                draw_channel(&mut target, ink.into_iter(), &options, None, None, channel, transfer);
+                encoding.write(&target, &mut output, |to, pixel| *to = pixel);
+                for (from, to) in expected.iter().zip(&output) {
+                    assert_eq!(from, to, "{space} channel {channel}");
+                }
+            }
+        }
+    }
 }

@@ -648,7 +648,9 @@ pub(super) fn copy_name(name: &[u16], used: &mut BTreeSet<Vec<u16>>) -> Vec<u16>
 }
 
 pub(super) fn validate_drawing_tree<'a>(values: impl Iterator<Item = &'a Value>) -> Result<(), &'static str> {
+    let mut channels = Vec::new();
     let layers = values.map(|value| {
+        channels.push(value.get("writeChannel").is_some());
         let parent_id = match &value["parentId"] {
             Value::Null => None,
             value => Some(value.as_str().ok_or(INVALID_TREE)?.to_owned()),
@@ -662,6 +664,9 @@ pub(super) fn validate_drawing_tree<'a>(values: impl Iterator<Item = &'a Value>)
         })
     }).collect::<Result<Vec<_>, &str>>()?;
     let tree = Tree::new(&layers).map_err(|error| error.error)?;
+    if tree.bases.iter().flatten().any(|&index| channels[index]) {
+        return Err("通道图层不能用作剪贴蒙版底层");
+    }
     if layers.iter().zip(tree.bases).any(|(layer, base)| layer.clipped && base.is_none()) {
         return Err("剪贴蒙版需要下方的底层");
     }

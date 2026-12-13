@@ -214,7 +214,7 @@ export async function withSlotAssets(doc,request,action){
 function applyTextureSet(doc,operation,compact,seeds,registered,created){
   const {name,edit}=operation;
   const primary=processTextureSets({action:'edit',primary:doc.source.material,command:{keys:patchKeys(operation),name,
-    editOp:edit?.op}});
+    editOp:edit?.op,imageAction:edit?.action}});
   function applySlotEdit(target){
     let operation=edit;
     if(edit.op==='update'&&patchKeys(edit.patch?.values)?.length){
@@ -224,7 +224,7 @@ function applyTextureSet(doc,operation,compact,seeds,registered,created){
     applyOperations(target,[operation],undefined,{compact,created});
   }
   if(primary){applySlotEdit(doc);return;}
-  const scoped=openSlotEdit(doc,name,registered,seeds,['add','addMasked','base','baseChannels','shader'].includes(edit.op));
+  const scoped=openSlotEdit(doc,name,registered,seeds,['add','addMasked','base','baseChannels','shader','image'].includes(edit.op));
   applySlotEdit(scoped);
   writeSlot(doc,scoped,{removeEmpty:edit.op==='remove'||edit.op==='shader'&&!edit.graph});
 }
@@ -753,8 +753,13 @@ export function imageClipboardInput(doc,request){
   return {...input,clipboardRegion:{rect,...uvShapePayload(request)}};
 }
 export async function imageExportInput(doc,request,{scratch,signal}={}){
-  const {revision,documentId,...settings}=fields(request,['revision','documentId','outputSpace','outputProfile','proof','exr']);
+  const {revision,documentId,imageChannel,...settings}=fields(request,['revision','documentId','outputSpace','outputProfile','proof','exr','imageChannel']);
   const input=imageDocumentInput(doc,{revision,documentId,resolution:4096});
+  if(imageChannel!==undefined){
+    const index=['r','g','b','a'].indexOf(imageChannel);
+    if(index<0||Object.keys(settings).length)throw Error('单通道输出仅支持 R、G、B 或 A 原始灰度值');
+    return {...input,exportDocument:true,imagePng:true,imageChannel:index};
+  }
   const image=doc.paint.imageDocuments[documentId],{width,height}=image;
   const source=imageCompositionSpace(image);
   if(settings.outputSpace===undefined&&!settings.exr&&!settings.outputProfile&&source!==image.colorSpace)
@@ -1066,7 +1071,7 @@ export function importPreparedPaint(doc,request,stage,asset){
 }
 function applyImportedPaint(doc,{revision,maskLayerId,placement,nodeId,materialId,textureSet,imageLayer},png,view,write){
   if(doc.revision!==revision)throw revisionError(doc);
-  const image=imageLayer===undefined?null:fields(imageLayer,['documentId','layerId','x','y','scale','index','parentId']);
+  const image=imageLayer===undefined?null:fields(imageLayer,['documentId','layerId','x','y','scale','index','parentId','writeChannel']);
   if(image&&(image.x!==undefined||image.y!==undefined)&&(!unit(image.x)||!unit(image.y)))throw Error('图像图层放置参数无效');
   if(image?.scale!==undefined&&!ranged(image.scale,1/4096,4))throw Error('图像图层缩放无效');
   if(image&&(maskLayerId!==undefined||placement!==undefined||nodeId!==undefined||materialId!==undefined||textureSet!==undefined))throw Error('请选择单个图像导入目标');
@@ -1082,6 +1087,16 @@ function applyImportedPaint(doc,{revision,maskLayerId,placement,nodeId,materialI
   if(maskLayerId!==undefined&&!target)throw Error('蒙版图层不存在');
   requireUnlocked(view.paint.layers,target);
   const {entry,existing,label}=png;
+  let channelPatch;
+  if(image?.writeChannel!==undefined){
+    const target=doc.paint.imageDocuments?.[image.documentId];
+    if(!target||!['r','g','b','a'].includes(image.writeChannel))throw Error('请选择有效的图像通道');
+    const [left,top,w,h]=documentFrame(target);
+    const longest=Math.max(entry.width,entry.height),extent=Math.max(w,h);
+    channelPatch={writeChannel:image.writeChannel,x:(left+w/2)/4096,y:(top+h/2)/4096,scale:extent/4096,
+      stretch:[w*longest/(entry.width*extent),h*longest/(entry.height*extent)]};
+    if(channelPatch.stretch.some(n=>n<.05||n>8))throw Error('通道图片宽高比相差过大，请调整到与画布相近的比例');
+  }
   if(existing&&!image&&!place&&(!target||target.mask===entry.id)&&(!imageNode||imageNode.params.asset===entry.id)){
     ensurePaintAsset(doc,png);
     return {document:doc,asset:entry};
@@ -1091,7 +1106,7 @@ function applyImportedPaint(doc,{revision,maskLayerId,placement,nodeId,materialI
     if(target)p.paint.layers.find(layer=>layer.id===target.id).mask=entry.id;
     if(image)applyOperations(p,[{op:'image',action:'addLayer',documentId:image.documentId,layerId:image.layerId,kind:'image',
       index:image.index,parentId:image.parentId,patch:{asset:entry.id,name:label,...(image.x===undefined?{}:{x:image.x,y:image.y}),
-        ...(image.scale===undefined?{}:{scale:image.scale})}}]);
+        ...(image.scale===undefined?{}:{scale:image.scale}),...channelPatch}}]);
     if(place)applyOperations(p,[{op:'add',kind:'decal',parentId:place.parentId,patch:{
       image:entry.id,name:label,space:'uv',x:place.x,y:place.y,scale:.25
     }}]);

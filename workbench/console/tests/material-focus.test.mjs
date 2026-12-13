@@ -34,6 +34,11 @@ test('All layer edits route to one stack, with no double wrapping or rerouting o
   const valid=editOp=>processTextureSets({action:'edit',primary:'Main',command:{name:'Trim',keys:['op','name','edit'],editOp}});
   for(const {op} of edits)assert.equal(valid(op),false);
   for(const {op} of global)assert.throws(()=>valid(op),/纹理集/);
+  const bind={op:'image',action:'bind',documentId:'shared',newLayerId:'local'};
+  assert.deepEqual(targetMaterialEdit(url,{operations:[bind]},view).operations,[{op:'textureSet',name:'Trim',edit:bind}]);
+  const command={name:'Trim',keys:['op','name','edit'],editOp:'image',imageAction:'bind'};
+  assert.equal(processTextureSets({action:'edit',primary:'Main',command}),false);
+  assert.throws(()=>processTextureSets({action:'edit',primary:'Main',command:{...command,imageAction:'remove'}}),/纹理集/);
   assert.equal(targetMaterialEdit(route+'text',{revision:3},view).textureSet,'Trim');
   assert.equal(targetMaterialEdit(route+'assets',{maskLayerId:'t'},view).textureSet,'Trim');
   assert.equal(targetMaterialEdit(route+'text',{documentId:'d'},view).textureSet,undefined);

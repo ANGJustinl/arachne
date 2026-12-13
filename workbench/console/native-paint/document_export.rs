@@ -17,6 +17,7 @@ struct Request {
     #[serde(flatten)]
     document: DocumentInput,
     image_proof: Option<Proof>,
+    image_channel: Option<usize>,
     export_color_space: Option<String>,
     export_profile: Option<ProfileOutput>,
     export_exr: Option<ExrOutput>,
@@ -47,7 +48,17 @@ pub fn write_document_export(input: impl Read, mut output: impl Write) -> Result
         frame,
         |pixels, side, frame, working| {
             let mut size = frame.target;
-            if let Some(exr) = request.export_exr {
+            if let Some(channel) = request.image_channel {
+                if channel > 3 { return Err("无效的 RGBA 通道".into()); }
+                let pixels = pack_frame(pixels, side, frame, working);
+                let plane: Vec<_> = pixels.iter().map(|pixel| pixel[channel]).collect();
+                let mut encoder = png::Encoder::new(&mut output, size[0] as u32, size[1] as u32);
+                encoder.set_color(png::ColorType::Grayscale);
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder.write_header()?;
+                writer.write_image_data(&plane)?;
+                writer.finish()?;
+            } else if let Some(exr) = request.export_exr {
                 let path = request.export_exr_file.ok_or("缺少 OpenEXR 输出路径")?;
                 let pixels = pack_frame(pixels, side, frame, working);
                 exr.write(&path, &pixels, size, working)

@@ -82,6 +82,7 @@ pub(super) fn edit(primary: &str, command: &Value) -> Result<Value> {
     // Only material-local operations may enter a slot. The identical layer planner
     // validates layer kinds, locks, patches, parentage and strokes in either stack.
     match command["editOp"].as_str() {
+        Some("image") if command["imageAction"] == "bind" => {}
         Some(
             "add" | "addMasked" | "group" | "arrange" | "update" | "updateMark" | "duplicate"
             | "move" | "remove" | "transferMask" | "removeMask" | "stroke" | "clearUV"
@@ -95,7 +96,7 @@ pub(super) fn edit(primary: &str, command: &Value) -> Result<Value> {
 fn starts_stack(op: &Value) -> bool {
     matches!(
         op.as_str(),
-        Some("add" | "addMasked" | "base" | "baseChannels" | "shader")
+        Some("add" | "addMasked" | "base" | "baseChannels" | "shader" | "image")
     )
 }
 

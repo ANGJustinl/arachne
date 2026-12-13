@@ -801,3 +801,40 @@
   box-shadow:0 2px 8px #00000066;
 }
 .document-ruler-readout[hidden]{display:none}
+
+/* Channel proof floats over the document without changing canvas geometry. */
+#workspace .document-view-options>.document-channels-toggle[aria-pressed=true]{
+  color:#fff;background:var(--chrome-accent)
+}
+.document-channels{
+  position:absolute;top:22px;right:10px;z-index:28;width:194px;max-width:calc(100% - 24px);
+  max-height:calc(100% - 34px);overflow:auto;overscroll-behavior:contain;padding:9px;
+  border-radius:9px;background:#252525f7;box-shadow:0 6px 26px #0008;color:#ddd;
+  font:12px/1.4 system-ui,sans-serif;cursor:default
+}
+.document-channels [hidden],.document-channels[hidden]{display:none!important}
+.document-channels .channel-title{display:flex;align-items:center;justify-content:space-between;padding:0 2px 5px 6px}
+#workspace .document-channels button,#workspace .document-channels input{
+  height:25px;min-height:0;padding:0 6px;border:0;outline:none;border-radius:5px;box-shadow:none;
+  color:inherit;background:#3b3b3b;font-size:12px;white-space:nowrap
+}
+#workspace .document-channels .channel-title button{background:transparent;font-size:16px}
+.document-channels .channel-list{display:grid;gap:2px}
+#workspace .document-channels .channel-list button{
+  display:grid;align-items:center;grid-template-columns:45px 1fr 16px;text-align:left;
+  gap:6px;background:#303030;height:29px
+}
+.document-channels .channel-list b{font:600 12px ui-monospace,monospace;text-align:center;letter-spacing:.05em}
+.document-channels [data-plane=r] b{color:#ff9d92}
+.document-channels [data-plane=g] b{color:#98df9e}
+.document-channels [data-plane=b] b{color:#a3c9ff}
+.document-channels [aria-pressed=false] .channel-check{visibility:hidden}
+#workspace .document-channels button:enabled:is(:hover,:focus-visible){background:#4b4b4b}
+#workspace .document-channels .channel-list button[aria-pressed=true]{background:#37547c;color:white}
+.document-channels .channel-actions{display:grid;grid-template-columns:1.2fr 1fr;gap:5px;margin-top:7px}
+.document-channels .channel-ink{display:flex;gap:6px;align-items:center;padding:2px}
+.document-channels .channel-ink,.document-channels .channel-actions button:first-of-type{grid-column:1/-1}
+#workspace .document-channels .channel-actions button:first-of-type{background:var(--chrome-accent);color:white}
+#workspace .document-channels .channel-actions button:first-of-type:enabled:hover{filter:brightness(1.13)}
+.document-channels .channel-ink .workspace-range-field{flex:1;min-width:0}
+.document-channels .channel-notice{display:block;text-align:center;margin-top:8px;color:#c4c4c4;white-space:normal;font-size:11px}

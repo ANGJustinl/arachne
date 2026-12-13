@@ -410,6 +410,18 @@ mod wasm {
     }
 
     /// # Safety
+    /// Buffer holds count writable, unassociated document RGBA pixels.
+    #[no_mangle]
+    pub unsafe extern "C" fn preview_channel(buffer: *mut u8, count: usize, index: usize) {
+        if index >= 4 { return; }
+        let pixels = unsafe { std::slice::from_raw_parts_mut(buffer.cast::<[u8; 4]>(), count) };
+        for pixel in pixels {
+            let byte = pixel[index];
+            *pixel = [byte, byte, byte, 255];
+        }
+    }
+
+    /// # Safety
     /// Input and output are disjoint buffers with one record per pixel.
     #[no_mangle]
     pub unsafe extern "C" fn copy_mask_pixels(

@@ -7,7 +7,7 @@ mod strokes;
 
 use crate::adjustments::PreparedAdjustment;
 use crate::bicubic_resize::PreviewFrame;
-use crate::composite::{draw_source, drawing_blend_mode, TileBlend, ToneGates, NORMAL};
+use crate::composite::{draw_channel, draw_source, drawing_blend_mode, TileBlend, ToneGates, NORMAL};
 use crate::document_dimensions::{
     default_frame, exact_window, sample_resolution, texture_sample, valid_move_strip, EDITING_SIDE,
 };
@@ -766,6 +766,7 @@ struct Canvas<'a> {
 }
 
 struct LayerPaint<'a> {
+    channel: Option<(usize, WorkingTransfer)>,
     target: &'a mut [Pixel],
     measure: Option<&'a mut LayoutBounds>,
     options: TileBlend,
@@ -797,7 +798,11 @@ impl LayerPaint<'_> {
             bounds.extend(pixels);
             return;
         }
-        let coverage = if self.local {
+        let coverage = if let Some((channel, transfer)) = self.channel {
+            let sample = self.local_pixel();
+            draw_channel(self.target, pixels.filter(move |(id, _)| sample.is_none_or(|p| p == *id)),
+                &self.options, self.mask, self.gates.as_mut(), channel, transfer)
+        } else if self.local {
             let sample = self.options.sample as usize;
             draw_source(self.target, pixels.filter(move |(id, _)| *id == sample),
                 &self.options, self.mask, self.store, self.gates.as_mut())
@@ -894,6 +899,7 @@ impl Canvas<'_> {
             // them requires no additional full-size RGBA compositing buffer.
             let mut bounds = LayoutBounds { side: size, edges: [size, 0, size, 0], virtual_uv: None };
             self.draw_content(layer, &mut LayerPaint {
+                channel: None,
                 target: &mut [],
                 measure: Some(&mut bounds),
                 options: TileBlend::drawing(1.0, NORMAL, false, None),
@@ -1100,6 +1106,7 @@ impl Canvas<'_> {
             self.draw_content(
                 raw,
                 &mut LayerPaint {
+                    channel: None,
                     target: source,
                     measure: None,
                     options: TileBlend::drawing(1.0, NORMAL, false, edge.as_ref()),
@@ -1134,6 +1141,9 @@ impl Canvas<'_> {
         let mut options = TileBlend::drawing(opacity, mode, clipped, edge.as_ref());
         options.sample = sample;
         let mut paint = LayerPaint {
+            channel: raw.get("writeChannel").and_then(Value::as_str)
+                .and_then(|key| ["r", "g", "b", "a"].iter().position(|&name| name == key))
+                .map(|index| (index, self.transfer)),
             target, measure: None, options, mask, store: false, local, picked: 0.0,
             gates: tone.map(|tone| ToneGates::new(tone, self.transfer)),
         };
@@ -1253,7 +1263,7 @@ impl Canvas<'_> {
                     let (size, pixels) = document_raster_plane(
                         self.asset(&raw["asset"])?,
                         self.space,
-                        !raw["text"].is_null(),
+                        !raw["text"].is_null() || paint.channel.is_some(),
                         None,
                     )?;
                     self.image(paint, size, &pixels, placement, warp.as_ref())?;

@@ -26,7 +26,8 @@ export function targetMaterialEdit(url,body,doc){
   const name=doc?.textureSetName;
   if(!name||!body||!url.startsWith('/api/projects/'+doc.id+'/paint/'))return body;
   if(url.endsWith('/commands')&&Array.isArray(body.operations))return {...body,
-    operations:body.operations.map(edit=>localOps.has(edit.op)?{op:'textureSet',name,edit}:edit)};
+    operations:body.operations.map(edit=>localOps.has(edit.op)||edit.op==='image'&&edit.action==='bind'
+      ?{op:'textureSet',name,edit}:edit)};
   if(body.textureSet!==undefined||body.materialId!==undefined||body.documentId!==undefined||body.imageLayer)return body;
   if(url.endsWith('/text')||url.endsWith('/assets')&&(body.placement||body.maskLayerId||body.nodeId)||
      url.endsWith('/mesh-mask')||url.endsWith('/mesh-bake')||url.endsWith('/library-import'))

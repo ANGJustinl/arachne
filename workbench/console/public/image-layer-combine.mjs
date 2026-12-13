@@ -22,10 +22,20 @@ export function planImageCombine(layers,action,layerIds,options){
     throw Object.assign(Error('「'+layers[plan.lockOwner].name+'」已锁定'),{status:423});
 
   const bottom=layers[plan.bottom],name=bottom?.name??imageCombineLabels.stampVisible;
+  const render=applyLayers(layers,plan.render);
+  if(action==='rasterize'&&bottom?.writeChannel){
+    // Bake only the plane ink. Its write mask stays on the saved pixel layer.
+    for(let i=0;i<render.length;i++)if(render[i].id===bottom.id){
+      const {writeChannel,...ink}=render[i];
+      render[i]=ink;
+    }
+  }else if(action!=='stampVisible'&&render.some(layer=>layer.writeChannel)){
+    throw Error('单通道依赖下方合成结果，请使用盖印可见图层');
+  }
   return {
     bottom:bottom?.id,
     name,
-    render:applyLayers(layers,plan.render),
+    render,
     saved:plan.saved,
     assets:plan.assets
   };
