@@ -1,4 +1,5 @@
-import {projectDocument} from './material-focus.mjs';
+import {projectDocument,registerTextureSlots} from './material-focus.mjs';
+import {materialDragType,libraryFill} from './smart-material-placement.mjs';
 import {requestMaterial} from './material-preview-requests.mjs';
 import {hasMaterialMask,layerLockOwner} from './paint-layer-tree.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
@@ -24,6 +25,7 @@ export function mountTextureSets(ctx,bridge){
   }
   function installSlots(doc,slots,names=Object.keys(slots)){
     available=slots;
+    registerTextureSlots(doc,slots);
     if(!Object.hasOwn(slots,slot))slot=Object.hasOwn(slots,doc.source.material)?doc.source.material:Object.keys(slots)[0];
     rows.clear();list.replaceChildren();
     for(const name of names){
@@ -39,6 +41,31 @@ export function mountTextureSets(ctx,bridge){
       eye.onclick=()=>project.toggleTextureVisibility(name);
       row.title=editable?name:name+' · 缺少可绘制的 UV，可切换视口可见性';row.append(label,tag);rows.set(name,{entry,row,eye});
       entry.append(eye,row);list.append(entry);
+      if(editable){
+        entry.ondragover=event=>{
+          if(bridge.busy()||!event.dataTransfer.types.includes(materialDragType))return;
+          event.preventDefault();event.dataTransfer.dropEffect='copy';entry.dataset.materialDrop='';
+        };
+        entry.ondragleave=()=>delete entry.dataset.materialDrop;
+        entry.ondrop=async event=>{
+          delete entry.dataset.materialDrop;
+          if(!event.dataTransfer.types.includes(materialDragType))return;
+          event.preventDefault();event.stopPropagation();
+          try{
+            const resource=JSON.parse(event.dataTransfer.getData(materialDragType));
+            const current=projectDocument(project.document);
+            if(resource.projectId!==current.id||resource.revision!==current.revision)throw Error('工程已更新，请重新拖动材质');
+            if(resource.libraryRevision!==undefined){
+              await bridge.importPersonal(resource,resource.libraryRevision,{zone:'top'},name);
+            }else{
+              const edit=libraryFill(current.paint,resource.id,{});
+              await project.commands([{op:'textureSet',name,edit}],project.origin());
+            }
+            loadError='';
+          }catch(error){loadError=error.message;}
+          sync();
+        };
+      }
       row.onclick=()=>{restore=false;if(project.selectTextureSet(name,undefined,undefined,info)!==false)ctx.onChange();};
     }
     restore=!project.textureSelection||!Object.hasOwn(slots,project.textureSelection.name);

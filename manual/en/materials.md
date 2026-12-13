@@ -31,6 +31,20 @@ Right-click a layer folder and choose 保存为智能材质. Double-click it in 
 
 {{development}}
 
+## Share a finish across texture sets
+
+Right-click a fill layer and instance it into one or all other texture sets. For example, create a camouflage fill in Porcelain and link it to Signal and Graphite on M-01. Editing color, maps, roughness, blending, opacity, color filters or projection on any instance updates the others.
+
+Names, visibility and masks are local. A new instance starts without a mask so you can define coverage on its own UVs. Detach an instance to keep its current appearance and edit independently. Ordinary duplicates remain independent.
+
+## Adjust fill projection
+
+Choose a textured or node-based fill. Under Fill Projection, use cylindrical mapping for wrapped bands or spherical mapping for rounded parts. Rotate to move the seam and offset the center. Warp adjusts the X and Y offsets of four corners on a projection plane plus a bend control. Reset restores the defaults for the current mode.
+
+## Browse materials
+
+Move the pointer over a material sphere to inspect reflections. Star project materials, assign categories and filter the shelf. Drop a material on a texture set name to add a fill at the top, or drop into the layer list to choose a position. Personal materials are copied into the project. The sphere is a fast approximation. Check complex node graphs on the model.
+
 ## Link weathering to a marking
 
 1. Right-click the fill, decal or paint layer carrying the marking and add an anchor. Keep the source color channel enabled.

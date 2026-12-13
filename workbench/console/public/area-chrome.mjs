@@ -192,16 +192,16 @@ export function createContextActions(label,onError,menuClass,parent){
       icon.className='scene-menu-icon';icon.innerHTML=workspaceIcons[item.icon]||areaIcons[item.icon]||'';text.className='scene-menu-label';text.textContent=item.label;shortcut.textContent=item.shortcut||'';shortcut.setAttribute('aria-hidden','true');button.append(icon,text,shortcut);
       if(item.children){
         button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');shortcut.insertAdjacentHTML('beforeend',workspaceIcons.chevron);
-        const expand=focus=>{
+        const expand=(trigger,focus)=>{
           if(branch!==button||!child?.isOpen()){
             closeChild();branch=button;button.setAttribute('aria-expanded','true');
             child=createContextActions(item.label,onError,menuClass,{menu,button,closeTree});
-            child.open(event,null,item.children,{anchor:button,search:item.search});
+            child.open(trigger,null,item.children,{anchor:button,search:item.search});
           }
           if(focus)child.focusFirst();
         };
-        button.onpointerenter=e=>{if(e.pointerType==='mouse')expand(false);};
-        button.onclick=()=>expand(true);
+        button.onpointerenter=e=>{if(e.pointerType==='mouse')expand(e,false);};
+        button.onclick=e=>expand(e,true);
       }else{
         button.onpointerenter=closeChild;
         button.onclick=()=>{closeTree();Promise.resolve().then(item.run).catch(onError);};

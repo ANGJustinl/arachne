@@ -17,6 +17,10 @@ type Result<T> = std::result::Result<T, &'static str>;
     rename_all_fields = "camelCase"
 )]
 enum Request {
+    Instance {
+        source: Value,
+        keys: Option<Vec<String>>,
+    },
     Edit {
         primary: String,
         command: Value,
@@ -84,7 +88,7 @@ pub(super) fn edit(primary: &str, command: &Value) -> Result<Value> {
     match command["editOp"].as_str() {
         Some("image") if command["imageAction"] == "bind" => {}
         Some(
-            "add" | "addMasked" | "group" | "arrange" | "update" | "updateMark" | "duplicate"
+            "instance" | "detachInstance" | "add" | "addMasked" | "group" | "arrange" | "update" | "updateMark" | "duplicate"
             | "move" | "remove" | "transferMask" | "removeMask" | "stroke" | "clearUV"
             | "transformUV" | "shader" | "base" | "baseChannels",
         ) => {}
@@ -96,7 +100,7 @@ pub(super) fn edit(primary: &str, command: &Value) -> Result<Value> {
 fn starts_stack(op: &Value) -> bool {
     matches!(
         op.as_str(),
-        Some("add" | "addMasked" | "base" | "baseChannels" | "shader" | "image")
+        Some("instance" | "add" | "addMasked" | "base" | "baseChannels" | "shader" | "image")
     )
 }
 
@@ -197,8 +201,24 @@ pub(super) fn validate_stored(
     Ok(json!(names))
 }
 
+// Instances share shading parameters. Coverage, visibility, placement in
+// the stack, painted masks and anchor dependencies belong to each UV set.
+fn instance(source: Value, keys: Option<Vec<String>>) -> Result<Value> {
+    if source["kind"] != "fill" { return Err("只有填充层可跨纹理集实例化"); }
+    let shared = ["values", "channels", "channelBlend", "channelOpacity", "opacity",
+        "blend", "maps", "documentMaps", "materialId", "tiling", "fillProjection", "layerEffects"];
+    let mut patch = Map::new();
+    for key in shared {
+        if keys.as_ref().is_none_or(|fields| fields.iter().any(|k| k == key)) {
+            if let Some(value) = source.get(key) { patch.insert(key.to_owned(), value.clone()); }
+        }
+    }
+    Ok(Value::Object(patch))
+}
+
 fn plan(request: Request) -> Result<Value> {
     match request {
+        Request::Instance {source, keys} => instance(source, keys),
         Request::Edit { primary, command } => edit(&primary, &command),
         Request::Open {
             primary,

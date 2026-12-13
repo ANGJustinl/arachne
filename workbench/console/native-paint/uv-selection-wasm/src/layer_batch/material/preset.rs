@@ -472,6 +472,8 @@ fn copy_layer(
     set_parent: bool,
 ) -> Result<Box<RawValue>, &'static str> {
     let mut record: Records<'_> = parse(source)?;
+    // Copies and shelf presets are independent from the originating UV sets.
+    record.shift_remove("instanceId");
     let id = raw(update.id)?;
     let parent = raw(update.parent_id)?;
     let material = update.material_id.map(raw).transpose()?;

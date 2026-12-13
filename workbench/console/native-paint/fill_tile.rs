@@ -1,5 +1,6 @@
 //! Model-space triplanar coordinates and tangent frames for each shaded tile.
 
+mod curved;
 use crate::fill_frames::RegisteredFillFrames;
 use crate::fill_projection::{accumulate, PlaneBasis, Samples};
 use crate::material_atlas::MaterialAtlas;
@@ -372,6 +373,13 @@ unsafe fn axis_samples<T: Float>(
 
 #[derive(Deserialize)]
 pub(crate) struct ProjectionSettings {
+    mode: curved::Mode,
+    #[serde(default)]
+    offset: [f64; 3],
+    #[serde(default)]
+    corners: [[f64; 2]; 4],
+    #[serde(default)]
+    bend: f64,
     rotation: [f64; 3],
     scale: f64,
     blend: f64,
@@ -471,6 +479,12 @@ impl ProjectedTile {
         // table. The dispatch flags correspond to the allocated output types.
         if !unsafe { arachne_project_fill_tile_v2(&input, output, tangent, bitangent) } {
             return Err("三平面投影的原 UV 图集索引与登记三角面不一致");
+        }
+        if settings.mode != curved::Mode::Triplanar {
+            match &mut pixels {
+                ProjectedPixels::Single(p) => settings.remap(p, &mut basis),
+                ProjectedPixels::Double(p) => settings.remap(p, &mut basis),
+            }
         }
         Ok(Self { pixels, basis })
     }

@@ -43,3 +43,18 @@ test('All layer edits route to one stack, with no double wrapping or rerouting o
   assert.equal(targetMaterialEdit(route+'assets',{maskLayerId:'t'},view).textureSet,'Trim');
   assert.equal(targetMaterialEdit(route+'text',{documentId:'d'},view).textureSet,undefined);
 });
+
+test('instance sharing copies shading but leaves UV masks, hierarchy and visibility local',()=>{
+  const shared={values:{color:'#cc4422'},maps:{color:'decal'},documentMaps:{roughness:'drawing'},opacity:.7,
+    fillProjection:{mode:'cylindrical',scale:1,rotation:[0,15,0],blend:.5},
+    layerEffects:[{kind:'blur'}]};
+  const source={...shared,kind:'fill',id:'coat',name:'coat',locked:true,mask:'old',
+    parentId:'folder',visible:false,instanceId:'shared',maskEffects:[{kind:'anchor'}]};
+  assert.deepEqual(processTextureSets({action:'instance',source}),shared);
+  assert.deepEqual(processTextureSets({action:'instance',source,keys:['opacity','visible']}),{opacity:.7});
+  assert.throws(()=>processTextureSets({action:'instance',source:{kind:'paint'}}),/填充层/);
+  const edit={op:'detachInstance',id:'coat'};
+  const view=materialView(doc,'Trim');
+  assert.deepEqual(targetMaterialEdit(route+'commands',{operations:[edit]},view).operations,
+    [{op:'textureSet',name:'Trim',edit}]);
+});

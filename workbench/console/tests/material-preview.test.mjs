@@ -39,3 +39,19 @@ test('material thumbnails follow reroutes to the PBR color image and keep their 
   graph.links[1]=edge('relay-two','output','relay','input');
   assert.deepEqual(materialThumbnail(graph),{color:'#d05020',asset:null});
 });
+
+test('library sphere responds to light, roughness and image samples without changing the graph',async()=>{
+  const {writeMaterialSphere}=await import('../public/uv-selection-geometry.mjs');
+  const sphere=(x,r,map=null)=>{
+    const bytes=new Uint8Array(128*128*4);
+    writeMaterialSphere(bytes,[.92,.3,.08,.7,r,x,.68,0],[map,null,null,null]);
+    return bytes;
+  };
+  const lit=sphere(-.55,.16);
+  assert.equal(lit[3],0);
+  assert.equal(lit[4*(64*128+64)+3],255);
+  const right=sphere(.55,.16);assert.ok(lit.some((v,i)=>v!==right[i]),'highlight moves');
+  function different(frame){return frame.some((v,i)=>v!==lit[i]);}
+  assert.ok(different(sphere(-.55,.9)));
+  assert.ok(different(sphere(-.55,.16,new Uint8Array(lit.length))));
+});

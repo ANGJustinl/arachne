@@ -1,7 +1,7 @@
 import {evaluateBrushGraph,materialThumbnail} from './paint-library.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
 import {compositionKey} from './text-input.mjs';
-import {brushLibraryAsset,writeBrushLibraryPreview} from './uv-selection-geometry.mjs';
+import {brushLibraryAsset,writeBrushLibraryPreview,writeMaterialSphere} from './uv-selection-geometry.mjs';
 
 export function drawBrushPreview(canvas,settings,tip=null,texture=null){
   canvas.width=200;canvas.height=100;
@@ -35,6 +35,63 @@ function previewImage(url){
   return image;
 }
 
+// Resolve direct PBR inputs through reroutes. Keep complex procedural graphs
+// on their swatch fallback rather than evaluating a full project per library tile.
+function materialSphere(graph,assetUrl){
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+  canvas.width=canvas.height=128;
+  canvas.className='library-sphere';canvas.setAttribute('aria-label','材质球预览');
+  const frame=ctx.createImageData(128,128),maps=[null,null,null,null];
+  const nodes=graph?.nodes??[],pbr=nodes.find(n=>n.type==='pbr'),params=pbr?.params??{};
+  function input(port,node=pbr){
+    for(let i=0;node&&i<nodes.length;i++){
+      const link=graph.links.find(l=>l.to.node===node.id&&l.to.port===port);
+      node=link&&nodes.find(n=>n.id===link.from.node);
+      if(node?.type!=='reroute')return node&&{...node,out:link.from.port};
+      port='input';
+    }
+  }
+  const {color,asset}=materialThumbnail(graph);
+  const rgb=(input('color')?.params?.color||params.color||color).slice(1).match(/../g).map(c=>parseInt(c,16)/255);
+  const base=[...rgb,input('metallic')?.params?.value??params.metallic??0,input('roughness')?.params?.value??params.roughness??.5];
+  let x=-.52,y=.7,angle=0,animation=0;
+  function draw(){
+    animation=0;writeMaterialSphere(frame.data,[...base,x,y,angle],maps);ctx.putImageData(frame,0,0);
+  }
+  function schedule(){if(!animation)animation=requestAnimationFrame(draw);}
+  canvas.onpointermove=event=>{
+    if(event.buttons)return;
+    const bounds=canvas.getBoundingClientRect();
+    x=2*(event.clientX-bounds.left)/bounds.width-1;y=1-2*(event.clientY-bounds.top)/bounds.height;
+    angle=x*.24;schedule();
+  };
+  canvas.onpointerleave=()=>{x=-.52;y=.7;angle=0;schedule();};
+  draw();
+  ['color','metallic','roughness','normal'].forEach((port,index)=>{
+    let node=input(port),component=0,invert=false;
+    if(node?.type==='separateColor'){
+      component=Math.max(0,['red','green','blue'].indexOf(node.out));
+      node=input('color',node);
+    }else if(node?.type==='math'&&node.params?.operation==='subtract'&&node.params.a===1){
+      node=input('b',node);invert=true;
+    }
+    if(node?.out==='alpha')component=3;
+    const id=node?.type==='image'?node.params.asset:index===0?asset:null;
+    if(!id)return;
+    const image=new Image();
+    image.onload=()=>{
+      const surface=document.createElement('canvas');surface.width=surface.height=128;
+      const sample=surface.getContext('2d');
+      sample.drawImage(image,0,0,128,128);
+      const data=sample.getImageData(0,0,128,128).data;
+      if(index===1||index===2)for(let i=0;i<data.length;i+=4)data[i]=invert?255-data[i+component]:data[i+component];
+      maps[index]=data;schedule();
+    };
+    image.src=assetUrl(id);
+  });
+  return canvas;
+}
+
 export function resourcePreview(kind,item,assetUrl){
   const preview=document.createElement('div');
   preview.className='library-preview';
@@ -55,12 +112,7 @@ export function resourcePreview(kind,item,assetUrl){
     stack.innerHTML=workspaceIcons.fillLayer;
     preview.append(stack);
   }else{
-    const sphere=document.createElement('span');
-    sphere.className='library-sphere';
-    const {color,asset}=materialThumbnail(item.graph);
-    sphere.style.setProperty('--material-color',color);
-    if(asset)sphere.append(previewImage(assetUrl(asset)));
-    preview.append(sphere);
+    preview.append(materialSphere(item.graph,assetUrl));
   }
   return preview;
 }

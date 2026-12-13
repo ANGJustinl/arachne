@@ -1,5 +1,5 @@
 import {createCliFollow} from './cli-follow.mjs';
-import {materialView,projectDocument,targetMaterialEdit} from './material-focus.mjs';
+import {materialView,projectDocument,targetMaterialEdit,instanceTargets} from './material-focus.mjs';
 import {createInlineBlendSelect,createInlineOpacityScrub,layerMixControls} from './material-layer-controls.mjs';
 import {imageColorSpaces} from './image-color-spaces.mjs';
 import {fillPngSpaceSelect} from './render-limits.mjs';
@@ -1275,10 +1275,10 @@ function renderProperties(form=$('properties'),scope=null){
   if(!maskTarget&&l.kind==='fill'){
     const tiling=l.tiling||{repeat:1,rotation:0,offsetX:0,offsetY:0};
     const projection=l.fillProjection||{mode:'uv',scale:1,rotation:[0,0,0],blend:.5};
-    const tri=projection.mode==='triplanar';
+    const tri=projection.mode!=='uv';
     const group=propertySection(form,'uv','填充投影',{open:tri||!!l.tiling||!!l.materialId||!!Object.keys(l.maps||{}).length});
     group.append(field('投影方式','select',projection.mode,mode=>editTarget({fillProjection:{...projection,mode}}),
-      {choices:[['uv','UV'],['triplanar','三平面']]}));
+      {choices:[['uv','UV'],['triplanar','三平面'],['cylindrical','圆柱'],['spherical','球形'],['warp','变形']]}));
     if(tri){
       group.append(liveField('投影缩放','number',projection.scale,scale=>({fillProjection:{...projection,scale}}),
         {min:.03125,max:20,dragSpeed:.01}));
@@ -1287,7 +1287,22 @@ function renderProperties(form=$('properties'),scope=null){
           fillProjection:{...projection,rotation:projection.rotation.map((v,j)=>i===j?angle:v)}
         }),{min:-360,max:360,dragSpeed:.5}));
       }
-      group.append(liveField('轴向混合','number',projection.blend,blend=>({fillProjection:{...projection,blend}}),{min:0,max:1,dragSpeed:.01}));
+      if(projection.mode==='triplanar')group.append(liveField('轴向混合','number',projection.blend,blend=>({fillProjection:{...projection,blend}}),{min:0,max:1,dragSpeed:.01}));
+      else{
+        const offset=projection.offset||[0,0,0];
+        for(const [i,axis] of ['X','Y','Z'].entries()){
+          if(i===2&&projection.mode==='warp')continue;
+          group.append(liveField('偏移 '+axis,'number',offset[i],n=>({fillProjection:{...projection,offset:offset.with(i,n)}}),{min:-5,max:5,dragSpeed:.005}));
+        }
+        if(projection.mode==='warp'){
+          const corners=projection.corners||Array.from({length:4},()=>[0,0]);
+          group.append(liveField('弯曲','number',projection.bend??0,bend=>({fillProjection:{...projection,bend}}),{min:-1,max:1,dragSpeed:.005}));
+          for(const [i,title] of ['左下','右下','左上','右上'].entries())for(const [j,axis] of ['X','Y'].entries()){
+            group.append(liveField(title+' '+axis,'number',corners[i][j],n=>({fillProjection:{...projection,corners:corners.with(i,corners[i].with(j,n))}}),{min:-1,max:1,dragSpeed:.005}));
+          }
+        }
+        group.append(button('重置投影',()=>editTarget({fillProjection:{mode:projection.mode,scale:1,rotation:[0,0,0],blend:.5}})));
+      }
     }else group.append(field('重复平铺','checkbox',!!l.tiling,enabled=>editTarget({tiling:enabled?tiling:null})));
     if(!tri&&l.tiling){
       const separate=tiling.repeatY!==undefined;
@@ -2146,6 +2161,12 @@ function renderLayer({layer:l,depth,visible,lockOwner:owner,open},channel,filter
         submeta.append(pills);
       }
     }
+    if(l.instanceId){
+      const badge=element('span','实例');
+      badge.className='layer-anchor-badge';
+      badge.title='共享材质 · '+Object.entries(doc.paint.textureSets??{}).filter(([,s])=>s.layers.some(row=>row.instanceId===l.instanceId)).map(([name])=>name).join('、');
+      submeta.append(badge);
+    }
     if(l.anchorPoint){
       const anchorBadge=element('span','锚点');
       anchorBadge.className='layer-anchor-badge';
@@ -2353,6 +2374,14 @@ function openMaterialLayerMenu(event,id,rename=startLayerRename,view=layerPlacem
   }));
   if(single){
     actions.push(null);
+    if(single.kind==='fill'){
+      const slots=instanceTargets(doc,single);
+      const create=name=>({op:'textureSet',name,edit:{op:'instance',sourceSet:doc.source.material,id:single.id}});
+      const targets=slots.map(name=>edit(name,'material',()=>command([create(name)]),editable));
+      if(slots.length>1)targets.push(null,edit('全部其他纹理集','chain',()=>command(slots.map(create)),editable));
+      actions.push({label:'实例化到纹理集',icon:'chain',enabled:editable&&!!slots.length,children:targets});
+      if(single.instanceId)actions.push(edit('解除实例关联','chain',()=>command([{op:'detachInstance',id:single.id}]),editable));
+    }
     if(single.kind!=='group')actions.push(
       colorFilterMenu(single,editable,guard),
       edit(single.anchorPoint?'取消发布锚点':'添加锚点（供上方引用）','chain',

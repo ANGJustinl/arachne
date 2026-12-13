@@ -1311,7 +1311,7 @@ impl Stack {
             } else {
                 None
             };
-            let wants_projection = !inspection && entry["fillProjection"]["mode"] == "triplanar";
+            let wants_projection = !inspection && matches!(entry["fillProjection"]["mode"].as_str(), Some("triplanar" | "cylindrical" | "spherical" | "warp"));
             let decal = if entry["kind"] == "decal" {
                 let art =
                     image(&entry["image"], 4, &mut cache, preview.as_deref_mut(), &mut spatial)?.ok_or("缺少贴花图片")?;
@@ -1686,7 +1686,7 @@ pub fn bake_material_fills_input(input: impl std::io::Read, directory: &Path) ->
     let step = if inputs.draft { 4 } else { 1 };
     let transferred=!paint.uv_transfers.is_empty();
     let has_requested_surface = transferred || paint.layers.iter().any(|layer| {
-        layer["fillProjection"]["mode"] == "triplanar"
+        matches!(layer["fillProjection"]["mode"].as_str(), Some("triplanar" | "cylindrical" | "spherical" | "warp"))
             || layer["kind"] == "decal"
             || layer["kind"] == "paint"
             || layer["layerEffects"].as_array().is_some_and(|effects| !effects.is_empty())

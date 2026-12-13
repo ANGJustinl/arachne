@@ -398,6 +398,11 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
     {
         return Err("只有绘制层、贴花层和填充层可发布涂装锚点".into());
     }
+    if let Some(id) = layer.get("instanceId") {
+        if kind != "fill" || !id.as_str().is_some_and(identifier) {
+            return Err("填充层实例编号无效".into());
+        }
+    }
     if let Some(effects) = layer.get("layerEffects") {
         check_mask_effects(effects)?;
         if kind == "group" || effects.as_array().unwrap().iter().any(|e| {
@@ -504,10 +509,16 @@ fn validate_layer(stack: &Stack, layer: &Value, invalid_anchor: bool) -> Result<
     }
     if let Some(projection) = layer.get("fillProjection").filter(|value| !value.is_null()) {
         fields(projection, |key| {
-            matches!(key, "mode" | "scale" | "rotation" | "blend")
+            matches!(key, "mode" | "scale" | "rotation" | "blend" | "offset" | "corners" | "bend")
         })?;
         if kind != "fill"
-            || !matches!(projection["mode"].as_str(), Some("uv" | "triplanar"))
+            || !matches!(projection["mode"].as_str(), Some("uv" | "triplanar" | "cylindrical" | "spherical" | "warp"))
+            || projection.get("offset").is_some_and(|v| !v.as_array().is_some_and(|a|
+                a.len() == 3 && a.iter().all(|x| in_range(x, -5., 5.))))
+            || projection.get("bend").is_some_and(|v| !in_range(v, -1., 1.))
+            || projection.get("corners").is_some_and(|v| !v.as_array().is_some_and(|a|
+                a.len() == 4 && a.iter().all(|p| p.as_array().is_some_and(|xy|
+                    xy.len() == 2 && xy.iter().all(|x| in_range(x, -1., 1.))))))
             || !in_range(&projection["scale"], 0.03125, 20.0)
             || !unit(&projection["blend"])
             || !projection["rotation"].as_array().is_some_and(|rotation| {

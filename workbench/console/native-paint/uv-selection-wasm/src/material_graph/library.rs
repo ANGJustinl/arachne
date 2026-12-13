@@ -105,7 +105,7 @@ fn run(mut request: Request) -> Result<Value, String> {
     if !matches!(action, "create" | "update") || (action == "create") == current.is_some() {
         return Err(error.into());
     }
-    let patch = exact(&command["patch"], &["name", "graph"]).ok_or(error)?;
+    let patch = exact(&command["patch"], allowed_fields(kind)).ok_or(error)?;
     let mut item = current
         .and_then(Value::as_object)
         .cloned()
@@ -172,6 +172,13 @@ fn command_fields(command: &Value) -> Result<(Kind, &str, &str), &'static str> {
     Ok((kind, key, command["action"].as_str().unwrap_or_default()))
 }
 
+fn allowed_fields(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Materials => &["name","graph","category","favorite"],
+        Kind::Brushes => &["name","graph"],
+    }
+}
+
 fn name_ok(value: &Value) -> bool {
     let Some(units) = value
         .as_array()
@@ -205,7 +212,10 @@ impl Request {
                 .filter(|items| items.len() <= 64)
                 .ok_or(COLLECTION)?;
             for (key, item) in entries {
-                if !id(key) || exact(item, &["name", "graph"]).is_none() || !name_ok(&item["name"])
+                if !id(key) || exact(item, allowed_fields(kind)).is_none() || !name_ok(&item["name"])
+                    || item.get("favorite").is_some_and(|v| !v.is_boolean())
+                    || item.get("category").is_some_and(|v| !v.as_str().is_some_and(|c|
+                        c.chars().count() <= 24 && c.trim() == c && !c.chars().any(char::is_control)))
                 {
                     return Err(RESOURCE.into());
                 }

@@ -2147,6 +2147,18 @@ export function selectionBrushMask(rgba){
   return visible;
 }
 
+export function writeMaterialSphere(target,settings,maps){
+  const length=128*128*4;
+  if(target.length!==length||settings.length!==8||maps.length!==4||maps.some(m=>m&&m.length!==length))
+    throw Error('材质球预览参数无效');
+  const flags=maps.reduce((mask,map,i)=>map?mask|(1<<i):mask,0);
+  coordinates(9).set([...settings,flags]);
+  const data=materialBuffer(length*5),base=data.byteOffset;
+  maps.forEach((pixels,i)=>{if(pixels)data.set(pixels,length*i);});
+  kernel.render_material_sphere(coordinatePointer,base,base+4*length);
+  target.set(data.subarray(4*length));
+}
+
 export function brushLibraryAsset(rgba,tip){
   const length=rgba.length,count=length/4;
   const bytes=materialBuffer(length+count),base=bytes.byteOffset;

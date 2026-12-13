@@ -45,8 +45,51 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
   const output=button('工程输出',()=>{if(!canEdit())return;picked=null;nodesOpen=false;remember();sync();changed();});output.title='查看合成后的工程输出节点';
   const scopeSelect=el('select');scopeSelect.setAttribute('aria-label','资源库范围');scopeSelect.append(new Option('当前项目','project'),new Option('个人','personal'));scopeSelect.value=scope;
   const savePersonal=button('保存到个人库',()=>void personal.save(kind,kind==='images'?selectedImage():picked));
-  const resourceActions=[create,fromMaps,capture,duplicate,rename,remove,apply,nodes,output,savePersonal];
-  tools.append(...resourceActions);bar.append(tabs,scopeSelect,search,tools);host.append(bar,grid);
+  let filterKey='';
+  const category=el('select');
+  category.setAttribute('aria-label','筛选材质分类');
+  const favorite=button('☆',()=>{
+    const t=visibleTarget();
+    if(t&&canEdit())return write([{op:'library',library:'materials',id:t.id,action:'update',patch:{favorite:!t.favorite}}]);
+  });
+  const classify=button('分类…',()=>{
+    const t=visibleTarget();if(!t||!canEdit())return;
+    categoryName.value=t.category||'';categoryDialog.showModal();categoryName.select();
+  },'设置材质分类');
+  const categoryDialog=el('dialog','library-name-dialog'),categoryForm=el('form'),categoryName=el('input');
+  const choices=el('datalist');choices.id='material-category-choices';
+  categoryName.setAttribute('aria-label','材质分类');categoryName.setAttribute('list',choices.id);
+  categoryName.maxLength=24;categoryName.placeholder='输入分类，留空取消分类';
+  const categoryActions=el('div','bar'),categorySave=el('button','','保存');categorySave.type='submit';
+  categoryActions.append(button('取消',()=>categoryDialog.close()),categorySave);
+  categoryForm.append(el('strong','','设置材质分类'),categoryName,choices,categoryActions);
+  categoryDialog.append(categoryForm);document.body.append(categoryDialog);
+  categoryForm.onsubmit=async event=>{
+    event.preventDefault();const t=visibleTarget();if(!t||!canEdit())return;
+    categoryDialog.close();
+    const value=categoryName.value.trim();
+    if(category.value.startsWith('group:'))setSelectValue(category,'');
+    await write([{op:'library',library:'materials',id:t.id,action:'update',patch:{category:value}}]);
+  };
+  const eligible=item=>kind!=='materials'||!category.value||
+    (category.value==='favorites'?item.favorite:category.value==='none'?!item.category:category.value==='group:'+item.category);
+  const searchText=item=>[item.name,item.category].filter(Boolean).join(' ');
+  function syncCategories(doc){
+    const names=[...new Set(Object.values(doc.paint.materials||{}).map(item=>item.category).filter(Boolean))].sort();
+    const key=JSON.stringify(names);
+    if(key===filterKey)return;
+    filterKey=key;
+    const value=category.value;
+    category.replaceChildren(new Option('全部分类',''),new Option('我的收藏','favorites'),new Option('未分类','none'),
+      ...names.map(name=>new Option(name,'group:'+name)));
+    choices.replaceChildren(...[...new Set([...names,'金属','涂料','塑料','橡胶','织物','玻璃'])].map(name=>new Option(name,name)));
+    setSelectValue(category,[...category.options].some(o=>o.value===value)?value:'');
+  }
+  const resourceActions=[favorite,classify,create,fromMaps,capture,duplicate,rename,remove,apply,nodes,output,savePersonal];
+  tools.append(...resourceActions);bar.append(tabs,scopeSelect,category,search,tools);host.append(bar,grid);
+  enhanceSelectMenu(category);
+  const categoryBox=category.closest('.custom-select');categoryBox.classList.add('library-category');
+  category.onchange=()=>{sync();changed();};
   enhanceSelectMenu(scopeSelect,{menuIcon:optionIcons({project:'folder',personal:'star'})});scopeSelect.closest('.custom-select').classList.add('library-scope');
   scopeSelect.onchange=()=>{if(!canEdit()){setSelectValue(scopeSelect,scope);return;}selectionGeneration++;scope=scopeSelect.value;
     if(scope==='project'&&kind==='smartMaterials'){kind='materials';picked=null;remember();}
@@ -97,7 +140,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
   function target(){const item=current();return scope==='project'&&item?{library:kind,id:picked,...item}:null;}
   function visibleTarget(){
     const item=target();
-    return item&&matchesSearch(item.name,searchTerms(search.value))?item:null;
+    return item&&eligible(item)&&matchesSearch(searchText(item),searchTerms(search.value))?item:null;
   }
   async function mutate(action){
     const doc=read();if(!doc||!canEdit())return;
@@ -110,6 +153,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
   }
   function select(library,id){
     if(!Object.hasOwn(read()?.paint[library]||{},id))return;
+    if(library==='materials'&&(!eligible(read().paint[library][id])||kind!==library))setSelectValue(category,'');
     selectionGeneration++;
     scope='project';setSelectValue(scopeSelect,scope);
     kind=library;picked=id;nodesOpen=true;if(library==='brushes')brushKey='';remember();sync();changed({force:true});rememberView();
@@ -117,7 +161,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
   function sync(){
     const doc=read();if(!doc)return;
     if(project!==doc.id){
-      selectionGeneration++;project=doc.id;picked=null;brushKey='';gridKey='';
+      selectionGeneration++;project=doc.id;picked=null;brushKey='';gridKey='';setSelectValue(category,'');
       try{
         const saved=JSON.parse(localStorage.getItem('arachne-library:'+project));
         if(saved&&['materials','brushes','images',...(scope==='personal'?['smartMaterials']:[])].includes(saved.kind)){
@@ -141,7 +185,16 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
       b.hidden=b.dataset.library==='smartMaterials'&&!isPersonal;
     }
     for(const b of resourceActions)b.disabled=!canEdit();
+    syncCategories(doc);
+    categoryBox.hidden=kind!=='materials'||isPersonal;
+    favorite.hidden=classify.hidden=categoryBox.hidden;
     const visibleItem=visibleTarget();
+    favorite.disabled=classify.disabled=!canEdit()||!visibleItem;
+    favorite.dataset.favorite=String(!!visibleItem?.favorite);
+    favorite.textContent=visibleItem?.favorite?'★':'☆';
+    favorite.title=visibleItem?.favorite?'取消收藏材质':'收藏材质';
+    favorite.setAttribute('aria-label',favorite.title);
+    favorite.setAttribute('aria-pressed',favorite.dataset.favorite);
     for(const b of [duplicate,rename,remove])b.disabled||=!visibleItem;
     const referenced=kind==='materials'&&doc.paint.layers.some(layer=>layer.materialId===picked);
     remove.disabled||=referenced;remove.title=referenced?'材质仍被填充层引用，请先解除引用':'删除资源';
@@ -153,7 +206,7 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
     search.hidden=images&&!isPersonal;
     if(isPersonal)return;
     const terms=searchTerms(search.value);
-    const entries=filterSearch(Object.entries(doc.paint[kind]||{}),terms,([,item])=>item.name);
+    const entries=filterSearch(Object.entries(doc.paint[kind]||{}).filter(([,item])=>eligible(item)),terms,([,item])=>searchText(item));
     const key=JSON.stringify([project,kind,entries,terms]);
     if(key!==gridKey){
       gridKey=key;
@@ -163,12 +216,14 @@ export function createPaintLibrary({host,read,write,saveMap,uploadMaps,canEdit,s
         tile.className='library-tile';tile.dataset.resourceId=id;
         if(kind==='materials'){
           bindMaterialTile(tile,id,read,canEdit);
+          tile.toggleAttribute('data-favorite',!!item.favorite);
+          tile.title+=(item.category?' · '+item.category:'')+' · 移动鼠标查看反光';
           tile.ondblclick=()=>{if(canEdit())applyMaterial(id);};
         }else tile.title=item.name+' · 应用于后续笔触';
         tile.append(resourcePreview(kind,item,asset=>'/api/projects/'+doc.id+'/paint/assets/'+asset),el('span','library-name',item.name));
         return tile;
       }));
-      if(!entries.length)grid.append(el('p','library-empty',terms.length?'没有匹配的资源':`还没有${kind==='materials'?'材质':'笔刷'}`));
+      if(!entries.length)grid.append(el('p','library-empty',terms.length||category.value&&kind==='materials'?'没有匹配的资源':`还没有${kind==='materials'?'材质':'笔刷'}`));
       if(focused)grid.querySelector('[data-resource-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
     }
     for(const tile of grid.querySelectorAll('.library-tile'))tile.setAttribute('aria-pressed',String(tile.dataset.resourceId===picked));

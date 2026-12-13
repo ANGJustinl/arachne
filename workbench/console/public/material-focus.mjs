@@ -1,6 +1,17 @@
 // Editing a material is view state. Keep the file, its primary slot and undo
 // cursor intact. All existing layer tools see the active stack at paint.layers.
 const originals=new WeakMap();
+let catalogue;
+export function registerTextureSlots(doc,slots){
+  catalogue={id:doc.id,source:doc.source.reviewSource,slots:Object.keys(slots)};
+}
+export function instanceTargets(doc,layer){
+  const sets=doc.paint.textureSets??{};
+  const names=catalogue?.id===doc.id&&catalogue.source===doc.source.reviewSource?
+    catalogue.slots:Object.keys(sets);
+  return names.filter(name=>name!==doc.source.material&&
+    (!layer.instanceId||!sets[name]?.layers.some(l=>l.instanceId===layer.instanceId)));
+}
 export const projectDocument=doc=>originals.get(doc)??doc;
 export function materialView(input,name,slot){
   const doc=projectDocument(input);
@@ -20,7 +31,7 @@ export function materialView(input,name,slot){
   return view;
 }
 
-const localOps=new Set(['add','addMasked','group','arrange','update','updateMark','duplicate','move','remove',
+const localOps=new Set(['detachInstance','add','addMasked','group','arrange','update','updateMark','duplicate','move','remove',
   'transferMask','removeMask','stroke','clearUV','transformUV','shader','base','baseChannels']);
 export function targetMaterialEdit(url,body,doc){
   const name=doc?.textureSetName;

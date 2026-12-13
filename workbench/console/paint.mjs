@@ -254,15 +254,31 @@ function applyTextureSet(doc,operation,compact,seeds,registered,created){
   const primary=processTextureSets({action:'edit',primary:doc.source.material,command:{keys:patchKeys(operation),name,
     editOp:edit?.op,imageAction:edit?.action}});
   function applySlotEdit(target){
+    if(edit.op==='instance'){
+      fields(edit,['op','id','sourceSet']);
+      const stack=edit.sourceSet===doc.source.material?doc.paint:
+        Object.hasOwn(doc.paint.textureSets??{},edit.sourceSet)?doc.paint.textureSets[edit.sourceSet]:null;
+      const source=stack?.layers.find(l=>l.id===edit.id);
+      if(!source||edit.sourceSet===name)throw Error('请选择另一个纹理集');
+      requireUnlocked(stack.layers,source);
+      if(source.instanceId&&target.paint.layers.some(l=>l.instanceId===source.instanceId))
+        throw Error('目标纹理集已有此实例');
+      const patch=instancePatch(source);
+      const added=[];
+      applyOperations(target,[{op:'add',kind:'fill',patch:{...patch,name:source.name}}],undefined,{compact,created:added});
+      added[0].instanceId=source.instanceId??=crypto.randomUUID();
+      created?.push(added[0]);
+      return;
+    }
     let operation=edit;
     if(edit.op==='update'&&patchKeys(edit.patch?.values)?.length){
       const layer=target.paint.layers.find(layer=>layer.id===edit.id);
       operation={...edit,patch:{...edit.patch,values:{...layer?.values,...edit.patch.values}}};
     }
-    applyOperations(target,[operation],undefined,{compact,created});
+    applyOperations(target,[operation],undefined,{compact,created,root:doc});
   }
   if(primary){applySlotEdit(doc);return;}
-  const scoped=openSlotEdit(doc,name,registered,seeds,['add','addMasked','base','baseChannels','shader','image'].includes(edit.op));
+  const scoped=openSlotEdit(doc,name,registered,seeds,['instance','add','addMasked','base','baseChannels','shader','image'].includes(edit.op));
   applySlotEdit(scoped);
   writeSlot(doc,scoped,{removeEmpty:edit.op==='remove'||edit.op==='shader'&&!edit.graph});
 }
@@ -341,12 +357,45 @@ function editLayoutBindings(doc,edit){
     if(change.material===doc.source.material)edit(change.layers);
   }
 }
-function applyOperations(next,operations,registered,{compact=false,textureSeeds,created}={}){
+function instancePatch(layer,keys){
+  const {name,maskStrokes,maskEffects,text,...source}=layer;
+  return processTextureSets({action:'instance',source,keys});
+}
+function syncInstances(root,source,keys){
+  if(!source.instanceId)return;
+  const patch=instancePatch(source,keys);
+  if(!Object.keys(patch).length)return;
+  for(const stack of [root.paint,...Object.values(root.paint.textureSets??{})]){
+    for(const item of stack.layers){
+      if(item===source||item.instanceId!==source.instanceId)continue;
+      requireUnlocked(stack.layers,item);
+      Object.assign(item,structuredClone(patch));
+    }
+  }
+}
+function unlinkSingletons(paint){
+  const groups=new Map();
+  for(const stack of [paint,...Object.values(paint.textureSets??{})]){
+    for(const item of stack.layers)if(item.instanceId)
+      groups.set(item.instanceId,groups.has(item.instanceId)?null:item);
+  }
+  for(const item of groups.values())if(item)delete item.instanceId;
+}
+function applyOperations(next,operations,registered,{compact=false,textureSeeds,created,root=next}={}){
   if(!Array.isArray(operations)||!operations.length||operations.length>128)throw Error('需要 1–128 条制作命令');
   const p=next.paint,reproject=[];
   for(const o of operations){
     const {op,id,patch}=o;
     if(op==='textureSet'){applyTextureSet(next,o,compact,textureSeeds,registered,created);continue;}
+    if(op==='detachInstance'){
+      fields(o,['op','id']);
+      const current=p.layers.find(l=>l.id===id);
+      if(!current?.instanceId)throw Error('图层未关联其他纹理集');
+      requireUnlocked(p.layers,current);
+      delete current.instanceId;
+      unlinkSingletons(root.paint);
+      continue;
+    }
     if(op==='sourceMaterial'){
       if(Object.hasOwn(p.textureSets??{},o.name)&&(!patch||['color','metallic','roughness','mark'].some(k=>Object.hasOwn(patch,k))))
         throw Error('此材质已使用纹理集，请在材质图层的纹理集中编辑');
@@ -363,7 +412,14 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       applyProjectRender(p,o,registered?.visibility);
       continue;
     }
-    if(op==='image'){applyImageOperation(next,o);continue;}
+    if(op==='image'){
+      applyImageOperation(next,o);
+      if(o.action==='bind'&&o.materialLayerId){
+        const layer=p.layers.find(item=>item.id===o.materialLayerId);
+        if(layer?.instanceId)syncInstances(root,layer,['documentMaps','channels','maps']);
+      }
+      continue;
+    }
     if(op==='library'){libraryOperation(p,o);continue;}
     if(op==='shader'){if(o.graph===undefined)throw Error('请提供完整节点材质或 null');compileMaterialGraph(o.graph,p.assets);if(o.graph==null)delete p.materialGraph;else p.materialGraph=structuredClone(o.graph);continue;}
     if(op==='baseChannels'||op==='base'){
@@ -411,6 +467,7 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
         if(patch.values!==undefined)changes.values={...item.values,...fields(patch.values,['color','metallic','roughness'])};
         const edit=editMaterialProperties('materialUpdate',p.layers,{targetId:id},changes,item);
         Object.assign(item,edit.fields);
+        syncInstances(root,item,Object.keys(edit.fields));
       }
       item.maskStrokes[0]=o.stroke;
       created?.push(item);
@@ -451,6 +508,7 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       if(plan.clearText)delete item.text;
       if(plan.reproject)reproject.push(item.id);
       Object.assign(item,values);
+      syncInstances(root,item,Object.keys(values));
       continue;
     }
     if(op==='transferMask'||op==='removeMask'){
@@ -493,6 +551,7 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
     }
     throw Error('制作命令无效');
   }
+  if(next===root&&operations.some(o=>o.op==='remove'||o.edit?.op==='remove'))unlinkSingletons(root.paint);
   pinSurfaceInputs(next,{reproject});
   const stackOrder=validate(next,{checkPending:!compact});
   if(compact)compactPaintStrokes(p);
@@ -501,7 +560,8 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
 }
 export function applyPlacedMaterial(doc,materialId,placement){
   const existing=new Set(doc.paint.layers.map(layer=>layer.id));
-  applyOperations(doc,[libraryFill(doc.paint,materialId,{placement})]);
+  const atTop=placement?.zone==='top'&&Object.keys(placement).length===1;
+  applyOperations(doc,[libraryFill(doc.paint,materialId,atTop?{}:{placement})]);
   return doc.paint.layers.find(layer=>!existing.has(layer.id)).id;
 }
 // Only new UV text and explicit re-fits adopt the current surface metric.

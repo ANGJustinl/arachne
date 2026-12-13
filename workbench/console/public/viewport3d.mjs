@@ -558,7 +558,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
   }
   function hasProjectedFill(){
     const layers=doc?.paint?.layers||[];
-    return layers.some(layer=>layer.fillProjection?.mode==='triplanar'&&layer.opacity>0&&layerIsVisible(layers,layer));
+    return layers.some(layer=>layer.fillProjection&&layer.fillProjection.mode!=='uv'&&layer.opacity>0&&layerIsVisible(layers,layer));
   }
   function clearSourcePreview(){
     sourcePreview?.map?.dispose();
