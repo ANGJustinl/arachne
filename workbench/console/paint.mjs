@@ -455,11 +455,11 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       fields(o,['op','id','stroke','convert','patch']);
       const item=p.layers.find(layer=>layer.id===id);
       const target=markingLayer(item,p,next.source.material);
-      if(!target)throw Error('请选择精密标识或仅含一个实心 UV 选区的填充层');
+      if(!target)throw Error('请选择参数化图形或仅含一个实心 UV 选区的填充层');
       requireUnlocked(p.layers,item);
       if(target.blocked)throw Error(target.blocked);
-      if(target.convert!==(o.convert===true))throw Error('替换原有 UV 选区需要明确选择「转换为标识」');
-      if(!o.stroke?.marking)throw Error('缺少精密标识参数');
+      if(target.convert!==(o.convert===true))throw Error('替换原有 UV 选区需要明确选择「转换为参数化图形」');
+      if(!o.stroke?.marking)throw Error('缺少参数化图形参数');
       validatePaintStroke(o.stroke,true);
       if(patch!==undefined){
         fields(patch,['name','values']);
@@ -543,7 +543,7 @@ function applyOperations(next,operations,registered,{compact=false,textureSeeds,
       continue;
     }
     if(op==='stroke'){
-      if(o.stroke?.marking)throw Error('精密标识需要独立填充层');
+      if(o.stroke?.marking)throw Error('参数化图形需要独立填充层');
       const {index,field,mask}=planMaterialLayers('materialStroke',p.layers,{targetId:id,selection:o.target});
       validatePaintStroke(o.stroke,mask);
       (p.layers[index][field]??=[]).push(o.stroke);
@@ -571,7 +571,7 @@ export async function measurePanels(doc,{revision,slot=doc.source.material,regio
   if(doc.source.format!=='glb')throw Error('测量印刷面需要 GLB 模型');
   if(typeof slot!=='string'||!slot||!Array.isArray(regions)||regions.length>128||
     !Number.isInteger(limit)||!ranged(limit,0,512)||regions.some(r=>!Array.isArray(r)||r.length!==4||!r.every(unit)))
-    throw Error('请指定有效的标识区域与材质槽');
+    throw Error('请指定有效的图形区域与材质槽');
   if(mirror!==undefined&&(regions.length!==1||!['x','y','z'].includes(mirror)))throw Error('请选择一块平面和镜像轴');
   const output=await runPaintToolJson(['uv-panels'],'无法测量模型表面',{
     input:{source:doc.source,modeling:doc.modeling,slot,regions,limit,mirror}

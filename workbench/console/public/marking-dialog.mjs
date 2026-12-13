@@ -23,16 +23,16 @@ const pairs={w:['size',0],h:['size',1],x:['offset',0],y:['offset',1]};
 const press=(control,active)=>control.setAttribute('aria-pressed',String(!!active));
 const html=`<form novalidate>
   <header>
-    ${icons.marking}<h2 id="marking-title">精密标识</h2><span class="mk-slot"></span>
+    ${icons.marking}<h2 id="marking-title">参数化图形</h2><span class="mk-slot"></span>
     <div class="mk-styles">
-      <select name="stylePreset" aria-label="套用标识样式"></select>${btn('store','保存当前样式到这台设备','star')}
+      <select name="stylePreset" aria-label="套用图形样式"></select>${btn('store','保存当前样式到这台设备','star')}
       ${btn('forget','删除这个本机样式','trash')}
     </div>
     ${btn('close','关闭','close')}
   </header>
   <div class="mk-columns">
     <div class="mk-work">
-      <nav aria-label="标识预览">
+      <nav aria-label="图形预览">
         <div class="mk-switch">
           <button type="button" data-view="model">模型</button>
           <button type="button" data-view="uv">UV 贴图</button>
@@ -43,7 +43,7 @@ const html=`<form novalidate>
         ${btn('guides','辅助线','grid')}${btn('frame','聚焦当前区域 · F','focus')}${btn('fit','适应全部 · Home','fit')}
       </nav>
       <div class="mk-stage">
-        <canvas tabindex="0" aria-label="标识画布"></canvas><div class="mk-model" hidden></div>
+        <canvas tabindex="0" aria-label="图形画布"></canvas><div class="mk-model" hidden></div>
         <span class="mk-pending" role="status" hidden></span>
         <span class="mk-hint"></span>
       </div>
@@ -66,15 +66,15 @@ const html=`<form novalidate>
     <div class="mk-settings">
       <section>
         <div class="mk-name">
-          <input name="title" aria-label="标识图层名称" maxlength="100" autocomplete="off" placeholder="图层名称">
-          <label title="标识颜色"><input type="color" name="ink" aria-label="标识颜色"><output data-hex></output></label>
+          <input name="title" aria-label="图形图层名称" maxlength="100" autocomplete="off" placeholder="图层名称">
+          <label title="图形颜色"><input type="color" name="ink" aria-label="图形颜色"><output data-hex></output></label>
         </div>
-        <div class="mk-kinds" role="group" aria-label="标识图形">
+        <div class="mk-kinds" role="group" aria-label="图形类型">
           ${Object.entries(markKinds).map(([id,label])=>`<button type="button" data-kind="${id}"><svg viewBox="0 0 24 20" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${svg[id]}"/></svg>${label}</button>`).join('')}
         </div>
       </section>
       <section>
-        <div class="mk-group"><strong>尺寸</strong><div class="mk-switch" aria-label="标识单位">
+        <div class="mk-group"><strong>尺寸</strong><div class="mk-switch" aria-label="图形单位">
           <button type="button" data-unit="%" title="相对于可印面，未测得时按贴图">%</button>
           <button type="button" data-unit="mm">毫米</button>
           <button type="button" data-unit="px" title="4096 × 4096 原始 UV 像素">像素</button>
@@ -111,7 +111,7 @@ const html=`<form novalidate>
   <footer>
     ${btn('recipe','导出配方 · 用于命令行 draw --from','download')}
     <output role="status" aria-live="polite"></output>
-    <button type="button" data-cancel>取消</button><button type="submit" class="primary">创建标识</button>
+    <button type="button" data-cancel>取消</button><button type="submit" class="primary">创建图形</button>
   </footer>
 </form>`;
 const issueLabel={overlap:'UV 重叠',partial:'UV 有留空',nonuniform:'表面弯曲或比例不一',shear:'表面倾斜',degenerate:'UV 退化',no_model:'无 GLB 标尺'};
@@ -129,7 +129,7 @@ export function showMarkingDialog({project,slot,layer,regions=[],foreground,pare
   const doc=project.document,origin=project.origin(),primary=slot===doc.source.material;
   const stack=(primary?doc.paint:doc.paint.textureSets?.[slot])?.layers??[];
   const editing=markingLayer(layer,doc.paint,slot),glb=doc.source.format==='glb';
-  if(layer&&!editing)throw Error('此图层不支持标识编辑');
+  if(layer&&!editing)throw Error('此图层不支持参数化图形编辑');
   if(editing?.blocked)throw Error(editing.blocked);
   const controller=new AbortController(),{signal}=controller;
   const dialog=document.createElement('dialog');
@@ -143,7 +143,7 @@ export function showMarkingDialog({project,slot,layer,regions=[],foreground,pare
   const notify=(value,error=false)=>{status.textContent=value||'';status.classList.toggle('mk-error',error);};
   const problem=e=>notify(e.message||String(e),true);
   one('.mk-slot').textContent=slot;
-  if(layer)one('h2').textContent=editing.convert?'转换为精密标识':'编辑精密标识';
+  if(layer)one('h2').textContent=editing.convert?'转换为参数化图形':'编辑参数化图形';
   press(one('[data-guides]'),true);
   if(editing)regions=[editing.region];
   if(!regions.length&&!glb)regions=[[0,0,1,1]];
@@ -151,7 +151,7 @@ export function showMarkingDialog({project,slot,layer,regions=[],foreground,pare
   let auto=!layer,additive=false,aspect=false,writing=false,loading=false,current=0,measureSerial=0;
   let targets=[],islands=[],edits=[],savedStyles=styleList(),usedStyle=null;
   const currentTarget=()=>targets[current];
-  const newName=()=>markKinds[mark.kind]+' · 标识';
+  const newName=()=>markKinds[mark.kind]+' · 参数化图形';
   title.value=layer?.name??newName();
   ink.value=layer?.values?.color??foreground??'#f5823a';
   ink.disabled=!!layer&&(!layer.channels?.color||!!layer.maps?.color||!!layer.documentMaps?.color);
@@ -314,7 +314,7 @@ export function showMarkingDialog({project,slot,layer,regions=[],foreground,pare
     mirror.title=mark.unit==='px'?'对侧配对请用毫米或百分比':'按三维位置、朝向和尺寸找到对侧，自动镜像图形';
     one('[data-recipe]').disabled=one('[data-store]').disabled=!edits.length;
     apply.disabled=writing||!edits.length;
-    apply.textContent=writing?'正在写入…':layer?editing.convert?'替换并转换':'应用更改':targets.length>1?'创建 '+targets.length+' 个标识':'创建标识';
+    apply.textContent=writing?'正在写入…':layer?editing.convert?'替换并转换':'应用更改':targets.length>1?'创建 '+targets.length+' 个图形':'创建图形';
     const prompt=editing?.convert?'应用将替换原来的单个 UV 选区，可撤销':
       layer&&layer.maskStrokes.length>1?'仅修改底图，保留后续笔触':
       layer&&(layer.visible===false||layer.maskEnabled===false)?'原图层或蒙版已隐藏':
@@ -375,7 +375,7 @@ export function showMarkingDialog({project,slot,layer,regions=[],foreground,pare
     if(add&&i!==-1){
       targets.splice(i,1);current=Math.max(0,Math.min(current,targets.length-1));syncChips();refresh();return;
     }
-    if(add&&!canAdd()){notify('本次最多可创建 '+max+' 个标识',true);return;}
+    if(add&&!canAdd()){notify('本次最多可创建 '+max+' 个图形',true);return;}
     if(target.region[2]-target.region[0]<1/4096||target.region[3]-target.region[1]<1/4096){notify('框选范围至少需要 1 个像素',true);return;}
     if(add)void choose([...targets,target]);
     else void choose([{...target,flips:currentTarget()?.flips}]);

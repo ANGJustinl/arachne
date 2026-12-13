@@ -130,7 +130,7 @@ export function createMarkingPreview({root,project,doc,slot,layer,signal,pick,mo
     root.querySelector('[data-frame]').hidden=view!=='uv';
     detail.hidden=view==='model'||!stack;
     hint.textContent=view==='model'?'单击选择表面  ·  中键旋转  ·  滚轮缩放':
-      view==='flat'?'拖动标识调整位置  ·  方向键微调  ·  Shift 加速':'单击选择 UV 岛  ·  拖动框选  ·  中键平移  ·  滚轮缩放';
+      view==='flat'?'拖动图形调整位置  ·  方向键微调  ·  Shift 加速':'单击选择 UV 岛  ·  拖动框选  ·  中键平移  ·  滚轮缩放';
     drag=null;pan=[0,0];zoom=1;hover=null;
     viewport?.setActive(view==='model');
     if(view==='model'){void startModel();preview();}
@@ -152,7 +152,7 @@ export function createMarkingPreview({root,project,doc,slot,layer,signal,pick,mo
       body:JSON.stringify({...ids,...extra}),signal:abort};
     const result=await (extra.resolution===4096?fetch(path,init):requestMaterial(path,init,2));
     if(!result.ok)throw Error((await result.json()).error||'无法加载贴图');
-    if(result.status===204)throw Error('工程已更新，请重新打开标识');
+    if(result.status===204)throw Error('工程已更新，请重新打开参数化图形');
     return result;
   }
   async function live(extra,abort){

@@ -76,7 +76,9 @@ Layers and nodes can be edited independently. Image assets and library reference
 
 ## Draw a constant-width frame on M-01
 
-1. Use a copy with the original UVs. Select `Porcelain` and add 精密标识 in the Material workspace. Click the side panel on the model or choose island 9 from the list. The printable surface should measure 220 × 79 mm.
+For a fill layer with a single solid rectangular UV mask, right-click the layer and choose 转换为参数化图形 (Convert to Parametric Shape). Confirm with 替换并转换. The inspector now shows 编辑参数化图形 (Edit Parametric Shape). The conversion command lives in the context menu.
+
+1. Use a copy with the original UVs. Select `Porcelain` and add 参数化图形 in the Material workspace. Click the side panel on the model or choose island 9 from the list. The printable surface should measure 220 × 79 mm.
 2. Choose 边框 and 毫米. Set width to 206, height to 67, corner cut to 6, line width to 2, and color to `#00777F`. Check physical proportions in 正视 and pixel placement in UV 贴图.
 3. Set the mirror axis to X and click 对侧. Confirm island 12 and create the two markings. Each side gets an independent layer. Automatic pairing requires a unique matching plane.
 

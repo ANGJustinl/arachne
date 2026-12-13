@@ -163,7 +163,7 @@
 
 {{panelRead}}
 
-修改一侧时，在绘制数组中提供该侧的 `layerId` 和 `mark` 里要修改的字段，例如 `{"layerId":"替换为图层 ID","mark":{"line":3}}`。已有图层不再指定 `pair`。将普通单一 UV 蒙版转换为标识时，显式设置 `convert:true` 并提供完整图形。
+修改一侧时，在绘制数组中提供该侧的 `layerId` 和 `mark` 里要修改的字段，例如 `{"layerId":"替换为图层 ID","mark":{"line":3}}`。已有图层不再指定 `pair`。将普通单一 UV 蒙版转换为参数化图形时，显式设置 `convert:true` 并提供完整图形。
 
 ## 跟随智能体
 

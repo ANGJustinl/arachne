@@ -411,7 +411,7 @@ export function registerAreaEditors(registry,bridge){
           {label:cameraFrame?'退出相机视图':'进入相机视图',icon:'renderCamera',shortcut:'小键盘 0',enabled:!frameButton.disabled,run:()=>toggleProjectFrame()}
         ]},null,
         {label:'材质绘制层',icon:'layers',enabled:!createPaintLayer.disabled&&!bridge.busy(),run:addPaintLayer},
-        {label:'精密标识…',icon:'marking',enabled:!!project.document&&!bridge.busy(),
+        {label:'参数化图形…',icon:'marking',enabled:!!project.document&&!bridge.busy(),
           run:()=>bridge.openMarking({slot:project.textureSelection?.name})}
       ];
     };

@@ -140,7 +140,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       null,check('使用二维游标作为变换中心','cursorPivot'),check('吸附到像素','snap'),
       command('游标到所选',()=>{cursor.splice(0,2,...uvBounds(mesh.points,vertices).center);refresh();ctx.onChange();},'',enabled),
       command('游标到原点',()=>{cursor.splice(0,2,0,1);refresh();ctx.onChange();}),null,
-      command(vertices.size?'从所选 UV 创建标识…':'新建精密标识…',marking,'',available,'marking'),
+      command(vertices.size?'从所选 UV 创建参数化图形…':'新建参数化图形…',marking,'',available,'marking'),
       command('导出 UV 布局 PNG',()=>exportUVLayout(mesh,material()),'',!!mesh,'download')];
   }
   menu('选择',selectionItems);menu('UV',editItems);

@@ -4,7 +4,7 @@ use serde_json::Value;
 
 #[derive(Args, Default)]
 pub struct Query {
-    /// 图层类型，text 只匹配可编辑文字，mark 只匹配精密标识，fill 包含标识
+    /// 图层类型，text 只匹配可编辑文字，mark 只匹配参数化图形，fill 包含参数化图形
     #[arg(long, alias = "type")]
     kind: Option<String>,
     /// 图层名包含的文字

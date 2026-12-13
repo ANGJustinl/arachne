@@ -33,7 +33,7 @@
 
 - **建模** · 复制、合并、分离、设置父级与原点，按毫米移动，用顶点、边或面吸附对齐。在编辑模式切换点、边、面可保留选区，支持封口、桥接、修正法线和标记缝合边。用[切刀、融并](https://avroracl.github.io/arachne/next/model.html#s9)和[滑移、比例编辑](https://avroracl.github.io/arachne/next/model.html#s10)调整局部造型。
 - **UV** · 检查拉伸、重叠与纹素密度，只重排选中的岛。开启[同步选择](https://avroracl.github.io/arachne/next/uv.html#s7)可在模型和 UV 之间互相定位点、边和面。打开 [M-01 校正前后实图](https://avroracl.github.io/arachne/next/uv.html#s5) 可以切换三个阶段。
-- **材质** · 给单个面指定材质，在[各纹理集](https://avroracl.github.io/arachne/next/materials.html#s7)独立绘制、贴花和编辑蒙版。[精密标识](https://avroracl.github.io/arachne/next/materials.html#s6) 可直接输入边框尺寸和线宽，Rust CLI 也能测量可印面和配对左右标识。
+- **材质** · 给单个面指定材质，在[各纹理集](https://avroracl.github.io/arachne/next/materials.html#s12)独立绘制、贴花和编辑蒙版。[参数化图形](https://avroracl.github.io/arachne/next/materials.html#s11) 可直接输入边框尺寸和线宽，Rust CLI 也能测量可印面和配对左右标识。
 - **绘制** · [单独编辑 RGBA 通道](https://avroracl.github.io/arachne/next/drawing.html#s4)，可以用画笔改透明度，也可以在通道间复制灰度图，或导入和导出 PNG。
 
 在视口或 UV 编辑器按 `F3`，输入中文或英文名称查找当前能用的命令。以下下载仍为 0.1.0。

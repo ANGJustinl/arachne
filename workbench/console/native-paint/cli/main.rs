@@ -88,7 +88,7 @@ enum Command {
     Check(check::Check),
     /// 测量可印面、列出 UV 岛与可复用的区域坐标
     Layout(layout::Layout),
-    /// UV 矢量绘制、精密标识、文字与原位返工，支持批量
+    /// UV 矢量绘制、参数化图形、文字与原位返工，支持批量
     Draw(draw::Draw),
     /// 离线多视角 GLB 涂装预览（固定光照，非路径追踪）
     View(coatings::View),

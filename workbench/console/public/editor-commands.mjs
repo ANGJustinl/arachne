@@ -11,7 +11,7 @@ const terms=[
   ['差集','boolean difference'],['删除','delete remove'],['隐藏','hide'],['显示全部','unhide'],['按名称','select by name'],
   ['活动相机','camera 摄像机'],['摄像机','camera 相机'],['侧边栏','sidebar 侧栏'],
   ['自动展开','unwrap'],['自动打包','pack islands 校正比例 纹素密度'],['检查 UV','inspect stretch 拉伸 重叠'],
-  ['密度','texel density'],['重叠','overlap'],['拉伸','stretch'],['标识','marking 图形 标记'],
+  ['密度','texel density'],['重叠','overlap'],['拉伸','stretch'],['参数化图形','parametric shape marking 精密标识 标记'],
   ['封闭开口','fill face 补面 封口 填充'],['桥接循环边','bridge edge loops'],
   ['切刀','knife cut 切割'],['融并顶点','dissolve vertices 溶解顶点'],['融并边','dissolve edges 溶解边'],
   ['顶点滑移','vertex slide 顶点滑动'],['边滑移','edge slide 边滑动'],['比例编辑','proportional editing 软选择'],

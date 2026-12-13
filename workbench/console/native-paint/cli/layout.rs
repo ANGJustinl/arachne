@@ -154,7 +154,7 @@ impl Ruler {
     pub fn mirror(&mut self, slot: &str, op: &Value, axis: &str) -> Result<(Value, Bounds, Value)> {
         let from = &op["edit"]["stroke"]["marking"];
         if op["edit"]["op"] != "addMasked" || !from["mm"].is_array() {
-            return Err("pair 只适用于在可测量的平面上新建的 mm 或 % 标识".into());
+            return Err("pair 只适用于在可测量的平面上新建的 mm 或 % 图形".into());
         }
         let region: Bounds = serde_json::from_value(from["region"].clone())?;
         let target = if let Some((_, _, v)) = self
@@ -187,7 +187,7 @@ impl Ruler {
                 mark[key] = json!(mark[key] != true);
             }
         }
-        let name = op["edit"]["patch"]["name"].as_str().ok_or("缺少标识名称")?;
+        let name = op["edit"]["patch"]["name"].as_str().ok_or("缺少图形名称")?;
         let mut prefix = name.to_owned();
         let suffix = " · 对侧";
         while prefix.encode_utf16().count() + suffix.encode_utf16().count() > 100 {
@@ -239,7 +239,7 @@ impl Ruler {
         let mut previous_mm = false;
         let mut edit = if let Some(id) = layer_id {
             if !self.edits.insert(id.clone()) {
-                return Err("同一批不能重复修改一个标识层".into());
+                return Err("同一批不能重复修改一个图形层".into());
             }
             let stack = if self.doc["source"]["material"] == slot {
                 paint
@@ -254,12 +254,12 @@ impl Ruler {
             let previous = &first["marking"];
             let original = if convert {
                 if !previous.is_null() {
-                    return Err("编辑已有标识时请去掉 convert".into());
+                    return Err("编辑已有图形时请去掉 convert".into());
                 }
                 &first["rect"]
             } else {
                 let Some(mut old) = previous["mark"].as_object().cloned() else {
-                    return Err("目标不是精密标识，若要替换单一 UV 选区需 convert:true".into());
+                    return Err("目标不是参数化图形，若要替换单一 UV 选区需 convert:true".into());
                 };
                 previous_mm = previous["mm"].is_array() && previous["mark"]["unit"] != "px";
                 if mark
@@ -301,7 +301,7 @@ impl Ruler {
             edit
         } else {
             if convert {
-                return Err("转换标识需要 layerId".into());
+                return Err("转换图形需要 layerId".into());
             }
             let patch = super::draw::fill_patch(
                 name.as_deref().unwrap_or(""),

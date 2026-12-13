@@ -51,7 +51,7 @@ export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles
   const active=section(1,'活动工具'),name=make('strong');
   active.append(name);check(active,'snap','像素吸附');check(active,'cursorPivot','以游标为中心');check(active,'link','同步物体选择');
   const layout=section(1,'UV 布局');
-  const mark=button('精密标识…',null,marking);
+  const mark=button('参数化图形…',null,marking);
   row(layout,mark);
   const unwrap=button('自动展开…',null,()=>atlas('unwrap'),'U'),pack=button('自动打包…',null,()=>atlas('pack'),'Ctrl P');
   row(layout,unwrap,pack);
@@ -106,7 +106,7 @@ export function createUVSidebar({pages,options,cursor,button,make,toggle,toggles
     frame.disabled=toSelected.disabled=!bounds;
     unwrap.disabled=pack.disabled=!ready;
     mark.disabled=!ready;
-    mark.textContent=vertices.size?'从所选 UV 创建标识…':'新建精密标识…';
+    mark.textContent=vertices.size?'从所选 UV 创建参数化图形…':'新建参数化图形…';
     show(coords[0],cursor[0]);show(coords[1],1-cursor[1]);
     divisions.disabled=!options.fixedGrid||!options.grid;
   };

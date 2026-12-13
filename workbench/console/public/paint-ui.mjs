@@ -1076,7 +1076,7 @@ function renderProperties(form=$('properties'),scope=null){
     };
     actions.append(
       makeBtn('新建填充层','fillLayer',()=>void run(()=>addAndSelect(materialLayerOperation('fill')))),
-      makeBtn('精密标识…','marking',()=>openMarking()),
+      makeBtn('参数化图形…','marking',()=>openMarking()),
       makeBtn('新建绘制层','brush',()=>void run(async()=>{
         const docId=doc.id,existing=new Set(doc.paint.layers.map(item=>item.id));
         const result=await addAndSelect(materialLayerOperation('paint'));
@@ -1203,14 +1203,13 @@ function renderProperties(form=$('properties'),scope=null){
     form.querySelector('.property-target').append(switcher);
   }
   const marking=markingLayer(l,doc.paint,doc.source.material);
-  if(marking){
-    const info=marking.request?.mark;
+  if(marking?.request?.mark){
+    const info=marking.request.mark;
     const button=localButton('',()=>{checkTarget();openMarking({layer:l});});
     button.className='marking-edit-action';
     button.disabled=!!lockOwner(l)||!!marking.blocked;
     button.innerHTML=workspaceIcons.marking;
-    button.append(element('span',info?'编辑精密标识…':'转换为精密标识…'));
-    if(info)button.append(element('small',markKinds[info.kind]));
+    button.append(element('span','编辑参数化图形…'),element('small',markKinds[info.kind]));
     if(marking.blocked)button.title=marking.blocked;
     form.append(button);
   }
@@ -2328,7 +2327,7 @@ function openMaterialLayerMenu(event,id,rename=startLayerRename,view=layerPlacem
     const createLayer=kind=>selectNewLayers([materialLayerOperation(kind)],view);
     materialLayerMenu.open(event,'新建材质图层',[
       edit('新建填充层','fillLayer',()=>createLayer('fill'),canAdd),
-      {label:'新建精密标识…',icon:'marking',enabled:canAdd,run:guard(()=>openMarking())},
+      {label:'新建参数化图形…',icon:'marking',enabled:canAdd,run:guard(()=>openMarking())},
       edit('新建材质绘制层','brush',async()=>{
         const docId=doc.id,existing=new Set(doc.paint.layers.map(l=>l.id));
         const result=await createLayer('paint');
@@ -2359,7 +2358,7 @@ function openMaterialLayerMenu(event,id,rename=startLayerRename,view=layerPlacem
     edit('显示所选图层','eye',()=>command(ids.map(id=>({op:'update',id,patch:{visible:true}}))),items.some(layer=>!layer.visible))];
   if(single){
     const target=markingLayer(single,doc.paint,doc.source.material);
-    if(target)actions.unshift(name(target.convert?'转换为精密标识…':'编辑精密标识…','marking',
+    if(target)actions.unshift(name(target.convert?'转换为参数化图形…':'编辑参数化图形…','marking',
       ()=>openMarking({layer:single}),editable&&!target.blocked));
     actions.push(name(isolatedLayerId===single.id?'退出图层独显':'独显图层','eye',()=>toggleLayerIsolation(single),true,menuShortcut('Alt+点击眼睛')));
     const owner=lockOwner(single),inheritedLock=!!owner&&owner!==single;
@@ -3124,7 +3123,7 @@ function openMarking({layer,regions,slot}={}){
   if(project.document?.id!==doc.id||project.document.revision!==doc.revision)return;
   slot??=doc.source.material;
   const primary=slot===doc.source.material,stack=primary?doc.paint:doc.paint.textureSets?.[slot];
-  const folder=primary&&!layer?fillDestination('创建标识'):{};
+  const folder=primary&&!layer?fillDestination('创建参数化图形'):{};
   const owner=layer&&layerLockOwner(stack.layers,layer);
   if(owner||folder.locked){$('status').textContent=owner?'「'+owner.name+'」已锁定':folder.description;return;}
   try{

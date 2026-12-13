@@ -10,7 +10,7 @@ export function markingLayer(layer,paint,slot){
   const transferred=paint.uvTransfers?.some(row=>row.material===slot&&
     row.layers.some(entry=>entry.id===layer.id&&entry.strokes>0));
   return {request,region:request?.region??first.rect,convert:!request,
-    blocked:transferred?'已随 UV 重新布局，请在当前 UV 上新建标识':''};
+    blocked:transferred?'已随 UV 重新布局，请在当前 UV 上新建参数化图形':''};
 }
 
 export const markKinds={
@@ -58,7 +58,7 @@ export function defaultMark(kind,info){
     case 'chevron':return {...mark,size:[70,52],count:3,gap:5};
     case 'arrow':return {...mark,size:[76,40]};
     case 'ticks':return {...mark,size:[80,26],count:11,majorEvery:5,gap:Math.floor(4.8*w/short*100)/100};
-    default:throw Error('未知标识类型');
+    default:throw Error('未知图形类型');
   }
 }
 
