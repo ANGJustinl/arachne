@@ -141,3 +141,26 @@ Replace `TOKEN` with the latest receipt’s `confirm` value. Use the same drawin
 - Exit 4 reports a conflict or an existing output. If the confirmation code no longer matches, check the project, revision and drawing inputs, then preview again.
 - Exit 6 means the batch was committed and failed a check. Review the failures and history before undoing the entire batch in one step.
 - Use `project save` after confirming. Trial sheets require no save or undo.
+
+## Draw paired markings to scale
+
+Use a fresh M-01 copy. Save the following read-only command's JSON output as a new UTF-8 file named `islands.json`. The output includes both region coordinates and measurements.
+
+{{panelLayout}}
+
+Find `Flank_L-009` in `panels`. Confirm that `mm` is `[220, 79]`. Island numbers may change after topology or layout edits. If the measurement is null, use pixels or select a different plane. Save the following array as `frame.json`.
+
+```json
+[
+  {"name":"Frame","region":"Flank_L-009","pair":"x","color":"#00777F",
+   "mark":{"kind":"frame","unit":"mm","size":[206,67],"cut":6,"line":2}}
+]
+```
+
+{{panelPair}}
+
+`pair` finds a unique matching plane across the specified axis. This command creates two independently editable layers in one undo step. In the query below, `layers` contains the matching items and `layerCount` is the total for the texture set.
+
+{{panelRead}}
+
+To edit one side, include its `layerId` and the changed `mark` fields in the drawing array, for example `{"layerId":"REPLACE_WITH_ID","mark":{"line":3}}`. Omit `pair` when editing existing layers. To replace a single plain UV mask with a marking, specify `convert:true` and a complete shape.

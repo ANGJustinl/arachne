@@ -27,3 +27,39 @@ Right-click a mesh in Object mode. Compare flat, smooth and auto smooth shading 
 ## Import SVG outlines
 
 Group closed solid fills under SVG groups with IDs. Convert text, strokes and instances to outlines. Choose 文件 → 新建工程 → SVG. Set thickness and bevel for each part, orbit the preview to inspect holes, then pick a material for painting.
+
+{{development}}
+
+## Duplicate, snap and align
+
+Start with a cube. Press `Shift + D`, then `X`, type `260cm` and press Enter. Two cubes with 2 m sides now have a 60 cm gap. Press `Esc` before confirming to cancel the entire duplication. The Add menu also offers a disc, icosphere, cone and torus.
+
+- Toggle snapping with the magnet or `Shift + Tab`. The arrow beside it offers increments, vertices, edges, edge midpoints and faces. Set separate move, rotation and scale increments. During a `G / R / S` drag, hold `Ctrl` to invert snapping or `Shift` for finer control.
+- Typed values override snapping. Enter distances in `mm`, `cm` or `m`. Rotation defaults to degrees and accepts `rad`. Scale also accepts percentages such as `125%`.
+- Select several objects and use 物体 → 对齐与分布 to choose a world axis and a reference. Distribute three or more objects by centers or by edge gaps. Use 指定间距 for a fixed gap between two or more objects. 底面贴地 puts the bottom of each object on the ground plane.
+
+![The cubes are 60 cm apart. Use the menu beside the magnet to change the translation increment.](assets/manual-snap.jpg)
+
+To close the gap, choose 顶点吸附 (vertex snapping) and select the left cube. Press `G` then `B`. Click a top corner facing the gap to set the snap base. Move the pointer to the matching corner on the other cube. When the two corners meet, click to confirm. To constrain the move to one axis, press `X`, `Y` or `Z` after choosing the base.
+
+![The two corners coincide. The readout at the bottom left shows a 0.6 m move along X.](assets/manual-snap-target.jpg)
+
+## Combine and separate objects
+
+Select the parent last and press `Ctrl / ⌘ + P`. Use `Alt + P` to clear parenting. Both preserve world transforms. `Ctrl / ⌘ + J` joins meshes into the active object and retains material slots. Weld coincident vertices separately.
+
+Select faces in Edit mode. `Shift + D` duplicates them within the mesh. Press `P` to separate selected faces, split by material or separate loose parts.
+
+Use 物体 → 设置原点 to move the origin to the bounds center, 3D cursor or world origin. `Ctrl / ⌘ + A` applies transforms while preserving appearance. `Alt + G / R / S` clears location, rotation or scale and changes the object in the scene.
+
+## Selections, holes and normals
+
+Switching with `1 / 2 / 3` keeps complete elements. Select a quad and press `2` to select its four edges. Press `3` to select the face again. Grow or shrink the selection from 选择, or follow loops and rings through regular quads. `Shift + G` selects faces sharing a material.
+
+1. Delete one face of a cube. Press `2` and use 选择 → 选择开口边界. Check that the four edges of the hole are selected.
+2. Press `F` to cap the opening. You can also select the rim vertices and press `F`. To connect two open loops with the same number of vertices, press `Ctrl / ⌘ + E` in edge mode and choose 桥接循环边.
+3. Enable 面朝向 in the viewport overlays. Front faces appear blue and back faces red. Select faces and use `Alt + N` to flip them or `Shift + N` to recalculate outside.
+
+The rim of a cap must be nearly planar. Caps and bridges work within one mesh primitive and need free texture space. `Ctrl / ⌘ + T` triangulates selected faces. `Alt + J` joins compatible coplanar triangle pairs while preserving seams, sharp edges and discontinuous UVs.
+
+> To find an action, hover over the viewport and press F3. Search in Chinese or English. The list adapts to the current mode and selection.

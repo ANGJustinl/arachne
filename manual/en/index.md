@@ -21,3 +21,13 @@ Geometry forms the loom. Images supply the thread. Teach the machine to weave.
 ## Manual versions
 
 {{version}}
+
+{{development}}
+
+## New in 0.2.0
+
+- [Duplicate objects, enter measurements and set spacing](model.html#s6)
+- [Fill a hole or bridge two boundary loops](model.html#s8)
+- [Compare M-01 stretch before and after UV correction](uv.html#s5)
+- [Assign a material to one face or recolor a duplicate](materials.html#s5)
+- [Draw matching frames in millimeters](materials.html#s6) · [CLI example](cli.html#s9)

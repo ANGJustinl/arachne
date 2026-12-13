@@ -125,6 +125,118 @@
         "Delete selected meshes or elements",
         null,
         true
+      ],
+      [
+        "Shift + D",
+        "复制物体或所选面，移动后确认",
+        "Duplicate objects or selected faces and place them",
+        null,
+        true
+      ],
+      [
+        "Ctrl/⌘ + J",
+        "合并到活动物体",
+        "Join into the active object",
+        null,
+        true
+      ],
+      [
+        "P",
+        "按选区、材质或松散部件分离",
+        "Separate selection, materials or loose parts",
+        null,
+        true
+      ],
+      [
+        "Ctrl/⌘ + P / Alt + P",
+        "设置或清除父级，保持变换",
+        "Parent or unparent with world transforms preserved",
+        null,
+        true
+      ],
+      [
+        "Ctrl/⌘ + A",
+        "应用变换",
+        "Apply transforms",
+        null,
+        true
+      ],
+      [
+        "Alt + G / R / S",
+        "清除位置、旋转或缩放",
+        "Clear location, rotation or scale",
+        null,
+        true
+      ],
+      [
+        "Shift + H / Alt + H",
+        "隐藏未选物体或显示全部",
+        "Hide unselected objects or show all",
+        null,
+        true
+      ],
+      [
+        "Shift + Tab",
+        "开关吸附",
+        "Toggle snapping",
+        null,
+        true
+      ],
+      [
+        "G → B",
+        "移动时指定几何吸附基点",
+        "Pick a snap base during a move",
+        null,
+        true
+      ],
+      [
+        "Shift + G",
+        "选择同材质物体或面",
+        "Select objects or faces by material",
+        null,
+        true
+      ],
+      [
+        "Ctrl/⌘ + 加号 / 减号",
+        "扩大或缩小网格选区",
+        "Grow or shrink mesh selection",
+        "Ctrl/⌘ + plus / minus",
+        true
+      ],
+      [
+        "Ctrl/⌘ + E",
+        "边菜单，可标记缝合边或桥接循环边",
+        "Open edge menu for seams and bridging",
+        null,
+        true
+      ],
+      [
+        "F",
+        "用边或顶点封闭一个平面开口",
+        "Cap a planar hole from a rim of edges or vertices",
+        null,
+        true
+      ],
+      [
+        "Alt + N",
+        "打开面法线菜单",
+        "Open face normals menu",
+        null,
+        true
+      ],
+      [
+        "Shift + N / Ctrl/⌘ + Shift + N",
+        "重新计算外侧或内侧",
+        "Recalculate outside or inside",
+        null,
+        true
+      ],
+      [
+        "Ctrl/⌘ + T / Alt + J",
+        "面三角化或三角面转四边面",
+        "Triangulate faces or join triangles",
+        null,
+        true
       ]
     ]
   ],
@@ -156,6 +268,27 @@
         "G / R / S",
         "移动、旋转、缩放选区",
         "Move, rotate, scale selection"
+      ],
+      [
+        "Shift + W",
+        "对齐与分布",
+        "Align and distribute",
+        null,
+        true
+      ],
+      [
+        "方向键 / Shift + 方向键",
+        "微调 1 或 10 像素",
+        "Nudge by 1 or 10 pixels",
+        "Arrows / Shift + arrows",
+        true
+      ],
+      [
+        "G → P",
+        "在移动中切换 UV 和像素",
+        "Toggle UV or pixel units during a move",
+        null,
+        true
       ]
     ]
   ],

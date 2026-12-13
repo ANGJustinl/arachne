@@ -22,8 +22,27 @@ Packing preserves island shapes and relative sizes and scales them together to f
 
 Press `U` to cut new islands. Set the split angle between 1° and 85°, then adjust padding and rotation. If the preview shows too many small fragments, try a larger angle. Choose 取消 to discard the preview.
 
-> Both operations affect every UV in the current texture set, even when only one island is selected.
+> {{uvScope}}
 
 ## Check alignment
 
 Layer maps, masks and strokes follow the surface. Compare lettering, seams and thin lines from the same camera. Resampling can change individual edge pixels. If marks shift, undo and review the set and layout.
+
+{{development}}
+
+## Inspect and correct stretch
+
+Open a fresh copy of M-01 and select `Porcelain`. Choose 视图 → 检查 UV and click 拉伸. Blue indicates little stretch. Warm colors indicate higher stretch. Click a problem row to select the affected area. The inspector also shows overlap, out-of-bounds faces, degeneracy, mirrored triangles and texel density.
+
+1. Deselect all. Open Pack, keep an 8 px margin and rotation enabled, and check 校正岛比例 and 统一纹素密度.
+2. Review the stretch count and spacing before applying. Switch between the three stages below.
+
+{{stretch}}
+
+Across 78 islands in this example, the number of triangles with stretch of at least 1.5× fell from 4,263 to 588. Overlap, out-of-bounds and degenerate counts stayed at zero. The 352 mirrored triangles kept their orientation. Mirroring may be intentional. Curved areas may still need new seams.
+
+## Adjust selected islands
+
+- Unwrap and Pack use whole islands. Partial packing reserves space for untouched islands. If space runs out, reduce the margin or turn off 保持原尺寸. To guide an unwrap, select edges in the 3D viewport and use `Ctrl / ⌘ + E` to mark or clear seams.
+- Use `Shift + W` to align or distribute. Arrow keys nudge by 1 pixel. Hold `Shift` for 10 pixels. During a move, press `P` to switch between UV and pixel units. Constrain an axis with `X / Y` or `U / V`.
+- For manual edits, enable 移动 UV 时保持涂装 to keep existing textures and strokes on the same surfaces. The default is off, so moving UVs changes where the model samples the image.

@@ -21,3 +21,13 @@
 ## 手册版本
 
 {{version}}
+
+{{development}}
+
+## 0.2.0 新功能
+
+- [复制物体、按尺寸移动、调整间距](model.html#s6)
+- [补上缺面或连接两圈边界](model.html#s8)
+- [对比 M-01 校正前后的 UV 拉伸](uv.html#s5)
+- [只给一个面换材质，或单独给副本改色](materials.html#s5)
+- [按毫米绘制左右舱盖的边框](materials.html#s6) · [命令行示例](cli.html#s9)

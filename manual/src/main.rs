@@ -118,7 +118,7 @@ fn build(out: &Path, next: bool, en: bool) {
     let t = |zh: &'static str, eng: &'static str| if en { eng } else { zh };
     let lang = t("zh", "en");
     let version = if next {
-        t("开发版", "Development")
+        t("0.2.0 开发版", "0.2.0 Development")
     } else {
         "0.1.0"
     };
@@ -211,11 +211,19 @@ fn build(out: &Path, next: bool, en: bool) {
             t("0.1.0 尚不支持直接删除网格物体或顶点、边、面。刚添加的物体可用 `Ctrl / ⌘ + Z` 撤销。仅需暂时隐藏时，在大纲点击眼睛图标。","0.1.0 does not support direct deletion of mesh objects, vertices, edges or faces. Undo a recent addition with `Ctrl / ⌘ + Z`. Use the outliner eye for temporary visibility.")
         };
         let note = if next {
-            t("当前为 main 开发版，包含网格删除等尚未发布的改动。下载的安装包仍为 0.1.0。","This manual tracks main and includes unreleased mesh deletion. Downloads still point to 0.1.0.")
+            t("这里介绍 main 分支的 0.2.0 开发版。已发布的桌面安装包仍为 0.1.0。","This manual covers the 0.2.0 source on main. The current desktop downloads are still 0.1.0.")
         } else {
             t("本手册对应桌面版 0.1.0。使用仓库 main 分支时，可在顶部切换到开发版查看新功能。","This manual covers desktop 0.1.0. Switch to the development manual for changes on main.")
         };
+        let uv_scope = if next {
+            t("选中部分 UV 后，预览会按完整岛计数。勾选「只处理选中的 … 个岛」可固定其余岛。清空选区或取消勾选可处理整个纹理集。",
+              "With a partial selection, the preview counts whole islands. Leave 只处理选中的 … 个岛 on to keep the rest fixed. Deselect all or clear the option to process the full texture set.")
+        } else {
+            t("两种操作都作用于当前纹理集的全部 UV。即使只选了一个岛，其他岛也会一起调整。",
+              "Both operations affect every UV in the current texture set, even when only one island is selected.")
+        };
         text = text
+            .replace("{{uvScope}}", uv_scope)
             .replace("{{deletion}}", deletion)
             .replace("{{version}}", note)
             .replace("{{keys}}", &key_md);
@@ -226,6 +234,8 @@ fn build(out: &Path, next: bool, en: bool) {
      ("start","[安装](install.md) · [工作区](workspace.md) · [快捷键](shortcuts.md)","[Install](install.md) · [Workspace](workspace.md) · [Shortcuts](shortcuts.md)"),
      ("projects","[逐野号](m01.md) · [潮位站](r17.md)","[M-01](m01.md) · [R17](r17.md)"),
      ("tour","[搜索](assets/search.jpg) · [机位](assets/cameras.jpg) · [丝印](assets/top.jpg) · [材质](assets/material.jpg)","[Search](assets/search.jpg) · [Cameras](assets/cameras.jpg) · [Lettering](assets/top.jpg) · [Material](assets/material.jpg)"),
+     ("stretch","[校正前](assets/stretch-before.jpg) · [打包预览](assets/stretch-packing.jpg) · [校正后](assets/stretch-after.jpg)","[Before](assets/stretch-before.jpg) · [Packing preview](assets/stretch-packing.jpg) · [After](assets/stretch-after.jpg)"),
+     ("marks","[正视](assets/manual-mark.jpg) · [UV 贴图](assets/manual-uv.jpg)","[Surface proportions](assets/manual-mark.jpg) · [UV proportions](assets/manual-uv.jpg)"),
      ("compare","[改色前](assets/r-before.jpg) · [改色后](assets/r-after.jpg)","[Before](assets/r-before.jpg) · [After](assets/r-after.jpg)") ]{
       raw=raw.replace(&stub(tag),t(zh,eng));
    }

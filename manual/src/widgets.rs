@@ -95,26 +95,29 @@ pub fn widgets(en: bool) -> Vec<(&'static str, String)> {
         icon("diagonal"),
         t("发布说明与校验文件", "Release notes and checksums")
     );
-    let mut tour = String::from("<div class=tour>");
-    for (i, (id, z, e)) in [
-        ("search", "搜索右前腿", "Find the leg"),
-        ("cameras", "查找机位", "Find cameras"),
-        ("top", "检查丝印", "Check lettering"),
-        ("material", "切换材质", "Open Material"),
-    ]
-    .iter()
-    .enumerate()
-    {
-        tour += &format!(
-            r#"<button data-frame="assets/{id}.jpg" aria-pressed="{}">{} · {}</button>"#,
-            i == 0,
-            i + 1,
-            t(z, e)
-        );
-    }
-    tour += &format!(
-        r#"</div><img class="demo" src="assets/search.jpg" alt="{}">"#,
-        t("搜索右前腿", "Find the leg")
+    let tour = frames(
+        en,
+        &[
+            ("search", "搜索右前腿", "Find the leg"),
+            ("cameras", "查找机位", "Find cameras"),
+            ("top", "检查丝印", "Check lettering"),
+            ("material", "切换材质", "Open Material"),
+        ],
+    );
+    let stretch = frames(
+        en,
+        &[
+            ("stretch-before", "校正前 · 4,263", "Before · 4,263"),
+            ("stretch-packing", "打包预览", "Packing preview"),
+            ("stretch-after", "校正后 · 588", "After · 588"),
+        ],
+    );
+    let marks = frames(
+        en,
+        &[
+            ("manual-mark", "模型表面比例", "Surface proportions"),
+            ("manual-uv", "原始 UV 比例", "Texture proportions"),
+        ],
     );
     let compare = format!(
         r#"<div class=compare><img src="assets/r-after.jpg" alt="{}"><img src="assets/r-before.jpg" alt="{}"><input type="range" min="0" max="100" value="50" aria-label="{}"><span>↔</span></div><div class=labels><span>{} · #205453</span><span>{} · #824c32</span></div>"#,
@@ -129,6 +132,26 @@ pub fn widgets(en: bool) -> Vec<(&'static str, String)> {
         ("projects", projects),
         ("downloads", downloads),
         ("tour", tour),
+        ("stretch", stretch),
+        ("marks", marks),
         ("compare", compare),
     ]
+}
+
+fn frames(en: bool, items: &[(&str, &str, &str)]) -> String {
+    let mut html = String::from("<div class=tour>");
+    for (i, &(id, zh, eng)) in items.iter().enumerate() {
+        html += &format!(
+            r#"<button data-frame="assets/{id}.jpg" aria-pressed="{}">{} · {}</button>"#,
+            i == 0,
+            i + 1,
+            if en { eng } else { zh }
+        );
+    }
+    let (id, zh, eng) = items[0];
+    html += &format!(
+        r#"</div><img class="demo" src="assets/{id}.jpg" alt="{}">"#,
+        if en { eng } else { zh }
+    );
+    html
 }

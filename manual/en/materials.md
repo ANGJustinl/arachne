@@ -28,3 +28,25 @@ Color and highlights now follow the same pattern. Edit the source map or node fo
 ## Reuse a material
 
 Right-click a layer folder and choose 保存为智能材质. Double-click it in the personal library to apply a copy. Wear and surface noise adapt to the target model. Check UV placement for 2D graphics.
+
+{{development}}
+
+## Assign a material to one face
+
+In the modeling viewport, select a cube, press `Tab` and `3`, then click a face. Press `F3` and search for “Assign Material”. Choose an existing material or create a solid color. Only the selected faces change.
+
+Object duplicates share materials by default. To recolor just the copy, select it, choose 物体 → 指定材质 → 独立副本 and choose which slots to copy. Add a fill layer in the corresponding texture set.
+
+![Two versions of the cube. Both retain the orange face. Only the duplicate's gray surface has turned blue.](assets/manual-material.jpg)
+
+Layers and nodes can be edited independently. Image assets and library references remain shared. Press `Shift + G` in Object mode to select objects using the same active material.
+
+## Draw a constant-width frame on M-01
+
+1. Use a copy with the original UVs. Select `Porcelain` and add 精密标识 in the Material workspace. Click the side panel on the model or choose island 9 from the list. The printable surface should measure 220 × 79 mm.
+2. Choose 边框 and 毫米. Set width to 206, height to 67, corner cut to 6, line width to 2, and color to `#00777F`. Check physical proportions in 正视 and pixel placement in UV 贴图.
+3. Set the mirror axis to X and click 对侧. Confirm island 12 and create the two markings. Each side gets an independent layer. Automatic pairing requires a unique matching plane.
+
+{{marks}}
+
+Millimeters and percentages use the measured plane when available. Pixel units use the 4096 × 4096 atlas. If a reliable plane cannot be measured, use pixels or select a smaller area. A marking that has followed a UV repack keeps its appearance. Rebuild it on the new UVs to change its contour.

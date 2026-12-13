@@ -251,6 +251,58 @@
       "onFailure": [
         "On a stale code, review changes and preview again. Exit 6 indicates the batch was committed, inspect the check results before retrying."
       ]
+    },
+    {
+      "id": "panelLayout",
+      "development": true,
+      "command": "arachne --project PROJECT_ID layout --islands --limit 100 --brief",
+      "requires": [
+        "Fresh M-01 GLB project with the original UVs."
+      ],
+      "verify": [
+        "project",
+        "revision",
+        "material",
+        "regions",
+        "panels.Flank_L-009.mm"
+      ],
+      "onFailure": [
+        "Check registered GLB and the island list. Do not assume a millimeter scale if mm is null."
+      ]
+    },
+    {
+      "id": "panelPair",
+      "development": true,
+      "command": "arachne --project PROJECT_ID draw --regions islands.json --from frame.json --brief",
+      "requires": [
+        "islands.json from the same revision, frame.json as shown, two available layers."
+      ],
+      "verify": [
+        "project",
+        "revision",
+        "drawn[].id",
+        "slot"
+      ],
+      "onFailure": [
+        "Check region, units, layer capacity and unique mirror match before retrying."
+      ]
+    },
+    {
+      "id": "panelRead",
+      "development": true,
+      "command": "arachne --project PROJECT_ID material layers --slot Porcelain --kind mark --fields id,name,bounds --brief",
+      "requires": [
+        "Porcelain material slot."
+      ],
+      "verify": [
+        "project",
+        "revision",
+        "layers[].bounds",
+        "layers[].id"
+      ],
+      "onFailure": [
+        "Confirm that the project and material slot are correct."
+      ]
     }
   ]
 }

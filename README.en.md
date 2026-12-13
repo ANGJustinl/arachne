@@ -6,7 +6,7 @@
 
 *Geometry is the warp, images are the weft. We’re teaching the machine to weave.*
 
-[![Source version 0.1.0](https://img.shields.io/badge/source-0.1.0-586575?style=flat-square&logo=github&logoColor=white)](package.json)
+[![Source version 0.2.0](https://img.shields.io/badge/source-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](package.json)
 [![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#apple-silicon-macos)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#windows-x64)
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](#run-from-source)
@@ -27,6 +27,16 @@ It also serves as an experimental platform for **AI-native design execution**: c
 
 ---
 
+## 0.2.0 source update
+
+[Development manual](https://avroracl.github.io/arachne/next/en/#s5) · [Desktop 0.1.0 manual](https://avroracl.github.io/arachne/en/)
+
+- **Modeling** · Duplicate, join, separate, parent and set origins. Move by millimeters and snap to vertices, edges, midpoints or faces. Retain selections across component modes, fill holes, bridge loops, correct normals and mark seams.
+- **UV** · Inspect stretch, overlap and texel density. Repack selected islands while keeping the rest fixed. [Compare three stages of UV correction on M-01](https://avroracl.github.io/arachne/next/en/uv.html#s5).
+- **Materials** · Assign a material to one face or edit a duplicate's layers independently. Set dimensions and line width for [precision markings](https://avroracl.github.io/arachne/next/en/materials.html#s6). The Rust CLI can also measure printable surfaces and pair markings on opposite panels.
+
+Press `F3` over the viewport or UV editor to find available commands in Chinese or English. Desktop downloads below are still 0.1.0.
+
 ## What you can make
 
 - **Modeling and scenes.** Start with primitives, SVG profiles, or an imported GLB. Extrude, bevel, cut loops, build arrays, and apply Booleans. Right-click an object to choose smooth, flat, or automatic smoothing.
@@ -46,6 +56,9 @@ It also serves as an experimental platform for **AI-native design execution**: c
 | Channel Inspection | `C` / `M` | Cycle Base Color, Roughness, Metallic, Normal, Height / Return to Material |
 | Layer Stack | `Alt + Click` channel / eye / mask | Solo a PBR channel / Solo a layer / Inspect mask; `Delete` removes focused effect, mask, or layer |
 | UV editor | `U` / `Ctrl + P` (`⌘ + P` on Mac) / `N` | Unwrap / Pack islands / Toggle sidebar |
+| Commands and selection | `F3` / `Shift + G` | Search commands / Select by material |
+| Object editing | `Shift + D` / `Ctrl + J` / `P` | Duplicate / Join / Separate |
+| Mesh editing | `F` / `Ctrl + E` / `Alt + N` | Cap opening / Edge menu / Normals |
 | Modeling | `Tab` / `G` `R` `S` / `Shift + A` | Toggle Object & Edit Mode / Move, Rotate, Scale / Add mesh, lights & camera |
 
 </details>
@@ -107,7 +120,7 @@ The shell and arms started as original SVG profiles. Toggle the three finish lay
 
 ## Run from source
 
-The current source version is **0.1.0**. The browser workbench connects to a local service. Desktop builds target Apple Silicon Macs and Windows x64. [Source ZIP](https://github.com/AvroraCL/arachne/archive/refs/heads/main.zip) · [Mac packaging guide (Chinese)](WORKBENCH.zh-CN.md#构建-mac-应用) · [Windows packaging guide (Chinese)](WORKBENCH.zh-CN.md#windows-x64-桌面版)
+The current source version is **0.2.0**. The browser workbench connects to a local service. Desktop builds target Apple Silicon Macs and Windows x64. [Source ZIP](https://github.com/AvroraCL/arachne/archive/refs/heads/main.zip) · [Mac packaging guide (Chinese)](WORKBENCH.zh-CN.md#构建-mac-应用) · [Windows packaging guide (Chinese)](WORKBENCH.zh-CN.md#windows-x64-桌面版)
 
 Run these commands from the repository root:
 

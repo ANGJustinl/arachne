@@ -6,7 +6,7 @@
 
 *以几何为经纬，以图像为丝线，让机器学会编织。*
 
-[![Source version 0.1.0](https://img.shields.io/badge/source-0.1.0-586575?style=flat-square&logo=github&logoColor=white)](package.json)
+[![Source version 0.2.0](https://img.shields.io/badge/source-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](package.json)
 [![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#apple-silicon-macos)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#windows-x64)
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](#从源码启动)
@@ -27,6 +27,16 @@
 
 ---
 
+## 0.2.0 源码更新
+
+[开发版手册](https://avroracl.github.io/arachne/next/#s5) · [桌面版 0.1.0 手册](https://avroracl.github.io/arachne/)
+
+- **建模** · 复制、合并、分离、设置父级与原点，按毫米移动，用顶点、边或面吸附对齐。在编辑模式切换点、边、面可保留选区，支持封口、桥接、修正法线和标记缝合边。
+- **UV** · 检查拉伸、重叠与纹素密度，只重排选中的岛。打开 [M-01 校正前后实图](https://avroracl.github.io/arachne/next/uv.html#s5) 可以切换三个阶段。
+- **材质** · 给单个面指定材质，或独立修改副本的图层和节点。[精密标识](https://avroracl.github.io/arachne/next/materials.html#s6) 可直接输入边框尺寸和线宽，Rust CLI 也能测量可印面和配对左右标识。
+
+在视口或 UV 编辑器按 `F3`，输入中文或英文名称查找当前能用的命令。以下下载仍为 0.1.0。
+
 ## 一件作品，从造型到交付
 
 - **建模与场景。** 从基础体、SVG 轮廓或 GLB 起步。用挤出、倒角、环切、阵列和布尔工具修改网格，右键切换平滑、平直或自动平滑渲染。
@@ -46,6 +56,9 @@
 | 单通道检查 | `C` / `M` | 循环查看颜色、粗糙度、金属度、法线等单通道 / 返回完整材质 |
 | 材质图层栈 | `Alt + 点击` 通道开关 / 眼睛 / 蒙版 | 独选单通道 / 独显图层 / 单独查看蒙版灰度；`Delete` 按焦点删效果、蒙版或图层 |
 | UV 编辑器 | `U` / `Ctrl + P`（Mac 用 `⌘ + P`） / `N` | 自动展开 / 自动打包 / 开合右侧栏 |
+| 命令与选择 | `F3` / `Shift + G` | 搜索当前命令 / 选择同材质物体或面 |
+| 物体编辑 | `Shift + D` / `Ctrl + J` / `P` | 复制 / 合并 / 分离 |
+| 网格编辑 | `F` / `Ctrl + E` / `Alt + N` | 封口 / 边菜单 / 法线 |
 | 建模与场景 | `Tab` / `G` `R` `S` / `Shift + A` | 切换物体与编辑模式 / 移动旋转缩放 / 添加网格、灯光与摄像机 |
 
 </details>
@@ -107,7 +120,7 @@ arachne material set --name "潮位站 R17 · 季检后的遥测接线盒" --lay
 
 ## 从源码启动
 
-当前源码版本为 **0.1.0**。浏览器版连接本机服务，桌面版支持 Apple Silicon Mac 和 Windows x64。[源码 ZIP](https://github.com/AvroraCL/arachne/archive/refs/heads/main.zip) · [Mac 打包说明](WORKBENCH.zh-CN.md#构建-mac-应用) · [Windows 打包说明](WORKBENCH.zh-CN.md#windows-x64-桌面版)
+当前源码版本为 **0.2.0**。浏览器版连接本机服务，桌面版支持 Apple Silicon Mac 和 Windows x64。[源码 ZIP](https://github.com/AvroraCL/arachne/archive/refs/heads/main.zip) · [Mac 打包说明](WORKBENCH.zh-CN.md#构建-mac-应用) · [Windows 打包说明](WORKBENCH.zh-CN.md#windows-x64-桌面版)
 
 在仓库根目录执行以下命令：
 
