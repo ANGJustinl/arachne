@@ -63,6 +63,7 @@ export function setupPaintAreas(hooks){
     },
     beforeTravel:async()=>{
       await Promise.all(areas.editors().map(editor=>editor.finishWeld?.()));
+      await Promise.all(areas.editors().map(editor=>editor.flushUdim?.()));
       if(materialStrokes.editing)throw Error('请先完成当前材质笔触');
       if(materialStrokes.size&&!await materialStrokes.flush())throw Error('请先保存或放弃待保存的材质笔触');
     },

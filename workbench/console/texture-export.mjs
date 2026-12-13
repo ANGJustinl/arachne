@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {paintToolsExecutable} from './paint-tools.mjs';
-import {livePaintInput,textureSetDocument} from './paint.mjs';
+import {livePaintInput,textureSetDocument,tileBasePreview} from './paint.mjs';
 import {preparePaintGeometry} from './project-model.mjs';
 
 // One atlas at a time across all windows. Never return a partial file on a
@@ -15,8 +15,7 @@ export async function exportChannel(doc,body,res,current){
   if(body.revision!==doc.revision)throw Error('工程已更新，请重新导出');
   if(!['color','metallic','roughness','normal','height','emission','alpha','ao'].includes(body.channel))
     throw Error('无效的贴图通道');
-  const scoped=textureSetDocument(doc,body.textureSet);
-  if(doc.paint.textureLayout?.[scoped.source.material]?.size!==8192)throw Error('请先选择 8K 纹理集');
+  if(doc.paint.textureLayout?.[body.textureSet??doc.source.material]?.size!==8192)throw Error('请先选择 8K 纹理集');
   if(doc.source.format!=='glb'||doc.source.preservedSurface)throw Error('8K 烘焙需要已登记的 GLB 模型');
   const controller=new AbortController(),{signal}=controller;
   const cancel=()=>{if(!res.writableEnded)controller.abort();};
@@ -24,7 +23,10 @@ export async function exportChannel(doc,body,res,current){
   running=true;
   let dir,child;
   try{
+    await using base=await tileBasePreview(doc,body);
+    const scoped=base?.view??textureSetDocument(doc,body.textureSet);
     const input=livePaintInput(scoped,{revision:body.revision,format:'pbr8',resolution:4096});
+    if(base)Object.assign(input.assets,base.assets);
     const {source,surfaceSources}=await preparePaintGeometry(scoped,{signal});
     signal.throwIfAborted();
     const json=JSON.stringify({...input,source,surfaceSources,modeling:doc.modeling,

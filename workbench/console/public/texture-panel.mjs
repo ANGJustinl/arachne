@@ -1,6 +1,7 @@
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
 import {sizeLabel,sizes,tileMap,patchTiles,textureLayout,tileFiles,assetPath} from './texture-layout.mjs';
 import {paintTile} from './texture-paint.mjs';
+import {viewportBrush} from './texture-viewport-brush.mjs';
 import {channels,exportTiles} from './texture-output.mjs';
 import {projectDocument} from './material-focus.mjs';
 
@@ -18,6 +19,8 @@ export function texturePanel(root,project,bridge){
       <input type="file" accept="image/png,image/jpeg,image/webp,.tga" hidden multiple aria-label="导入 UDIM 通道贴图">
       <div class="texture-line"><button type="button" data-import>导入 UDIM 底色</button>
         <button type="button" data-paint>绘制瓦片</button><button type="button" data-clear>清理缓存</button></div>
+      <div class="texture-line"><button type="button" data-surface aria-pressed="false" title="拖动笔刷跨瓦片绘制，松开保存，Esc 退出">视口绘制</button>
+        <label>直径</label><input type="number" min="1" max="512" required value="24" aria-label="视口画笔直径"><span>px</span></div>
       <small>文件名示例　Shell.1001.png<br>未单独设置的通道沿用材质图层。</small>
     </div>
     <output role="status"></output>`;
@@ -31,10 +34,12 @@ export function texturePanel(root,project,bridge){
   let slot,identity,renderKey,locked=false,abort,dead=false;
   const read=()=>projectDocument(project.document);
   const layout=()=>textureLayout(read(),slot);
-  function select(value){
+  const brush=viewportBrush({bridge,button:find('[data-surface]'),diameter:find('[aria-label="视口画笔直径"]'),status,run,
+    read:()=>({doc:read(),slot,channel:channel.value,color:color.value,locked})});
+  function select(value,loadColor=true){
     number.value=value;
     const tile=tileMap(layout().tiles.find(t=>t.number===value),channel.value);
-    if(tile?.color)color.value=tile.color;
+    if(loadColor&&tile?.color)color.value=tile.color;
     color.title=channels[channel.value][2]===1?'灰度值 · 读取红色分量':'当前通道颜色';
     for(const btn of grid.children)btn.setAttribute('aria-pressed',+btn.dataset.number===value);
     find('[data-remove]').disabled=!tile||locked;
@@ -43,8 +48,9 @@ export function texturePanel(root,project,bridge){
   function sync(name){
     const doc=read();
     panel.hidden=!doc||!name;
-    if(panel.hidden)return;
+    if(panel.hidden){brush.disarm();return;}
     if(slot!==name||identity!==doc.id){
+      brush.disarm();
       abort?.abort();identity=doc.id;slot=name;number.value='1001';status.textContent='';renderKey='';
     }
     const {size:side,tiles}=layout();
@@ -75,12 +81,12 @@ export function texturePanel(root,project,bridge){
       b.setAttribute('aria-label','瓦片 '+t.number);
       b.append(swatch,String(t.number));b.onclick=()=>select(t.number);grid.append(b);
     }
-    select(+number.value);
+    select(+number.value,!locked&&!brush.isEditing());
   }
   async function run(fn){
     if(locked||bridge.busy())return;
     locked=true;status.textContent='';sync(slot);
-    try{await fn();}catch(e){status.textContent=e.name==='AbortError'?'已取消':e.message;}
+    try{await fn();return true;}catch(e){status.textContent=e.name==='AbortError'?'已取消':e.message;return false;}
     finally{locked=false;abort=null;output.textContent='导出贴图';if(!dead)sync(slot);}
   }
   async function save(next){
@@ -98,7 +104,7 @@ export function texturePanel(root,project,bridge){
     status.textContent='';sync(slot);
   };
   size.onchange=()=>{const n=+size.value;run(()=>save({...layout(),size:n}));};
-  expand.onclick=()=>{body.hidden=!body.hidden;expand.setAttribute('aria-expanded',String(!body.hidden));sync(slot);};
+  expand.onclick=()=>{body.hidden=!body.hidden;if(body.hidden)brush.disarm();expand.setAttribute('aria-expanded',String(!body.hidden));sync(slot);};
   number.onchange=()=>select(+number.value);
   find('[data-add]').onclick=()=>run(()=>{
     const n=+number.value;
@@ -152,5 +158,6 @@ export function texturePanel(root,project,bridge){
     window.dispatchEvent(new Event('texture-cache-change'));
     status.textContent='已清理预览缓存';
   });
-  return {sync,dispose(){dead=true;abort?.abort();}};
+  return {sync,isEditing:brush.isEditing,flush:brush.flush,setVisible(value){if(!value)brush.disarm();},
+    dispose(){dead=true;brush.disarm();abort?.abort();}};
 }

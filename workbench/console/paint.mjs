@@ -40,6 +40,7 @@ import {renderPathTrace} from './path-trace-render.mjs';
 import {projectTemplates} from './public/project-templates.mjs';
 import {renderLightingDefaults,presetRenderLights,studioGroundDefaults} from './public/render-lighting.mjs';
 import {captureRenderPreset,applyProjectRender,isProjectRenderCommand,normalizeProjectRender,restoreArchivedPaint} from './public/paint-delivery-options.mjs';
+import {patchTiles,textureLayout,tileFiles} from './public/texture-layout.mjs';
 import {checkSourceMaterials,editSourceMaterial,checkProjector,processPreviewRequest,processStrokeQueue,validSelectionGeometry,
   validateSelectionTransform,validateSelectionSample,validatePaintStroke,planFileUpload,planDocumentExport,
   validateMaterialStackProperties,materialStackSchema,applyMaterialLayers,validateStrokeStorage,processTextureSets,processMaterialDelivery,
@@ -212,6 +213,24 @@ function openSlotEdit(doc,name,registered,seeds,addingLayer){
     doc.paint.textureSets={...doc.paint.textureSets,[name]:{base:setup.base,layers:setup.layers}};
   }
   return scopedTextureSet(doc,name);
+}
+// For a first UDIM stroke on an untouched GLB material, read its source
+// maps without creating a layer, publishing assets or taking an undo step.
+export async function tileBasePreview(doc,{textureSet:name,revision}){
+  if(typeof name!=='string'||name===doc.source.material||Object.hasOwn(doc.paint.textureSets??{},name))return null;
+  if(doc.revision!==revision)throw revisionError(doc);
+  const registered=await renderSceneObjects(doc);
+  if(!Object.hasOwn(registered.textureSlots,name))throw Error('请选择可绘制的纹理集');
+  const operations=[{op:'textureSet',name,edit:{op:'add'}}];
+  const seeds=await prepareTextureSetMaps(doc,{revision,operations},registered);
+  const cleanup=async()=>{if(seeds)await fsp.rm(seeds.folder,{recursive:true,force:true});};
+  try{
+    const view=openSlotEdit({...doc,paint:{...doc.paint,assets:{...doc.paint.assets}}},name,registered,seeds,true);
+    const seed=seeds?.slots.get(name),assets={};
+    for(const entry of Object.values(seed?.paint.assets??{}))
+      assets[entry.id]=path.join(seeds.folder,String(seed.directory),entry.file);
+    return {view,assets,[Symbol.asyncDispose]:cleanup};
+  }catch(error){await cleanup();throw error;}
 }
 function writeSlot(doc,scoped,{removeEmpty=false}={}){
   if(doc===scoped)return;
@@ -1159,7 +1178,7 @@ async function runAssetIntake(args,input,{signal}={}){
   return JSON.parse(result.value.stdout);
 }
 
-export async function importPaintMaps(id,revision,files,scratch){
+export async function importPaintMaps(id,revision,files,scratch,stroke=null){
   const before=read(id);
   if(before.revision!==revision)throw revisionError(before);
   const manifest=path.join(scratch,'maps.json');
@@ -1171,15 +1190,30 @@ export async function importPaintMaps(id,revision,files,scratch){
     if(!publishProjectPreparedAssets(projectDir(id),path.basename(scratch),install))
       throw Error('无法安装材质贴图');
   };
-  if(!changed){
+  if(!changed&&!stroke){
     publish();
     return {document:current,uploaded};
   }
   const saved=commit(id,revision,next=>{
     for(const entry of entries)next.paint.assets[entry.id]=entry;
+    // Install every affected tile in one revision, including reused asset IDs.
+    if(stroke){
+      const {slot,channel}=stroke;
+      if(!slot||!['color','metallic','roughness','normal','height','emission','alpha','ao'].includes(channel))
+        throw Error('无效的 UDIM 绘制目标');
+      const layout=textureLayout(next,slot),numbers=tileFiles(uploaded);
+      const patches=uploaded.map(({id},i)=>{
+        const map=asset(next,id);
+        if(map?.width!==layout.size||map.height!==layout.size)throw Error('瓦片与纹理集尺寸不符');
+        return {number:numbers[i],asset:id};
+      });
+      applyProjectRender(next.paint,{op:'textureLayout',layout:{
+        ...next.paint.textureLayout,[slot]:patchTiles(layout,channel,patches)
+      }});
+    }
     publish();
     return next;
-  },'导入材质贴图');
+  },stroke?'三维绘制 UDIM':'导入材质贴图');
   return {document:saved,uploaded};
 }
 function withUploadedPhoto(doc,options,data,profileData,consume){

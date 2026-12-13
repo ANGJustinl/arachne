@@ -8,7 +8,7 @@ import {textureDisk} from '../texture-disk-cache.mjs';
 import {createDetailCache} from '../paint-detail-cache.mjs';
 import {paintToolsPath} from '../paint-tools.mjs';
 import {applyProjectRender,restoreArchivedPaint} from '../public/paint-delivery-options.mjs';
-import {reduceMaterial} from '../public/uv-selection-geometry.mjs';
+import {reduceMaterial,projectUdimStroke} from '../public/uv-selection-geometry.mjs';
 import {readDetailPixels} from '../public/paint-live-view.mjs';
 import {tileMap,patchTiles,textureLayout,udimAt,tileFiles,proxySize} from '../public/texture-layout.mjs';
 import {proxyBudget,textureUsage,updateTextureUsage} from '../public/texture-resources.mjs';
@@ -135,4 +135,39 @@ test('streamed PBR downsampling handles split rows and returns only the requeste
   const actual=await readDetailPixels(stream,input.length,()=>{},512,1024);
   assert.equal(actual.buffer.byteLength,512*512*6);
   assert.deepEqual(actual,reduceMaterial(input,1024,512));
+});
+
+test('one viewport footprint reaches all four UDIM corners with continuous coverage',()=>{
+  const a=[0,0,0,1,.75,-.25],b=[8,0,0,1,1.25,-.25],c=[8,8,0,1,1.25,.25],d=[0,8,0,1,.75,.25];
+  const mask={width:8,height:8,data:new Uint8Array(8*8*4).fill(255)};
+  const faces=[1,...a,...b,...c,1,...a,...c,...d];
+  const tiles=projectUdimStroke(512,new Float32Array(faces),mask);
+  assert.deepEqual(tiles.map(t=>t.number),[1001,1002,1011,1012]);
+  for(const {number,runs} of tiles){
+    const start=number%2?384:0,rows=new Set();
+    for(let i=0;i<runs.byteLength;i+=7){
+      const y=runs.getUint16(i,true);
+      assert.ok(number>1010?y>=384:y<128);
+      assert.equal(runs.getUint8(i+6),255);
+      for(let x=runs.getUint16(i+2,true);x<runs.getUint16(i+4,true);x++){
+        assert.ok(x>=start&&x<start+128);
+        rows.add(y*512+x);
+      }
+    }
+    assert.equal(rows.size,128*128);
+  }
+  const blocker=faces.map((n,i)=>i%19===0?0:[3,9,15].includes(i%19)?-.5:n);
+  assert.deepEqual(projectUdimStroke(512,new Float32Array([...faces,...blocker]),mask),[]);
+  mask.data.fill(0);
+  assert.deepEqual(projectUdimStroke(512,new Float32Array(faces),mask),[]);
+});
+test('perspective stroke leaves gaps between disconnected UV islands and clips outside the viewport',()=>{
+  const face=(u,w)=>[1,-2,-2,0,1,u,.1, 6*w,-2*w,0,w,u+.1,.1, -2,6,0,1,u,.2];
+  const mask={width:4,height:4,data:new Uint8Array(64).fill(130)};
+  const tiles=projectUdimStroke(512,new Float32Array([...face(.1,2),...face(2.1,2)]),mask);
+  assert.deepEqual(tiles.map(t=>t.number),[1001,1003]);
+  for(const {runs} of tiles)for(let j=0;j<runs.byteLength;j+=7){
+    assert.ok(runs.getUint16(j+2,true)>=58&&runs.getUint16(j+4,true)<=83);
+    assert.equal(runs.getUint8(j+6),130);
+  }
 });

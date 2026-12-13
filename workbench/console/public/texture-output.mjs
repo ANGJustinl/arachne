@@ -13,7 +13,7 @@ async function stackImage(doc,name,ctx,size,channel,signal){
   const resolution=size<=512?512:4096;
   const response=await fetch('/api/projects/'+doc.id+'/paint/live',{signal,method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:doc.revision,
-      textureSet:name===doc.source.material?undefined:name,resolution,format:'pbr8'})});
+      textureSet:name===doc.source.material?undefined:name,tileBase:true,resolution,format:'pbr8'})});
   if(response.status===204)throw Error('工程已更新，请重新导出');
   if(!response.ok)throw Error((await response.json()).error||'材质合成失败');
   const reader=response.body.getReader(),block=new Uint8Array(32*resolution*15);

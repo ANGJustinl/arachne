@@ -179,6 +179,7 @@ mod animation;
 mod render_project;
 mod render_texture_atlas;
 mod texture_pages;
+mod udim_stroke;
 mod render_visibility;
 mod selection_command;
 mod scene_outline;
@@ -1818,6 +1819,24 @@ mod wasm {
     pub unsafe extern "C" fn animation_mp4(pointer: *const u8, length: usize) -> u64 {
         let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
         super::animation::mp4::header(bytes).map_or(0,reply_bytes)
+    }
+
+    /// # Safety
+    /// The input buffer contains a JSON header, packed triangles and a brush image.
+    #[no_mangle]
+    pub unsafe extern "C" fn project_udim_stroke(
+        pointer: *const u8, length: usize, header: usize, triangles: usize,
+    ) -> u64 {
+        let bytes = unsafe { std::slice::from_raw_parts(pointer, length) };
+        if header > length || triangles > length - header {
+            return reply(&serde_json::json!({"error":"三维笔触长度无效"}));
+        }
+        let (options, data) = bytes.split_at(header);
+        let (faces, mask) = data.split_at(triangles);
+        match crate::udim_stroke::project(options, faces, mask) {
+            Ok(bytes) => reply_bytes(bytes),
+            Err(error) => reply(&serde_json::json!({"error":error})),
+        }
     }
 
     fn reply(value: &impl serde::Serialize) -> u64 {

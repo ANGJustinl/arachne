@@ -1522,7 +1522,8 @@ def material_layer_mix_kernel():
     solve.restype = c_bool
     modes = {name:BLEND_MODE_CODES[name] for name in
              ('normal','multiply','screen','overlay','subtract','darken','lighten','difference')}
-    modes.update(add=BLEND_MODE_CODES['linearDodge'],normalCombine=20)
+    # Passthrough is resolved by the stack before the native channel mix.
+    modes.update(add=BLEND_MODE_CODES['linearDodge'],normalCombine=20,passthrough=modes['normal'])
 
     def mix(result,written,ids,coverage,opacity,decal_alpha,mark_coverage,inputs,*,
             strokes=False,input_only=False,rotation=(1,0),requested=()):

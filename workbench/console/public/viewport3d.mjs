@@ -1361,6 +1361,12 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     scheduleFrame(false);
   }
   return {
+    udimSurface(){
+      if(!model||!camera||host.dataset.state!=='ready')throw Error('请等待模型载入');
+      if(pathTracer?.enabled())throw Error('请先切换至实时材质预览');
+      const root=previewModel||model;
+      return {root,camera,visible:node=>pickVisible(node,root)};
+    },
     animationBindData:async clip=>{
       const {bindData}=await import('./animation-rig-data.mjs');
       return bindData(previewModel||model,clip);

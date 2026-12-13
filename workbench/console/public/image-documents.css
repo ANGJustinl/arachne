@@ -845,6 +845,9 @@
 .texture-pages .texture-line>button,.texture-pages input,#workspace .texture-grid button{border:0;border-radius:4px;background:#39393a;color:inherit;padding:4px 7px;min-height:24px;white-space:nowrap}
 .texture-pages .texture-line>button:not(:disabled):hover,#workspace .texture-grid button:hover{background:#484849}
 .texture-pages .texture-line>button:disabled{opacity:.45}
+.texture-pages .texture-line>button[data-surface][aria-pressed=true]{background:var(--chrome-item-selected,#395579);color:white}
+#workspace:has(.texture-pages [data-surface][aria-pressed=true]) .editor-viewport>canvas{cursor:crosshair;touch-action:none}
+.editor-viewport>.udim-stroke-preview{position:absolute;inset:0;pointer-events:none;opacity:.75;z-index:2}
 .texture-pages input[type=color]{width:30px;padding:2px}
 .texture-config{display:grid;gap:6px}
 .texture-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:4px;max-height:165px;overflow:auto}

@@ -1,0 +1,212 @@
+import {Matrix4,Vector3,Vector4,DoubleSide,BackSide} from 'three';
+import {projectUdimStroke} from './uv-selection-geometry.mjs';
+import {tileMap,textureLayout} from './texture-layout.mjs';
+import {channels,tilePng} from './texture-output.mjs';
+
+// Pack only faces overlapping the stroke rectangle. Keep non-target geometry
+// for occlusion and keep clip w for perspective-correct interpolation in Rust.
+function projectedFaces({root,camera,visible},slot,canvas,box){
+  root.updateWorldMatrix(true,true);
+  camera.updateMatrixWorld();
+  const vp=new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  const matrix=new Matrix4(),point=new Vector3(),clip=new Vector4();
+  let buffer=new Float32Array(19*512),end=0;
+  root.traverseVisible(mesh=>{
+    if(!mesh.isMesh||!visible(mesh))return;
+    const {index,attributes:{position,uv},groups,drawRange}=mesh.geometry;
+    if(!position)return;
+    matrix.multiplyMatrices(vp,mesh.matrixWorld);
+    const mirrored=mesh.matrixWorld.determinant()<0;
+    const vertices=new Float32Array(position.count*6);
+    for(let i=0,j=0;i<position.count;i++){
+      mesh.getVertexPosition(i,point);
+      clip.set(point.x,point.y,point.z,1).applyMatrix4(matrix);
+      vertices[j++]=(clip.x+clip.w)*canvas.width/2-box.x*clip.w;
+      vertices[j++]=(clip.w-clip.y)*canvas.height/2-box.y*clip.w;
+      vertices[j++]=clip.z;vertices[j++]=clip.w;
+      vertices[j++]=uv?.getX(i)??0;vertices[j++]=uv?.getY(i)??0;
+    }
+    const materials=mesh.userData.viewportOriginalMaterials??[mesh.material].flat();
+    const length=index?.count??position.count;
+    const ranges=materials.length>1?groups:[{start:0,count:length,materialIndex:0}];
+    for(const group of ranges){
+      const mat=materials[group.materialIndex];
+      if(!mat?.visible)continue;
+      const target=uv&&(mat.userData.sourceMaterial||mat.name)===slot;
+      const stop=Math.min(group.start+group.count,drawRange.start+drawRange.count,length);
+      const offset=i=>(index?index.getX(i):i)*6;
+      for(let i=Math.max(group.start,drawRange.start);i+2<stop;i+=3){
+        const a=offset(i),b=offset(i+1),c=offset(i+2),v=vertices;
+        const aw=v[a+3],bw=v[b+3],cw=v[c+3];
+        if(v[a]<0&&v[b]<0&&v[c]<0||v[a+1]<0&&v[b+1]<0&&v[c+1]<0||
+           v[a]>aw*box.width&&v[b]>bw*box.width&&v[c]>cw*box.width||
+           v[a+1]>aw*box.height&&v[b+1]>bw*box.height&&v[c+1]>cw*box.height)continue;
+        if(mat.side!==DoubleSide){
+          const winding=v[a]*(v[b+1]*cw-bw*v[c+1])-v[a+1]*(v[b]*cw-bw*v[c])+aw*(v[b]*v[c+1]-v[b+1]*v[c]);
+          if((winding>0)!==(mirrored!==(mat.side===BackSide)))continue;
+        }
+        if(end===buffer.length){
+          if(end>=19*524288)throw Error('笔触覆盖的面过多，请放大后绘制');
+          const next=new Float32Array(end*2);next.set(buffer);buffer=next;
+        }
+        buffer[end++]=target?1:0;
+        for(const k of [a,b,c])for(let n=0;n<6;n++)buffer[end++]=v[k+n];
+      }
+    }
+  });
+  return buffer.subarray(0,end);
+}
+
+async function renderTile(blob,size,ink,channel,{number,runs}){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=size;
+  try{
+    const ctx=canvas.getContext('2d');
+    const bitmap=await createImageBitmap(blob);
+    try{ctx.drawImage(bitmap,0,0,size,size);}finally{bitmap.close();}
+    ctx.fillStyle=ink;
+    for(let i=0;i<runs.byteLength;i+=7){
+      const y=runs.getUint16(i,true),x=runs.getUint16(i+2,true),end=runs.getUint16(i+4,true);
+      ctx.globalAlpha=runs.getUint8(i+6)/255;
+      ctx.fillRect(x,y,end-x,1);
+    }
+    const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+    if(!png)throw Error('无法生成瓦片 '+number);
+    return new File([png],channel+'.'+number+'.png',{type:'image/png'});
+  }finally{canvas.width=canvas.height=1;}
+}
+
+export function viewportBrush({bridge,button,diameter,status,read,run}){
+  let stroke,pending,controller;
+  const queue=[];
+  const brush={pointer,disarm};
+  const active=()=>bridge.textureSetBrush===brush;
+  function cancel(){
+    const s=stroke;stroke=null;
+    if(!s)return;
+    if(s.view.hasPointerCapture(s.pointer))s.view.releasePointerCapture(s.pointer);
+    s.canvas.remove();status.textContent='已取消笔触';
+  }
+  function escape(event){
+    if(event.key!=='Escape'||!active())return;
+    event.preventDefault();event.stopImmediatePropagation();
+    if(stroke)cancel();else disarm(false);
+  }
+  function disarm(abort=true){
+    cancel();if(abort)controller?.abort();
+    if(!active())return;
+    bridge.textureSetBrush=null;button.setAttribute('aria-pressed','false');
+    window.removeEventListener('keydown',escape,true);
+    window.removeEventListener('blur',cancel);
+    status.textContent='';
+  }
+  button.onclick=()=>{
+    if(active()){disarm();return;}
+    bridge.textureSetBrush?.disarm();
+    bridge.textureSetBrush=brush;button.setAttribute('aria-pressed','true');
+    window.addEventListener('keydown',escape,true);
+    window.addEventListener('blur',cancel);
+    status.textContent='在三维视口拖动绘制 · Esc 退出';
+  };
+  function append(s,e){
+    const x=e.clientX-s.rect.left,y=e.clientY-s.rect.top;
+    const {ctx,last,radius}=s;
+    if(last&&x===last.x&&y===last.y)return;
+    ctx.beginPath();
+    if(!last){ctx.arc(x,y,radius,0,Math.PI*2);ctx.fill();}
+    else{ctx.moveTo(last.x,last.y);ctx.lineTo(x,y);ctx.stroke();}
+    s.last={x,y};
+    s.left=Math.min(s.left,Math.floor(x-radius));s.top=Math.min(s.top,Math.floor(y-radius));
+    s.right=Math.max(s.right,Math.ceil(x+radius));s.bottom=Math.max(s.bottom,Math.ceil(y+radius));
+  }
+  function pointer(e,view,viewport){
+    if(!active())return false;
+    if(e.type==='pointerdown'){
+      if(e.button!==0||e.altKey||e.target.tagName!=='CANVAS')return false;
+      // Pointer capture prevents the browser's normal focus transfer. Leave
+      // numeric controls before painting so undo targets the project.
+      if(!view.hasAttribute('tabindex'))view.tabIndex=-1;
+      view.focus({preventScroll:true});
+      const {doc,slot,channel,color,locked}=read();
+      if(stroke||!pending&&(locked||bridge.busy())||!diameter.reportValidity())return true;
+      if(queue.length>=8){status.textContent='请等待前面的笔触保存';return true;}
+      const rect=view.getBoundingClientRect(),canvas=document.createElement('canvas');
+      canvas.width=Math.round(rect.width);canvas.height=Math.round(rect.height);
+      const ctx=canvas.getContext('2d',{willReadFrequently:true});
+      const ink=channels[channel][2]===1?'#'+color.slice(1,3).repeat(3):color;
+      const radius=diameter.valueAsNumber/2;
+      ctx.strokeStyle=ctx.fillStyle=ink;ctx.lineWidth=2*radius;ctx.lineCap='round';
+      canvas.className='udim-stroke-preview';view.append(canvas);
+      view.setPointerCapture(e.pointerId);
+      stroke={view,viewport,pointer:e.pointerId,doc,slot,channel,ink,rect,canvas,ctx,radius,
+        left:canvas.width,top:canvas.height,right:0,bottom:0};
+      status.textContent=slot+' · '+channels[channel][0]+' · Esc 取消笔触';
+      append(stroke,e);return true;
+    }
+    if(!stroke||stroke.view!==view||stroke.pointer!==e.pointerId)return false;
+    if(e.type==='pointercancel'||e.type==='lostpointercapture'){cancel();return true;}
+    for(const point of e.getCoalescedEvents?.()??[])append(stroke,point);
+    append(stroke,e);
+    if(e.type==='pointerup'){
+      const done=stroke;stroke=null;
+      try{
+        const tiles=projectStroke(done);
+        if(!tiles.length)throw Error('请在「'+done.slot+'」的可见 UV 表面绘制');
+        queue.push({tiles,slot:done.slot,channel:done.channel,ink:done.ink,canvas:done.canvas});
+        // Capture projection now, then composite against the previous stroke's
+        // saved result. Never reproject a queued stroke after the camera moves.
+        if(!pending){
+          controller=new AbortController();
+          pending=run(()=>drain(done.doc,controller.signal)).finally(()=>{
+            for(const item of queue.splice(0))item.canvas.remove();
+            pending=null;controller=null;
+          });
+        }
+      }catch(error){done.canvas.remove();status.textContent=error.message;}
+    }
+    return true;
+  }
+  function projectStroke(s){
+    const {doc,slot,canvas}=s;
+    const x=Math.max(0,s.left),y=Math.max(0,s.top);
+    const width=Math.min(canvas.width,s.right)-x,height=Math.min(canvas.height,s.bottom)-y;
+    if(width<=0||height<=0)return [];
+    const layout=textureLayout(doc,slot);
+    const triangles=projectedFaces(s.viewport.udimSurface(),slot,canvas,{x,y,width,height});
+    return projectUdimStroke(layout.size,triangles,s.ctx.getImageData(x,y,width,height));
+  }
+  async function drain(first,signal){
+    let revision=first.revision;
+    while(queue.length){
+      const {doc,slot}=read(),item=queue[0];
+      if(slot!==item.slot||doc?.id!==first.id||doc.revision!==revision)
+        throw Error('工程已更新，未写入剩余笔触');
+      await finish(doc,item,signal);
+      queue.shift().canvas.remove();
+      revision++;
+      if(stroke?.doc.revision===revision-1)stroke.doc=read().doc;
+    }
+  }
+  async function finish(doc,{slot,channel,tiles,ink},signal){
+    const layout=textureLayout(doc,slot);
+    if(new Set([...layout.tiles,...tiles].map(t=>t.number)).size>100)throw Error('最多 100 个瓦片');
+    const files=[];
+    let shared;
+    for(const tile of tiles){
+      signal.throwIfAborted();
+      status.textContent='正在绘制 '+tile.number+' · '+channels[channel][0];
+      const get=()=>tilePng(doc,slot,tile.number,channel,signal);
+      const own=tileMap(layout.tiles.find(t=>t.number===tile.number),channel);
+      const base=await (own?get():(shared??=get()));
+      files.push(await renderTile(base,layout.size,ink,channel,tile));
+    }
+    signal.throwIfAborted();
+    if(read().slot!==slot||read().doc?.id!==doc.id)throw Error('绘制目标已切换');
+    await bridge.importProjectMaps(files,{id:doc.id,revision:doc.revision},{slot,channel});
+    if(!signal.aborted)status.textContent='已绘制 '+channels[channel][0]+' · '+tiles.map(t=>t.number).join('、');
+  }
+  return {disarm,isEditing:()=>!!pending||!!stroke,async flush(){
+    if(stroke)throw Error('请先结束当前笔触');
+    if(pending&&!await pending)throw Error('笔触未保存，未切换历史记录');
+  }};
+}

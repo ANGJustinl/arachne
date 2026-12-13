@@ -1,0 +1,256 @@
+//! Project a screen-space brush through visible triangles, including triangles
+//! that straddle UDIM edges. No line is ever drawn between unrelated UV islands.
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+struct Request {
+    width: usize,
+    height: usize,
+    size: usize,
+}
+
+const BIN: usize = 8;
+const INVALID: &str = "三维笔触数据无效";
+const LARGE: &str = "笔触范围过大，请分几笔绘制";
+type Vertex = [f64; 6]; // screen x*w, y*w relative to brush, clip z, w, glTF u, v
+type Point = [f64; 2];
+
+fn distance(p: Vertex, edge: usize, r: &Request) -> f64 {
+    match edge {
+        0 => p[3] + p[2],
+        1 => p[3] - p[2],
+        2 => p[0],
+        3 => p[3] * r.width as f64 - p[0],
+        4 => p[1],
+        _ => p[3] * r.height as f64 - p[1],
+    }
+}
+
+// Clip before division. A small stroke on a large face visits only its local texels.
+fn clip(poly: &mut Vec<Vertex>, scratch: &mut Vec<Vertex>, r: &Request) {
+    for edge in 0..6 {
+        let Some(mut a) = poly.last().copied() else {
+            break;
+        };
+        let mut da = distance(a, edge, r);
+        scratch.clear();
+        for &b in poly.iter() {
+            let db = distance(b, edge, r);
+            if (da < 0.) != (db < 0.) {
+                let t = da / (da - db);
+                scratch.push(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t));
+            }
+            if db >= 0. {
+                scratch.push(b);
+            }
+            a = b;
+            da = db;
+        }
+        std::mem::swap(poly, scratch);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Basis {
+    origin: Point,
+    b: Point,
+    c: Point,
+}
+fn cross(a: Point, b: Point) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+fn sub(a: Point, b: Point) -> Point {
+    [a[0] - b[0], a[1] - b[1]]
+}
+
+impl Basis {
+    fn new([a, b, c]: [Point; 3]) -> Option<Self> {
+        let (b, c) = (sub(b, a), sub(c, a));
+        let d = cross(b, c);
+        if d.abs() < 1e-12 {
+            return None;
+        }
+        Some(Self {
+            origin: a,
+            b: b.map(|v| v / d),
+            c: c.map(|v| v / d),
+        })
+    }
+    fn weights(&self, p: Point) -> Option<[f64; 3]> {
+        let delta = sub(p, self.origin);
+        let b = cross(delta, self.c);
+        let c = cross(self.b, delta);
+        let a = 1. - b - c;
+        (a.min(b).min(c) >= -1e-8).then_some([a, b, c])
+    }
+}
+
+struct Face {
+    vertices: [Vertex; 3],
+    screen: Basis,
+    depth: [f64; 3],
+    target: bool,
+}
+
+fn bounds(points: [Point; 3], k: usize) -> (i32, i32) {
+    let values = points.map(|p| p[k]);
+    let low = values.into_iter().fold(f64::INFINITY, f64::min);
+    let high = values.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    (low.floor() as i32, high.ceil() as i32)
+}
+
+fn mix(w: [f64; 3], v: [f64; 3]) -> f64 {
+    w[0] * v[0] + w[1] * v[1] + w[2] * v[2]
+}
+
+pub fn project(header: &[u8], triangles: &[u8], mask: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let r: Request = serde_json::from_slice(header).map_err(|_| INVALID)?;
+    let Request {
+        width,
+        height,
+        size,
+    } = r;
+    if !(1..=8192).contains(&width)
+        || !(1..=8192).contains(&height)
+        || !matches!(size, 512 | 1024 | 2048 | 4096 | 8192)
+        || width * height * 4 != mask.len()
+        || triangles.len() % (19 * 4) != 0
+    {
+        return Err(INVALID);
+    }
+    let stride = width.div_ceil(BIN);
+    let mut bins = vec![Vec::<usize>::new(); stride * height.div_ceil(BIN)];
+    let mut faces = Vec::new();
+    let (mut poly, mut scratch) = (Vec::with_capacity(10), Vec::with_capacity(10));
+    let mut references = 0;
+    for bytes in triangles.chunks_exact(19 * 4) {
+        let mut values = bytes
+            .chunks_exact(4)
+            .map(|v| f32::from_le_bytes(v.try_into().unwrap()) as f64);
+        let target = values.next().unwrap() != 0.;
+        poly.clear();
+        for _ in 0..3 {
+            poly.push(std::array::from_fn(|_| values.next().unwrap()));
+        }
+        if !poly.iter().flatten().all(|x| x.is_finite()) {
+            return Err(INVALID);
+        }
+        clip(&mut poly, &mut scratch, &r);
+        for i in 2..poly.len() {
+            let vertices = [poly[0], poly[i - 1], poly[i]];
+            if vertices.iter().any(|p| p[3] <= 0.) {
+                continue;
+            }
+            let xy = vertices.map(|p| [p[0] / p[3], p[1] / p[3]]);
+            let Some(screen) = Basis::new(xy) else {
+                continue;
+            };
+            let (x0, x1) = bounds(xy, 0);
+            let (y0, y1) = bounds(xy, 1);
+            for y in y0.max(0) as usize / BIN..(y1 as usize).min(height).div_ceil(BIN) {
+                for x in x0.max(0) as usize / BIN..(x1 as usize).min(width).div_ceil(BIN) {
+                    references += 1;
+                    if references > 4_000_000 {
+                        return Err(LARGE);
+                    }
+                    bins[y * stride + x].push(faces.len());
+                }
+            }
+            faces.push(Face {
+                vertices,
+                screen,
+                depth: vertices.map(|p| p[2] / p[3]),
+                target,
+            });
+        }
+    }
+    // Store horizontal runs instead of allocating a full image for every tile.
+    let mut tiles = BTreeMap::<u16, Vec<u8>>::new();
+    let side = size as i32;
+    let mut work = 0u64;
+    let mut runs = 0;
+    for (index, face) in faces.iter().enumerate().filter(|(_, f)| f.target) {
+        let v = face.vertices;
+        let uv = v.map(|p| [p[4] * size as f64, p[5] * size as f64]);
+        let Some(basis) = Basis::new(uv) else {
+            continue;
+        };
+        let (x0, x1) = bounds(uv, 0);
+        let (y0, y1) = bounds(uv, 1);
+        let xs = x0.max(0)..x1.min(10 * side);
+        let ys = y0.max(-99 * side)..y1.min(side);
+        work += xs.len() as u64 * ys.len() as u64;
+        if work > 260_000_000 {
+            return Err(LARGE);
+        }
+        let coverage = |x: i32, y: i32| -> Option<u8> {
+            let w = basis.weights([x as f64 + 0.5, y as f64 + 0.5])?;
+            let project = |k: usize| mix(w, [v[0][k], v[1][k], v[2][k]]);
+            let inv = 1. / project(3);
+            let p = [project(0) * inv, project(1) * inv];
+            let (sx, sy) = (p[0] as usize, p[1] as usize);
+            if sx >= width || sy >= height {
+                return None;
+            }
+            let alpha = mask[4 * (sy * width + sx) + 3];
+            if alpha == 0 {
+                return None;
+            }
+            let z = project(2) * inv;
+            // Exact subpixel depth, even at creases and UV seams. All materials occlude.
+            for &other in &bins[(sy / BIN) * stride + sx / BIN] {
+                if index == other {
+                    continue;
+                }
+                let candidate = &faces[other];
+                if let Some(weights) = candidate.screen.weights(p) {
+                    if mix(weights, candidate.depth) < z - 1e-8 {
+                        return None;
+                    }
+                }
+            }
+            Some(alpha)
+        };
+        for y in ys {
+            let row = -y.div_euclid(side);
+            let mut last = None;
+            for x in xs.clone() {
+                let tile = (1001 + x / side + 10 * row) as u16;
+                let Some(alpha) = coverage(x, y) else {
+                    last = None;
+                    continue;
+                };
+                if tile > 1999 {
+                    continue;
+                }
+                let data = tiles.entry(tile).or_default();
+                let end = (x % side + 1) as u16;
+                if last == Some((tile, alpha)) {
+                    let n = data.len();
+                    data[n - 3..n - 1].copy_from_slice(&end.to_le_bytes());
+                } else {
+                    runs += 1;
+                    if runs > 2_000_000 {
+                        return Err(LARGE);
+                    }
+                    for value in [y.rem_euclid(side) as u16, (x % side) as u16, end] {
+                        data.extend(value.to_le_bytes());
+                    }
+                    data.push(alpha);
+                    last = Some((tile, alpha));
+                }
+            }
+        }
+        if tiles.len() > 16 {
+            return Err("一笔最多覆盖 16 张瓦片，请分笔绘制");
+        }
+    }
+    let mut bytes = vec![0];
+    for (tile, data) in tiles {
+        bytes.extend(tile.to_le_bytes());
+        bytes.extend((data.len() as u32).to_le_bytes());
+        bytes.extend(data);
+    }
+    Ok(bytes)
+}

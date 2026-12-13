@@ -3422,15 +3422,21 @@ function fileBase64(blob){
     reader.onerror=reject;reader.readAsDataURL(blob);
   });
 }
-async function importProjectMaps(files,origin){
+async function importProjectMaps(files,origin,stroke=null){
   let result,failure;
   const ok=await run(async()=>{
     try{
       if(!origin||doc?.id!==origin.id||doc.revision!==origin.revision)throw Error('工程修订已变化，请重新选择贴图');
       const body=new FormData();
       for(const file of files)body.append('image',file);
-      const response=await fetch('/api/projects/'+origin.id+'/paint/material-maps?revision='+origin.revision,{method:'POST',body});
+      const params=new URLSearchParams({revision:origin.revision});
+      if(stroke){
+        params.set('udimSlot',stroke.slot);
+        params.set('udimChannel',stroke.channel);
+      }
+      const response=await fetch('/api/projects/'+origin.id+'/paint/material-maps?'+params,{method:'POST',body});
       result=await responseJson(response);
+      if(stroke)return result.document;
     }catch(error){failure=error;throw error;}
   });
   if(ok!==true)throw failure||Error('请结束当前操作后再导入贴图');

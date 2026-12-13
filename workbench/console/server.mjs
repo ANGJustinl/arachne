@@ -9,7 +9,7 @@ import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
 import {modelUploadLimit,planFileUpload} from './public/uv-selection-geometry.mjs';
 import {stageMultipartUpload,stageRawUpload} from './file-upload.mjs';
 import {saveProjectModel,preparePaintGeometry,prepareModelGeometry,modelGeometryStatus,modelGeometryLog,stopModelGeometry} from './project-model.mjs';
-import {runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,placeSourceMark,PAINT,createPaint,initializeTemplate,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
+import {runPaintCommands,previewDrawing,withSlotAssets,textureSetDocument,tileBasePreview,placeSourceMark,PAINT,createPaint,initializeTemplate,savePaintCopy,importPaint,importBinaryPaint,openDocumentPhoto,importDocumentPhoto,importPaintMaps,meshMapOperation,livePaintInput,savePaintText,previewImageText,importPaintFont,paintFontFile,restorePaint,imageDocumentInput,imageMoveTilesInput,imageEdgeViewInput,imageClipboardInput,imageExportInput,imageLayoutProbeInput,bakeImageLayers,captureImageCloneSource,sampleImageSelection,checkPaintPreview,validateProjectPaint,writeModelGlb,measurePanels} from './paint.mjs';
 import {livePaint,liveUvGuide,stopLivePaint,tryCoveragePreview,textureCacheStats} from './paint-live.mjs';
 import {assetPreview} from './asset-preview.mjs';
 import {resolvePaintRenderSettings} from './render-options.mjs';
@@ -184,7 +184,7 @@ function receiveModelFiles(req,format,options){
     return importModelProject(input,scratch,format,{...settings,attachments});
   });
 }
-function receiveMaterialFiles(req,id,{revision,maxBytes,sizeError,formatError,fileLimit}){
+function receiveMaterialFiles(req,id,{revision,maxBytes,sizeError,formatError,fileLimit},stroke){
   return withFileImport(req,maxBytes,sizeError,async(scratch,parts)=>{
     const doc=read(id);
     if(doc.workflowType!==PAINT)throw Error('请选择涂装工程');
@@ -192,7 +192,7 @@ function receiveMaterialFiles(req,id,{revision,maxBytes,sizeError,formatError,fi
     const {image:images}=await stageMultipartUpload(parts,scratch,
       req.headers['content-type'],'material',fileLimit,formatError,maxBytes,sizeError);
     const files=planFileUpload({operation:'materialFiles',images});
-    return importPaintMaps(id,revision,files,scratch);
+    return importPaintMaps(id,revision,files,scratch,stroke);
   },projectDir(id));
 }
 function file(res,p){if(!fs.existsSync(p)||!fs.statSync(p).isFile()){send(res,404,{error:'文件不存在'});return;}res.writeHead(200,{'Content-Type':mime(p),'Cache-Control':'no-cache','X-Content-Type-Options':'nosniff'});fs.createReadStream(p).pipe(res);}
@@ -275,7 +275,10 @@ const server=http.createServer(async(req,res)=>{
       const options=planFileUpload({operation:'materialOptions',contentType:req.headers['content-type'],
         revision:url.searchParams.get('revision')});
       flushProject(materialUpload[1]);
-      send(res,201,await receiveMaterialFiles(req,materialUpload[1],options));return;
+      const params=url.searchParams;
+      const stroke=params.has('udimSlot')||params.has('udimChannel')?
+        {slot:params.get('udimSlot'),channel:params.get('udimChannel')}:null;
+      send(res,201,await receiveMaterialFiles(req,materialUpload[1],options,stroke));return;
     }
     if(['POST','PUT','PATCH','DELETE'].includes(req.method)&&!String(req.headers['content-type']).startsWith('application/json')){send(res,415,{error:'写操作需要JSON'});return;}
     const parts=url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
@@ -609,10 +612,13 @@ const server=http.createServer(async(req,res)=>{
         if(b.pickUv&&typeof b.textureSet==='string'&&doc.source.format==='glb'&&b.textureSet!==doc.source.material&&
            !Object.hasOwn(doc.paint.textureSets??{},b.textureSet)&&Object.hasOwn((await renderSceneObjects(doc)).textureSlots,b.textureSet)){
           scoped={...doc,source:{...doc.source,material:b.textureSet}};
-        }else scoped=textureSetDocument(doc,b.textureSet);
+        }
+        await using base=b.tileBase===true&&!b.pickUv?await tileBasePreview(doc,b):null;
+        scoped??=base?.view??textureSetDocument(doc,b.textureSet);
         const textDraft=b.textDraft!==undefined;
         if(textDraft&&(b.operation||b.operations||b.pickUv||b.rawLayer||![256,512].includes(b.resolution)))throw Error('文字材质草稿参数无效');
         const input=textDraft?null:livePaintInput(scoped,b);
+        if(base&&input)Object.assign(input.assets,base.assets);
         const controller=new AbortController();
         const disconnect=()=>{if(!res.writableEnded)controller.abort();};
         res.on('close',disconnect);

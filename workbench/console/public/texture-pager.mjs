@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {textureLayout,tileMap,udimAt,readTile} from './texture-layout.mjs';
 import {updateTextureUsage} from './texture-resources.mjs';
 
-const pageSide=512,cell=128;
+const pageSide=512;
 function pageTexture(canvas){
   const map=new THREE.CanvasTexture(canvas);
   map.flipY=false;map.colorSpace=THREE.SRGBColorSpace;
@@ -40,28 +40,29 @@ export function materialPager(host,request,hitAt){
     updateTextureUsage(entries,entries.size?{textures,sources}:null);
   }
   async function overview(entry){
-    const {pages,atlas,cols,controller}=entry;
+    const {pages,atlas,cols,cell,controller}=entry;
     const ctx=atlas.image.getContext('2d');
     for(const [i,t] of pages.entries()){
       if(controller.signal.aborted)return;
       const x=i%cols*cell,y=Math.floor(i/cols)*cell;
       if(t.color){ctx.fillStyle=t.color;ctx.fillRect(x,y,cell,cell);}
       else{
-        const blob=await readTile(doc.id,t.asset,controller.signal,true);
-        const bmp=await createImageBitmap(blob);
+        const blob=await readTile(doc.id,t.asset,controller.signal,cell===128);
+        const bmp=cell===128?await createImageBitmap(blob):
+          await createImageBitmap(blob,{resizeWidth:cell,resizeHeight:cell,resizeQuality:'high'});
         try{if(controller.signal.aborted)return;ctx.drawImage(bmp,x,y,cell,cell);}
         finally{bmp.close();}
       }
-      atlas.needsUpdate=true;
+      atlas.needsUpdate=true;request();
     }
-    request();
   }
   function sync(next){
     doc=next;
     const slots=new Set([doc.source.material,...Object.keys(doc.paint.textureSets||{}),...Object.keys(doc.paint.textureLayout||{})]);
     for(const name of entries.keys())if(!slots.has(name))remove(name);
     for(const name of slots){
-      const layout=textureLayout(doc,name),key=JSON.stringify([doc.id,layout]);
+      const active=name===doc.source.material;
+      const layout=textureLayout(doc,name),key=JSON.stringify([doc.id,active,layout]);
       const old=entries.get(name);
       if(old?.key===key)continue;
       const pages=layout.tiles.flatMap(t=>[
@@ -69,8 +70,11 @@ export function materialPager(host,request,hitAt){
         ...Object.entries(t.maps??{}).map(([channel,map])=>({...map,channel,number:t.number}))
       ]);
       const cols=Math.ceil(Math.sqrt(pages.length));
+      // Keep the active overview sharp after the first stroke. Bound the
+      // upgraded atlas to 2048 square, leaving large sets on thumbnails.
+      const cell=active&&cols<=4?Math.min(layout.size,cols===1?2048:cols===2?1024:512):128;
       remove(name);
-      const entry={key,...layout,pages,cols,maps:old?.maps,pixels:old?.pixels,raw:old?.raw,controller:new AbortController()};
+      const entry={key,...layout,pages,cols,cell,maps:old?.maps,pixels:old?.pixels,raw:old?.raw,controller:new AbortController()};
       entries.set(name,entry);
       if(cols){
         entry.atlas=pageTexture(surface(cols*cell));
@@ -99,7 +103,7 @@ export function materialPager(host,request,hitAt){
       // Three may reuse a program when only the image on a tile changes.
       // Keep the uniform wrappers stable across replacements and undo.
       hook={key,region:{value:null},atlas:{value:null}};hooks.set(material,hook);
-      material.customProgramCacheKey=()=>key+'|pages:'+hook.inspection+'|'+(hook.page?.pages.map(t=>t.channel+t.number).join(',')??'off');
+      material.customProgramCacheKey=()=>key+'|pages:'+hook.page?.cell+'|'+hook.inspection+'|'+(hook.page?.pages.map(t=>t.channel+t.number).join(',')??'off');
       hook.compile=material.onBeforeCompile=function(shader,renderer){
         compile.call(this,shader,renderer);
         const owner=hook.page;if(!owner)return;
@@ -118,7 +122,7 @@ export function materialPager(host,request,hitAt){
           pages.forEach((p,i)=>fragment+='if(tileNo=='+p.number+'.0)cell_'+p.channel+'='+i+'.0;\n');
           declarations+=`vec4 udimFetch(float cell,vec2 xy){
             vec2 grid=vec2(mod(cell,${cols}.0),floor(cell/${cols}.0));
-            return texture2D(pageOverview,(grid+clamp(xy,0.004,0.996))/${cols}.0);
+            return texture2D(pageOverview,(grid+clamp(xy,${0.5/owner.cell},${1-0.5/owner.cell}))/${cols}.0);
           }\n`;
           if(hook.inspection){
             const name=hook.inspection;
@@ -151,9 +155,9 @@ export function materialPager(host,request,hitAt){
               ${anchor}`);
             override('normal','emissivemap_fragment','normal=normalize(tileBasis*(pageValue*2.0-1.0));',true);
             override('height','emissivemap_fragment',`
-              vec2 stepUV=vec2(1.0/128.0,0.);
+              vec2 stepUV=vec2(1.0/${owner.cell}.0,0.);
               vec2 grad=vec2(udimFetch(cell_height,localUV+stepUV).r,udimFetch(cell_height,localUV+stepUV.yx).r)-pageValue.rr;
-              normal=normalize(normal-tileBasis*vec3(grad*6.4,0.0));`,true);
+              normal=normalize(normal-tileBasis*vec3(grad*${owner.cell*.05},0.0));`,true);
           }
         }
         fragment+='vec2 pageXY=(localUV-pageRegion.xy)/pageRegion.z;\n'+
