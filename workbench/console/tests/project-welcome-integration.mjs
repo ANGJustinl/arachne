@@ -39,6 +39,7 @@ try{
   await page.goto(origin);
   await page.locator('#welcome-none').waitFor();
   assert.equal(await page.locator('#welcome-resume').isVisible(),false);
+  assert.doesNotMatch(await card.innerText(),/…|\.{3}/);
   assert.equal(await card.locator('button svg').count(),await card.locator('button').count());
   for(const [key,label] of Object.entries(modelTemplates)){
     await template(label);
@@ -49,7 +50,7 @@ try{
   assert.equal(await page.locator('#new-paint-template').inputValue(),'demo');
   await click('new-paint-close');
   await template('立方体');
-  const title='测试工程 · <立方体>';
+  const title='测试工程 · <立方体> · 右侧外壳材质与灯光调整';
   await page.fill('#new-paint-name',title);
   await click('new-paint-submit');
   await page.waitForURL(url=>url.searchParams.has('project'));
@@ -93,6 +94,7 @@ try{
   await page.setViewportSize({width:420,height:540});
   const box=await card.boundingBox();
   assert.ok(box.x>=0&&box.x+box.width<=420,JSON.stringify(box));
+  assert.ok(await recent.locator('span').evaluate(el=>el.scrollWidth<=el.clientWidth&&el.scrollHeight<=el.clientHeight));
   await recent.click();
   await page.waitForURL(direct);
   assert.deepEqual(errors,[]);

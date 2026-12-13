@@ -1768,7 +1768,7 @@ assert im.getextrema()[3]==(0,255)`,pngPath]);
   const other=await start(clean);
   const reopened=await browser.newPage();
   await reopened.goto(other);
-  await reopened.locator('.project-welcome').getByRole('button',{name:'打开工程文件…'}).click();
+  await reopened.locator('.project-welcome').getByRole('button',{name:'打开工程文件',exact:true}).click();
   const importDialog=reopened.locator('#paint-import-dialog');
   const archiveInput=importDialog.locator('#paint-import-file');
   const importSubmit=importDialog.locator('#paint-import-submit');

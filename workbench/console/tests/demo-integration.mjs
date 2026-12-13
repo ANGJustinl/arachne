@@ -117,7 +117,7 @@ try{
   const recent=welcome.getByRole('button',{name:new RegExp(demo.name)});
   await recent.waitFor();
   await page.screenshot({path:path.join(data,'project-welcome.png')});
-  await welcome.getByRole('button',{name:'打开工程…',exact:true}).click();
+  await welcome.getByRole('button',{name:'全部工程',exact:true}).click();
   await page.locator('#open-project-dialog').waitFor();
   await page.keyboard.press('Escape');
   await recent.click();
