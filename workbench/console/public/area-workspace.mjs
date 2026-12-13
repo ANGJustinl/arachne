@@ -184,10 +184,10 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     const header=el('header','area-header'),select=el('select'),body=el('div','area-content');
     select.setAttribute('aria-label','编辑器类型');select.dataset.searchable='false';
     for(const [label,ids] of [
-      ['视图与画布',['viewport','image','uv','renderResult']],
-      ['材质与图层',['shader','textureSets','layers','properties','imageLayers','imageProperties']],
+      ['常规',['viewport','image','uv','renderResult']],
       ['动画',['timeline','motion']],
-      ['工程工具',['scene','renderSettings','library','console']]
+      ['材质与图层',['shader','textureSets','layers','properties','imageLayers','imageProperties']],
+      ['数据',['scene','renderSettings','library','console']]
     ]){
       const group=el('optgroup');group.label=label;
       for(const id of ids)group.append(new Option(editorNames[id],id));

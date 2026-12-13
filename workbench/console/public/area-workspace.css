@@ -5,25 +5,31 @@
   display:block;padding:2px;background:var(--area-line);overflow:hidden;
 }
 #editor-parking{display:none!important}
+/* One heading per column. Keep the longest editor name readable at both densities. */
 .custom-select-menu.editor-type-menu{
-  --select-menu-width:468px;--select-menu-gap:3px;--menu-gap:5px;
-  grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:10px;padding:6px;
-  background:#242424;
+  --select-menu-width:622px;--select-menu-height:560px;--select-menu-gap:3px;--menu-gap:6px;
+  grid-template-columns:1.15fr .91fr 1.15fr 1fr;align-items:start;gap:12px;padding:6px;
+  background:#1b1b1b;border-radius:5px;box-shadow:0 5px 15px #0006;
 }
 .editor-type-menu .custom-select-group{display:flex;flex-direction:column;min-width:0;gap:1px}
 .editor-type-menu .custom-select-group-title{
-  margin:0 5px 3px;padding:3px 2px 5px;border-bottom:1px solid #ffffff12;
-  color:#a3a3a3;font-size:var(--paint-font-caption);
+  margin:0 1px 3px;padding:1px 3px 6px;border-bottom:1px solid #ffffff1a;
+  color:#aaa;font-size:var(--paint-font-caption);line-height:18px;
 }
 .editor-type-menu .custom-select-group>.custom-select-option{
-  min-height:calc(var(--chrome-control) - 4px);padding:2px 6px;
-  background:transparent;color:var(--chrome-text);font-size:var(--paint-font-ui);line-height:1.35;
+  grid-template-columns:16px minmax(0,1fr) 11px;min-height:calc(var(--chrome-control) - 4px);
+  padding:1px 6px;background:transparent;color:var(--chrome-text);font-size:var(--paint-font-ui);
+  font-weight:400;line-height:20px;border-radius:3px;
 }
-.custom-select-menu.editor-type-menu .custom-select-option.active:not(:disabled){background:#373737;color:#fff}
-.custom-select-menu.editor-type-menu .custom-select-option[aria-selected=true]:not(:disabled){background:var(--chrome-selected);color:#fff}
-.editor-type-menu .custom-select-option[aria-selected=true]>.select-option-icon{color:inherit}
-@media(max-width:480px){
-  .custom-select-menu.editor-type-menu{--select-menu-width:228px;grid-template-columns:minmax(0,1fr);gap:6px}
+.editor-type-menu .custom-select-option>.select-option-icon,
+.editor-type-menu .custom-select-option>.select-option-check{color:inherit}
+.custom-select-menu.editor-type-menu .custom-select-option.active:enabled{background:#404040;color:white}
+.custom-select-menu.editor-type-menu .custom-select-option[aria-selected=true]:enabled{background:var(--chrome-selected);color:white}
+@media(max-width:630px){
+  .custom-select-menu.editor-type-menu{--select-menu-width:340px;grid-template-columns:1.15fr 1fr;gap:10px}
+}
+@media(max-width:345px){
+  .custom-select-menu.editor-type-menu{--select-menu-width:190px;grid-template-columns:minmax(0,1fr);gap:6px}
 }
 /* A focused edge tab must not scroll the entire split layout into its resize gutter. */
 .area-layout{width:100%;height:100%;min-height:0;min-width:0;overflow:clip}

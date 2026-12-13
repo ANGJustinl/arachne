@@ -825,8 +825,9 @@ input[type=checkbox]:not(#project-autosave):disabled{opacity:.4;cursor:default}
   border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);opacity:.65;
 }
 #workspace .area-editor-picker .chrome-icon{width:15px;height:15px;flex:none}
-#workspace .area-header .area-editor-picker>.custom-select-button:hover:not(:disabled){background:none;color:#fff}
-#workspace .area-header .area-editor-picker.open>.custom-select-button{background:#222;color:#eee}
+#workspace .area-header .area-editor-picker>.custom-select-button:hover:enabled{background:var(--chrome-hover);color:#fff}
+#workspace .area-header .area-editor-picker.open>.custom-select-button:enabled{background:var(--chrome-selected);color:#fff}
+#workspace .area-header .area-editor-picker.open>.custom-select-button::after{opacity:1}
 
 /* Header menu triggers keep their arrow when hovered or expanded. */
 #workspace .editor-area>.area-header{

@@ -208,6 +208,17 @@ async function verify(){
     await control.press('ArrowDown');
     const selected=list.locator('[role=option][aria-selected=true]');
     assert.equal(await selected.getAttribute('aria-label'),choice);
+    if(name==='编辑器类型'){
+      const headings=list.locator('.custom-select-group-title');
+      assert.deepEqual(await headings.allTextContents(),['常规','动画','材质与图层','数据']);
+      assert.equal(await headings.evaluateAll(nodes=>new Set(nodes.map(n=>n.offsetTop)).size),1);
+      assert.deepEqual(await list.locator('.select-option-label').evaluateAll(nodes=>
+        nodes.filter(n=>n.scrollWidth>n.clientWidth).map(n=>n.textContent)),[]);
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await list.locator('.active').getAttribute('aria-label'),'动画属性');
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await list.locator('.active').getAttribute('aria-label'),choice);
+    }
     assert.equal(await selected.locator('.select-option-check:visible').count(),1);
     await page.keyboard.press('ArrowUp');
     assert.equal(await list.locator('.active').getAttribute('aria-label'),previous);

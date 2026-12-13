@@ -150,18 +150,27 @@ function openMenu(select,wrapper,button){
   document.addEventListener('keydown',event=>{
     if(compositionKey(event))return;
     if(event.key==='Tab'){closeMenu(true);return;}
-    const columns=groups.size>1&&getComputedStyle(menu).gridTemplateColumns.split(' ').length>1;
-    if(columns&&['ArrowLeft','ArrowRight'].includes(event.key)){
-      event.preventDefault();event.stopPropagation();const columns=[...groups.values()],column=focused?.parentElement,index=columns.indexOf(column),rows=enabled().filter(item=>item.parentElement===column),row=rows.indexOf(focused);
-      const target=columns[menuFocusIndex(columns.length,index,event.key)],choices=enabled().filter(item=>item.parentElement===target);
-      focus(choices[menuColumnRow(choices.length,row)]);return;
+    // Groups can wrap. Move horizontally within a heading row and vertically
+    // through all groups sharing the same column.
+    const group=groups.size>1&&focused?.parentElement;
+    if(group&&['ArrowLeft','ArrowRight'].includes(event.key)){
+      const columns=[...groups.values()].filter(g=>!g.hidden&&g.offsetTop===group.offsetTop);
+      if(columns.length>1){
+        event.preventDefault();event.stopPropagation();
+        const target=columns[menuFocusIndex(columns.length,columns.indexOf(group),event.key)];
+        const row=enabled().filter(item=>item.parentElement===group).indexOf(focused);
+        const choices=enabled().filter(item=>item.parentElement===target);
+        if(choices.length)focus(choices[menuColumnRow(choices.length,row)]);
+        return;
+      }
     }
     if(['Escape','ArrowDown','ArrowUp','Home','End','Enter',' '].includes(event.key)){
       if(search&&event.target===search&&[' ','Home','End'].includes(event.key))return;
       event.preventDefault();event.stopPropagation();
       if(event.key==='Escape'){closeMenu(true);return;}
       if(event.key==='Enter'||event.key===' '){focused?.click();return;}
-      const choices=columns&&focused?enabled().filter(item=>item.parentElement===focused.parentElement):enabled(),index=choices.indexOf(focused);
+      const choices=group?enabled().filter(item=>item.parentElement.offsetLeft===group.offsetLeft):enabled();
+      const index=choices.indexOf(focused);
       focus(choices[menuFocusIndex(choices.length,index,event.key)]);return;
     }
     if(!search&&event.key.length===1&&!event.ctrlKey&&!event.metaKey&&!event.altKey){
