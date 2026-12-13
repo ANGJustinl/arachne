@@ -13,7 +13,7 @@ pub struct Query {
     /// 返回包围框与此 UV 区域相交的图层，左,上,右,下
     #[arg(long)]
     region: Option<String>,
-    /// 仅输出指定图层字段，如 id,name,color,bounds,text
+    /// 如 id,name,color,bounds,editable,content。editable 表示可改文字或填充颜色
     #[arg(long, value_delimiter = ',')]
     pub fields: Vec<String>,
 }
@@ -48,6 +48,8 @@ impl Query {
                     | "maps"
                     | "documentMaps"
                     | "materialId"
+                    | "editable"
+                    | "content"
                     | "editability"
                     | "mask"
             ) {
@@ -75,6 +77,18 @@ impl Query {
                 });
                 if !self.fields.is_empty() {
                     for row in rows {
+                        if self.fields.iter().any(|v| v == "editable") {
+                            row["editable"] = if row["type"] == "text" {
+                                Value::Bool(
+                                    row["editability"]["color"]["code"] == "inactive_channel",
+                                )
+                            } else {
+                                row["editability"]["color"]["editable"].clone()
+                            };
+                        }
+                        if self.fields.iter().any(|v| v == "content") && row["text"].is_object() {
+                            row["content"] = row["text"]["content"].clone();
+                        }
                         if let Some(obj) = row.as_object_mut() {
                             obj.retain(|k, _| self.fields.contains(k));
                         }

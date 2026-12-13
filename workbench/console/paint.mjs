@@ -405,8 +405,63 @@ export function applyPlacedMaterial(doc,materialId,placement){
   applyOperations(doc,[libraryFill(doc.paint,materialId,{placement})]);
   return doc.paint.layers.find(layer=>!existing.has(layer.id)).id;
 }
+function fitTextScale(place,{width,height}){
+  if(!place?.fit)return undefined;
+  const edge=Math.max(width,height);
+  const scale=Math.min(place.fit[0]*edge/width,place.fit[1]*edge/height);
+  if(scale<.01)throw Error('文字框太小，无法保持比例，请扩大适配区域');
+  return scale;
+}
+
+// Stage the rendered PNGs before committing. Only the ordinary layer operations
+// enter the project transaction, so all shapes and labels share one undo step.
+async function drawWithLabels(doc,{revision,operations}){
+  if(doc.revision!==revision)throw revisionError(doc);
+  if(operations.length>64)throw Error('每批最多 64 层');
+  const edits=[],labels=new Map(),images=new Map(),fonts=textFontRegistry(doc);
+  async function prepare(index){
+    for(;index<operations.length;index++){
+      const item=operations[index];
+      if(item.op==='textureSet'&&item.name===doc.source.material&&item.edit?.op==='addMasked'){
+        edits.push(item);
+        continue;
+      }
+      if(item.op!=='fittedText'||item.slot!==doc.source.material)throw Error('混合绘制只支持主材质槽上的填充和文字');
+      const {x,y,fit}=item.placement??{};
+      if(!unit(x)||!unit(y)||!Array.isArray(fit)||fit.length!==2||!fit.every(n=>unit(n)&&n>0))
+        throw Error('文字适配区域无效');
+      const style=checkedText({...textDefaults,...item.text},fonts);
+      return withRenderedText(doc,style,png=>{
+        const {entry}=png;
+        images.set(entry.id,png);
+        labels.set(index,{style,entry});
+        edits.push({op:'add',kind:'decal',patch:{image:entry.id,name:item.name??textLayerName(style),
+          space:'uv',x,y,scale:fitTextScale(item.placement,entry)}});
+        return prepare(index+1);
+      });
+    }
+    const created=[];
+    const saved=commit(doc.id,revision,next=>{
+      for(const {entry} of images.values())next.paint.assets[entry.id]=entry;
+      applyOperations(next,edits,undefined,{created});
+      for(const [i,{style}] of labels)created[i].text=style;
+      validate(next);
+      for(const png of images.values())ensurePaintAsset(doc,png);
+      return next;
+    },'批量绘制图形与文字');
+    return {revision:saved.revision,createdLayers:created.map(({id,name,x,y,scale},i)=>{
+      if(!labels.has(i))return {id,name};
+      const {width,height}=labels.get(i).entry,unit=scale/Math.max(width,height)/2;
+      return {id,name,bounds:[x-width*unit,y-height*unit,x+width*unit,y+height*unit]};
+    })};
+  }
+  return prepare(0);
+}
+
 // CLI receipts identify the actual inserted layers, including duplicate names and seeded slots.
 export async function runPaintCommands(doc,body,{receipt=false,deferred=false}={}){
+  if(receipt&&Array.isArray(body.operations)&&body.operations.some(o=>o?.op==='fittedText'))
+    return drawWithLabels(doc,body);
   const glb=doc.source.format==='glb';
   const usesScene=body.revision===doc.revision&&Array.isArray(body.operations)&&body.operations.length<=128&&body.operations.some(command=>
     command?.op==='renderVisibility'||glb&&(command?.op==='sourceMaterial'||
@@ -1055,8 +1110,7 @@ export async function savePaintText(doc,{revision,text,placement,layerId,documen
     if(!png)return {document:current,asset:previous,layerId};
     const name=textLayerName(style),{entry}=png;
     const {width,height}=entry,edge=Math.max(width,height);
-    const fitted=place?.fit&&Math.min(place.fit[0]*edge/width,place.fit[1]*edge/height);
-    if(fitted!==undefined&&fitted<.01)throw Error('文字框太小，无法保持比例，请扩大适配区域');
+    const fitted=fitTextScale(place,entry);
     if(unchanged&&target[assetField]===entry.id){
       ensurePaintAsset(current,png);
       return {document:current,asset:entry,layerId};

@@ -231,10 +231,13 @@ pub fn preview(project: Option<&str>, data: Option<PathBuf>, args: Preview) -> R
     after_help = "例：arachne view --project ID --views left,right,hero --output proof.png\n按顺序排版，每行最多三张。固定光照与 512 像素色彩图，未绘制的槽用中性灰，细节用 material preview --size 4096 --crop。"
 )]
 pub struct View {
+    /// 只读 UV 方向图：白点为起点，红箭头 +X、绿箭头 +Y，返回可见区域的屏幕角度
+    #[arg(long)]
+    regions: Option<PathBuf>,
     /// 正交视角（Y 向上，front 为 +Z），逗号分隔，最多六个
     #[arg(long,value_delimiter=',',default_value="left,right,hero",value_parser=["left","right","hero","front","back","top","bottom"])]
     views: Vec<String>,
-    /// 每张视角的边长
+    /// 每张视角的边长 128..1024
     #[arg(long,default_value_t=512,value_parser=clap::value_parser!(u32).range(128..=1024))]
     size: u32,
     #[arg(long)]
@@ -262,13 +265,26 @@ pub fn view(project: Option<&str>, data: Option<PathBuf>, args: View) -> Result<
         })
         .collect();
     let session = registered_scene::PaintSession::open(project, data, None)?;
+    let regions = args
+        .regions
+        .as_deref()
+        .map(super::regions::Regions::load)
+        .transpose()?;
     let mut sheet = session.proof_views()?;
     session.previews(&[], 512, |slot, frame| sheet.texture(slot, frame))?;
-    let png = sheet.png(&directions, args.size as usize)?;
+    let mut result = json!({"preview":args.output,"revision":session.revision,"views":args.views,"tile":args.size,"unpaintedSlots":sheet.missing()});
+    let png = if let Some(map) = regions {
+        let (png, angles) =
+            sheet.guided_png(&directions, args.size as usize, &map.material, &map.regions)?;
+        result["axes"] = json!(angles);
+        result["legend"] =
+            json!("按视角顺序，区域 [红+X,绿+Y] 屏幕角度，右0 下90 左±180 上-90，遮挡或过小省略");
+        png
+    } else {
+        sheet.png(&directions, args.size as usize)?
+    };
     let mut out = Output::default();
     out.write(&args.output, &png)?;
     out.complete = true;
-    Ok(
-        json!({"preview":args.output,"revision":session.revision,"views":args.views,"tile":args.size,"unpaintedSlots":sheet.missing()}),
-    )
+    Ok(result)
 }

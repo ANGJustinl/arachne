@@ -12,6 +12,78 @@ use std::{collections::HashMap, path::Path};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+// The sampler records only the frontmost triangle at each pixel. Estimate
+// screen axes from three small visible patches, omitting occluded markers.
+struct Guide<'a> {
+    slot: i32,
+    boxes: Vec<(&'a str, [f64; 4])>,
+    samples: Vec<u16>,
+}
+
+impl Guide<'_> {
+    fn shade(&mut self, index: usize, slot: i32, u: f64, v: f64) -> Option<[u8; 3]> {
+        self.samples[index] = 0;
+        if slot != self.slot {
+            return None;
+        }
+        let (i, (_, [l, t, r, b])) = self
+            .boxes
+            .iter()
+            .enumerate()
+            .find(|(_, (_, [l, t, r, b]))| *l <= u && u < *r && *t <= v && v < *b)?;
+        let x = (u - l) / (r - l);
+        let y = (v - t) / (b - t);
+        let points = [(0.2, 0.2), (0.8, 0.2), (0.2, 0.8)];
+        if let Some(j) = points
+            .iter()
+            .position(|(a, b)| (x - a).hypot(y - b) < 0.055)
+        {
+            self.samples[index] = (i * 3 + j + 1) as u16;
+        }
+        let arrow = |p: f64, q: f64| {
+            let d = (q - 0.2).abs();
+            (p >= 0.2 && p <= 0.72 && d < 0.037)
+                || ((0.69..0.91).contains(&p) && d < (0.91 - p) * 0.58)
+        };
+        Some(if (x - 0.2).hypot(y - 0.2) < 0.067 {
+            [255, 255, 255]
+        } else if arrow(x, y) {
+            [255, 69, 50]
+        } else if arrow(y, x) {
+            [49, 245, 144]
+        } else if x.min(y).min(1. - x).min(1. - y) < 0.016 {
+            [150, 190, 224]
+        } else if ((x * 6.).floor() as i32 + (y * 6.).floor() as i32) % 2 == 0 {
+            [49, 64, 87]
+        } else {
+            [33, 44, 61]
+        })
+    }
+    fn angles(&self, size: usize) -> Value {
+        let mut sums = vec![[0.; 3]; 3 * self.boxes.len()];
+        for (idx, &sample) in self.samples.iter().enumerate() {
+            if sample == 0 {
+                continue;
+            }
+            let [x, y, n] = &mut sums[sample as usize - 1];
+            *x += (idx % size) as f64;
+            *y += (idx / size) as f64;
+            *n += 1.;
+        }
+        let mut result = serde_json::json!({});
+        for ((name, _), points) in self.boxes.iter().zip(sums.chunks_exact(3)) {
+            if points.iter().any(|p| p[2] < 2.) {
+                continue;
+            }
+            let center = |i: usize| [points[i][0] / points[i][2], points[i][1] / points[i][2]];
+            let [x, y] = center(0);
+            let angle = |[u, v]: [f64; 2]| (v - y).atan2(u - x).to_degrees().round() as i32;
+            result[*name] = serde_json::json!([angle(center(1)), angle(center(2))]);
+        }
+        result
+    }
+}
+
 pub struct ProofViews {
     mesh: Surface,
     slots: HashMap<String, i32>,
@@ -69,6 +141,39 @@ impl ProofViews {
         missing
     }
     pub fn png(&self, directions: &[Point], size: usize) -> Result<Vec<u8>> {
+        Ok(self.sheet(directions, size, None)?.0)
+    }
+
+    pub fn guided_png(
+        &self,
+        directions: &[Point],
+        size: usize,
+        slot: &str,
+        regions: &std::collections::BTreeMap<String, [f64; 4]>,
+    ) -> Result<(Vec<u8>, Vec<Value>)> {
+        let slot = *self.slots.get(slot).ok_or("区域文件的材质槽不存在")?;
+        if !(1..=128).contains(&regions.len()) {
+            return Err("方向图支持 1–128 个区域".into());
+        }
+        let boxes = regions.iter().map(|(k, b)| (k.as_str(), *b)).collect();
+        self.sheet(
+            directions,
+            size,
+            Some(Guide {
+                slot,
+                boxes,
+                samples: Vec::new(),
+            }),
+        )
+    }
+
+    fn sheet(
+        &self,
+        directions: &[Point],
+        size: usize,
+        mut guide: Option<Guide>,
+    ) -> Result<(Vec<u8>, Vec<Value>)> {
+        let mut angles = Vec::new();
         if !(1..=6).contains(&directions.len()) || !(128..=1024).contains(&size) {
             return Err("视图数量或尺寸无效".into());
         }
@@ -78,17 +183,37 @@ impl ProofViews {
         let mut pixels = vec![[36, 39, 44]; width * height];
         for (index, &eye) in directions.iter().enumerate() {
             let offset = (index / columns) * size * width + index % columns * size;
-            self.draw(unit(eye), size, width, &mut pixels[offset..])?;
+            if let Some(g) = &mut guide {
+                g.samples.resize(size * size, 0);
+                g.samples.fill(0);
+            }
+            self.draw(
+                unit(eye),
+                size,
+                width,
+                &mut pixels[offset..],
+                guide.as_mut(),
+            )?;
+            if let Some(g) = &guide {
+                angles.push(g.angles(size));
+            }
         }
         let info = document_png_info(width as u32, height as u32, png::ColorType::Rgb, 1, &[]);
         let mut png = Vec::new();
         encode_scanlines(info, &mut png, |stream| {
             stream.write_all(pixels.as_flattened())
         })?;
-        Ok(png)
+        Ok((png, angles))
     }
 
-    fn draw(&self, eye: Point, size: usize, stride: usize, pixels: &mut [[u8; 3]]) -> Result<()> {
+    fn draw(
+        &self,
+        eye: Point,
+        size: usize,
+        stride: usize,
+        pixels: &mut [[u8; 3]],
+        mut guide: Option<&mut Guide>,
+    ) -> Result<()> {
         let up = if eye[1].abs() > 0.999 {
             [0., 0., -1.]
         } else {
@@ -156,6 +281,22 @@ impl ProofViews {
                         continue;
                     }
                     depth[y * size + x] = z;
+                    if let Some(g) = guide.as_mut() {
+                        let slot = if self.mesh.valid[face] != 0 {
+                            self.mesh.materials[face]
+                        } else {
+                            -1
+                        };
+                        if let Some(color) = g.shade(
+                            y * size + x,
+                            slot,
+                            dot(weights, uv.map(|p| p[0])),
+                            1. - dot(weights, uv.map(|p| p[1])),
+                        ) {
+                            pixels[y * stride + x] = color;
+                            continue;
+                        }
+                    }
                     let rgb = colors.map_or([145, 148, 153], |tex| {
                         let at = |n: f64| ((n * 512.) as usize).min(511);
                         let s = at(dot(weights, uv.map(|p| p[0])));

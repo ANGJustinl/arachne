@@ -215,3 +215,57 @@ test('M-01 offline UV fills, fitted text, local proofs, multi-view and grouped u
   }
   assert.equal(change('--text','V53').layerId,label.layerId);
 });
+
+test('M-01 guides and mixed drawing share named regions and a single undo step',async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arachne-cli-regions-'));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const env={ARACHNE_DATA_DIR:path.join(dir,'data'),ARACHNE_USER_DATA_DIR:path.join(dir,'home'),ARACHNE_ALLOW_EXTERNAL_DATA:'1'};
+  const call=(...args)=>{
+    const got=runCli([...args,'--json'],env);
+    assert.equal(got.status,0,got.stderr||got.stdout);
+    return JSON.parse(got.stdout);
+  };
+  const source=path.resolve(import.meta.dirname,'../../../examples/m01/M-01.arcd');
+  const {project}=call('project','open',source),base=call('project','open',source).project;
+  const regions=path.join(dir,'regions.json'),file=path.join(dir,'items.json');
+  const panel=[.64,.25,.75,.38];
+  await fs.writeFile(regions,JSON.stringify({material:'Porcelain',regions:{panel}}));
+  const target=['--project',project,'--regions',regions];
+  const layers=()=>call('material','layers','--project',project,'--slot','Porcelain','--fields','id,content,color,editable,bounds','--kind','text','--brief');
+  const before=layers();
+  const guide=call('view',...target,'--views','left,right','--output',path.join(dir,'axes.png'));
+  assert.deepEqual(guide.axes[0].panel,[0,90]);
+  assert.deepEqual(guide.axes[1],{});
+  assert.deepEqual(layers(),before);
+  const label={region:'panel',text:'A12',fit:[.08,.05,.92,.6],font:'plexMono',weight:700,color:'#ffffff',tracking:4};
+  const batch=[{region:'panel',name:'Base',rect:[0,0,1,1],color:'#142333'},
+    {region:'panel',name:'Accent',rect:[.1,.7,.9,.9],color:'#60d9c5'},label];
+  const draw=['draw',...target,'--from',file];
+  for(const bad of [{...label,font:'bad-font'},{...label,region:'missing'},{...label,fit:[0,0,2,1]}]){
+    await fs.writeFile(file,JSON.stringify([...batch,bad]));
+    assert.notEqual(runCli(draw,env).status,0);
+    assert.deepEqual(layers(),before);
+  }
+  await fs.writeFile(file,JSON.stringify(batch));
+  const rules=['--baseline',base,'--color','#60d9c5','--count','panel=1','--text','panel=A12','--size','both'];
+  const result=call(...draw,...rules,'--brief');
+  assert.equal(result.revision,before.revision+1);
+  assert.equal(result.drawnCount,batch.length);
+  assert.equal(result.passed,true);
+  assert.deepEqual(result.reports.map(r=>[r.size,r.protectedPixelsChanged]),[[2048,0],[4096,0]]);
+  const [row]=layers().layers;
+  assert.equal(row.editable,true);
+  assert.equal(row.content,label.text);
+  assert.ok(row.bounds[0]>=panel[0]&&row.bounds[2]<=panel[2]);
+  call('project','undo','--project',project);
+  assert.equal(layers().layerCount,before.layerCount);
+  call('project','redo','--project',project);
+  assert.deepEqual(layers().layers,[row]);
+  call('text','set',...target,'--layer-id',row.id,'--tracking','-12','--region','panel','--fit','0.1,0.1,0.7,0.6');
+  const current=call('material','layers','--project',project,'--slot','Porcelain','--kind','text').layers[0];
+  assert.equal(current.text.tracking,-12);
+  assert.equal(current.id,row.id);
+  const bad=runCli(['check',...target,'--baseline',base,'--text','panel=ZZ','--brief'],env);
+  assert.equal(bad.status,6);
+  assert.equal(JSON.parse(bad.stdout).checks.panel.text.actual,'A12');
+});

@@ -88,3 +88,29 @@ Open a second, unpainted M-01 copy and substitute its ID for `BASE_ID`. Save thi
 The command downsamples a 4K map to 2K by default. Use `--size 4096` for full resolution. Changes are allowed in all listed regions unless restricted with `--only panel`. Color and material channels outside the regions and emission everywhere allow one level of difference. Patch counts use eight-connected pixels within two levels of the supplied color, ignoring groups smaller than four pixels.
 
 `--text` checks one upright editable layer and visible pixels close to its text color. Use solid, high-contrast labels. When a baseline label exists, the left edge, bottom and height must stay within two pixels at 2K or four at 4K. Failed checks still print a report and return exit code 6.
+
+## UV guides and batch drawing
+
+Run `arachne -h` for the offline painting reference. Path tracing with `render` requires a running workbench. Offline `view` supports 128–1024 pixels per view. Add `--regions` to mark texture directions on the model without editing it.
+
+Open two unpainted copies of M-01 for `PROJECT_ID` and `BASE_ID`. Reuse the `regions.json` above.
+
+{{regionGuide}}
+
+Red points right on the texture and green points down. The `axes` report lists both screen angles in view order. Right is 0° and down is 90°. Small or occluded markers can be omitted.
+
+Save the following as `layers.json`. Named regions use local coordinates and snap inward to a 2048-pixel grid by default. Use `--region-grid` to change it. Each label fits proportionally inside its `fit` box or the whole region if omitted.
+
+```json
+[
+  {"region":"panel","name":"Base","rect":[0,0,1,1],"color":"#142333","roughness":0.8},
+  {"region":"panel","name":"Band","rect":[0.1,0.7,0.9,0.9],"color":"#60d9c5"},
+  {"region":"panel","text":"A12","fit":[0.1,0.1,0.9,0.6],"font":"plexMono","weight":700,"tracking":4,"color":"#ffffff"}
+]
+```
+
+{{mixedDraw}}
+
+Mixed drawing targets the primary slot. Edit layers individually or undo the batch in one step. Invalid parameters prevent submission. Checks run after submission. A failed check returns exit code 6 and keeps the draft for review or undo. Use `--size both` to check 2K and 4K from the same image. With checks enabled, `--brief` reports the number of added layers and expands failures. Use `--json` for all layer IDs.
+
+Use `material layers --fields id,content,color,editable` to check whether label text or fill color is editable. Reposition and adjust spacing with `text set --layer-id LAYER_ID --regions regions.json --region panel --fit 0.1,0.1,0.9,0.6 --tracking -4`. Tracking accepts -64 through 256.

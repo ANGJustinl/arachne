@@ -9,6 +9,7 @@ mod local_workbench;
 mod media_cli;
 mod project_history;
 mod query;
+mod regions;
 mod registered_scene;
 mod render_cli;
 mod scene;
@@ -30,23 +31,23 @@ use std::{
     process::ExitCode,
 };
 
-const ROOT_HELP: &str = r#"{about}
-
-{all-args}
-涂装（无需启动工作台，ID 为 open 回执中的 project）
-  arachne project open scene.arcd --json
-  arachne material slots --project ID --brief
-  arachne material layers --project ID --slot Shell --brief
-  arachne draw --project ID --slot Shell --from shapes.json  （局部色块/条带/路径/粗糙度，格式见 draw --help）
-  arachne text set --project ID --text A12 --fit 0.2,0.3,0.5,0.4 --font plexMono --color '#ffffff'
-  arachne material preview --project ID --slot Shell --crop 0.2,0.3,0.5,0.4 --size 4096 --output detail.png
-  arachne check --project ID --baseline ORIGINAL_ID --regions regions.json
-  arachne view --project ID --views left,right,hero --output views.png
-  arachne project save --project ID --output result.arcd
-坐标均为左上原点 0..1，框为左,上,右,下。material fill 覆盖整个槽，局部请用 draw。每槽最多 64 层。
-输出 2K 时可给 draw 加 --region-grid 2048，将 region 向内对齐像素。
-建模：part list --archive scene.arcd --brief；part transform、part material 可配 --archive 与 --output 另存。
-用 arachne <命令> --help 查看详细参数。"#;
+const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，右、下为正，范围 0..1）
+  project open scene.arcd --json → project ID，需对比时另开一份作 BASE
+  view --project ID --regions regions.json --output axes.png  只读方向图，红向右、绿向下
+  draw --project ID --regions regions.json --from layers.json --brief
+    数组按顺序叠放，可加 --baseline BASE 验收。region 可用区域名，局部 0..1，自动对齐 2048 像素。
+    [{"region":"door","name":"漆","rect":[0,0,1,1],"color":"#263345","roughness":0.8},
+     {"region":"door","text":"A12","fit":[0.1,0.2,0.8,0.6],"font":"plexMono","weight":700,"tracking":0}]
+    还支持 polygon、stripe、path。无区域文件用 --slot 槽名 和全局坐标。
+  check --project ID --baseline BASE --regions regions.json --size both --brief
+    可加 --color "#FF9900" --count door=1 --text door=A12，后两项可重复。
+  project save --project ID --output result.arcd
+  material layers --slot Shell --project ID --kind text --fields id,color,bounds,content,editable --brief
+  text set --project ID --layer-id ID --text A12 --tracking 4
+  material preview --project ID --slot Shell --crop 0.2,0.3,0.5,0.4 --size 4096 --output crop.png
+每槽最多 64 层。--brief 精简回执，--json 完整回执。view --size 128..1024。
+project 还支持 undo、redo、history。其他命令：part 建模、mesh 网格、asset 素材、render 路径追踪（须启动本机工作台）。
+用 arachne <命令> -h 查看参数。"##;
 
 #[derive(Parser)]
 #[command(
@@ -89,19 +90,19 @@ enum Command {
     #[command(subcommand)]
     Part(scene::Edit),
     /// 新建、保存和查询工程
-    #[command(subcommand, flatten_help = true)]
+    #[command(subcommand)]
     Project(Project),
     /// 查询物体、材质槽与图层，修改指定图层
-    #[command(subcommand, flatten_help = true)]
+    #[command(subcommand)]
     Material(Material),
-    /// 路径追踪 3D 渲染出图、批量机位出图与任务管理
-    #[command(subcommand, flatten_help = true)]
+    /// 须运行工作台。离线出图用 view，查询物体用 material inspect
+    #[command(subcommand)]
     Render(render_cli::Render),
     /// 导入和管理工程图片素材
-    #[command(subcommand, flatten_help = true)]
+    #[command(subcommand)]
     Asset(media_cli::Asset),
     /// 创建或更新可编辑文字图层
-    #[command(subcommand, flatten_help = true)]
+    #[command(subcommand)]
     Text(media_cli::Text),
 }
 #[derive(Subcommand)]
@@ -678,6 +679,21 @@ fn output(value: &Value, json_output: bool) {
     }
 }
 
+fn compact_check(report: &mut Value) {
+    if report["passed"] == true {
+        let count = report["checks"].as_object().map_or(0, |v| v.len());
+        if let Some(obj) = report.as_object_mut() {
+            obj.remove("checks");
+            obj.remove("maxDelta");
+            obj.remove("baseline");
+            obj.remove("baselineRevision");
+            obj.insert("checkedRegions".into(), json!(count));
+        }
+    } else if let Some(checks) = report.get_mut("checks").and_then(Value::as_object_mut) {
+        checks.retain(|_, v| v["text"]["passed"] == false || v["patches"]["passed"] == false);
+    }
+}
+
 fn brief(mut value: Value, projected: bool) -> Value {
     fn trim(row: &mut Value, keys: &[&str]) {
         if let Some(fields) = row.as_object_mut() {
@@ -686,6 +702,16 @@ fn brief(mut value: Value, projected: bool) -> Value {
     }
     fn layers(v: &mut Value, projected: bool) {
         if projected {
+            if let Some(rows) = v.get_mut("layers").and_then(Value::as_array_mut) {
+                for row in rows {
+                    if let Some(fields) = row.get_mut("editability").and_then(Value::as_object_mut)
+                    {
+                        for summary in fields.values_mut() {
+                            *summary = summary["editable"].take();
+                        }
+                    }
+                }
+            }
             return;
         }
         if let Some(rows) = v.get_mut("layers").and_then(Value::as_array_mut) {
@@ -702,6 +728,22 @@ fn brief(mut value: Value, projected: bool) -> Value {
                     trim(row, &["id", "name", "kind", "visible", "locked"]);
                 }
             }
+        }
+    }
+    if value.get("passed").is_some() {
+        // Keep failures actionable. The full report remains available via --json.
+        if let Some(reports) = value.get_mut("reports").and_then(Value::as_array_mut) {
+            for report in reports {
+                compact_check(report);
+                if report["passed"] == true {
+                    trim(
+                        report,
+                        &["size", "passed", "protectedPixelsChanged", "checkedRegions"],
+                    );
+                }
+            }
+        } else {
+            compact_check(&mut value);
         }
     }
     layers(&mut value, projected);
@@ -721,6 +763,10 @@ fn brief(mut value: Value, projected: bool) -> Value {
         for row in rows {
             trim(row, &["id", "name", "materials"]);
         }
+    }
+    if value.get("drawn").is_some() && value.get("reports").is_some() {
+        value["drawnCount"] = json!(value["drawn"].as_array().map_or(0, Vec::len));
+        value.as_object_mut().unwrap().remove("drawn");
     }
     if let Some(rows) = value.get_mut("drawn").and_then(Value::as_array_mut) {
         for row in rows {
@@ -746,7 +792,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let checking = matches!(&cli.command, Command::Check(_));
+    let checking = matches!(&cli.command, Command::Check(_) | Command::Draw(_));
     let projected = matches!(&cli.command, Command::Material(Material::Layers{query,..}|Material::Inspect{query,..}) if !query.fields.is_empty());
     let short = cli.brief;
     match run(cli) {

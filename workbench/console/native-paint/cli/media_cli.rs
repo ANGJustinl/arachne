@@ -56,6 +56,16 @@ pub struct TextSet {
     /// 按实际字图等比居中放入 UV 框（左,上,右,下），支持新建或重排已有未旋转的 UV 文字
     #[arg(long,conflicts_with_all=["x","y","placement_json","document_id"])]
     fit: Option<String>,
+    /// --fit 相对于该区域，省略时使用全区。填框或区域名（配 --regions）
+    #[arg(long, conflicts_with_all=["x","y","placement_json","document_id"])]
+    region: Option<String>,
+    #[arg(long, requires = "region")]
+    regions: Option<PathBuf>,
+    #[arg(long, requires="region",value_parser=clap::value_parser!(u32).range(1..=4096))]
+    region_grid: Option<u32>,
+    /// 字距 -64..256
+    #[arg(long,allow_hyphen_values=true,value_parser=clap::value_parser!(i32).range(-64..=256))]
+    tracking: Option<i32>,
     /// sRGB #RRGGBB
     #[arg(long)]
     color: Option<String>,
@@ -306,7 +316,8 @@ pub fn run_text(
         && args.font.is_none()
         && args.font_size.is_none()
         && args.weight.is_none()
-        && !(args.layer_id.is_some() && args.fit.is_some())
+        && args.tracking.is_none()
+        && !(args.layer_id.is_some() && (args.fit.is_some() || args.region.is_some()))
     {
         return Err(Error::new("usage", "请提供 --text 或 --text-json").into());
     }
@@ -328,6 +339,7 @@ pub fn run_text(
         ("color", json!(args.color)),
         ("fontSize", json!(args.font_size)),
         ("weight", json!(args.weight)),
+        ("tracking", json!(args.tracking)),
     ] {
         if !value.is_null() {
             text_obj[key] = value;
@@ -361,6 +373,7 @@ pub fn run_text(
     if args.layer_id.is_none() && !style.contains_key("content") {
         return Err(Error::new("usage", "新建文字层需要 --text 或样式中的 content").into());
     }
+    let mut fit_slot = None;
     let mut body = Map::new();
     body.insert("text".into(), text_obj);
     if let Some(path) = &args.placement_json {
@@ -368,15 +381,23 @@ pub fn run_text(
             "placement".into(),
             placement(path, args.document_id.is_some())?,
         );
-    } else if let Some(s) = args.fit {
-        let [l, t, r, b] = parse_box(&s)?;
-        if (r - l).max(b - t) < 0.01 {
-            return Err(Error::new("usage", "文字框最长边须至少 0.01").into());
-        }
-        body.insert(
-            "placement".into(),
-            json!({"x":(l+r)/2.,"y":(t+b)/2.,"fit":[r-l,b-t]}),
-        );
+    } else if args.fit.is_some() || args.region.is_some() {
+        let region = if let Some(path) = &args.regions {
+            let map = super::regions::Regions::load(path)?;
+            fit_slot = Some(map.material.clone());
+            Some(map.get(args.region.as_deref().ok_or("缺少区域名")?)?)
+        } else {
+            args.region.as_deref().map(parse_box).transpose()?
+        };
+        let grid = args.region_grid.or(args.regions.as_ref().map(|_| 2048));
+        let frame = super::regions::frame(region, grid)?;
+        let local = args
+            .fit
+            .as_deref()
+            .map(parse_box)
+            .transpose()?
+            .unwrap_or([0., 0., 1., 1.]);
+        body.insert("placement".into(), super::regions::placement(frame, local)?);
     } else if args.layer_id.is_none() {
         let (x, y) = (args.x.unwrap_or(0.5), args.y.unwrap_or(0.5));
         if !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
@@ -392,6 +413,11 @@ pub fn run_text(
         body.insert("documentId".into(), json!(document_id));
     }
     let session = registered_scene::PaintSession::open(project, configured, args.if_revision)?;
+    if let Some(slot) = fit_slot {
+        if session.document()?["source"]["material"] != slot {
+            return Err(Error::new("usage", "文字区域文件须指向主材质槽").into());
+        }
+    }
     if creating {
         session.ensure_capacity(None, 1)?;
     }

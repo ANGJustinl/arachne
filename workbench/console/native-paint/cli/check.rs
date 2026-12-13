@@ -1,10 +1,10 @@
 //! Read-only acceptance against another registered project, at delivery resolution.
+use super::regions::Regions;
 use super::{media_cli::rgb, registered_scene::PaintSession, Error};
 use arachne_paint::layer_geometry;
 use clap::Args;
-use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Rect = [usize; 4];
@@ -24,6 +24,12 @@ pub struct Check {
     baseline: String,
     #[arg(long)]
     regions: PathBuf,
+    #[command(flatten)]
+    rules: Rules,
+}
+
+#[derive(Args)]
+pub struct Rules {
     /// 只允许指定区域变化，默认允许区域文件中的所有区域
     #[arg(long, value_delimiter = ',')]
     only: Vec<String>,
@@ -36,15 +42,9 @@ pub struct Check {
     /// 区域名=文字，可重复。每个指定区域须有一个可见可编辑的正向文字层
     #[arg(long)]
     text: Vec<String>,
-    /// 交付尺寸，从 4096 原图缩放
-    #[arg(long,default_value="2048",value_parser=["2048","4096"])]
-    size: String,
-}
-
-#[derive(Deserialize)]
-struct Regions {
-    material: String,
-    regions: BTreeMap<String, [f64; 4]>,
+    /// 交付尺寸，默认 2048，both 同时检查 2K 和 4K
+    #[arg(long,value_parser=["2048","4096","both"])]
+    size: Option<String>,
 }
 
 fn usage(s: impl Into<String>) -> Error {
@@ -237,9 +237,62 @@ fn protected(before: &Frame, after: &Frame, allowed: &[Rect]) -> (usize, Value) 
 }
 
 pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Check) -> Result<Value> {
-    let side = args.size.parse::<usize>()?;
-    let regions: Regions =
-        serde_json::from_slice(&fs::read(&args.regions)?).map_err(|e| usage(e.to_string()))?;
+    let regions = Regions::load(&args.regions)?;
+    let prepared = prepare(&args.baseline, data.clone(), &regions, &args.rules)?;
+    prepared.verify(project, data, None)
+}
+
+impl Rules {
+    pub fn specified(&self) -> bool {
+        !self.only.is_empty()
+            || self.color.is_some()
+            || !self.text.is_empty()
+            || self.size.is_some()
+    }
+}
+pub struct Prepared<'a> {
+    before: Frame,
+    regions: &'a Regions,
+    rules: &'a Rules,
+}
+
+pub fn prepare<'a>(
+    base: &str,
+    data: Option<PathBuf>,
+    regions: &'a Regions,
+    rules: &'a Rules,
+) -> Result<Prepared<'a>> {
+    let side = if rules.size.as_deref().unwrap_or("2048") == "2048" {
+        2048
+    } else {
+        4096
+    };
+    // Catch malformed rules before opening a batch transaction.
+    let _ = spec(
+        regions,
+        rules,
+        if rules.size.as_deref() == Some("both") {
+            2048
+        } else {
+            side
+        },
+    )?;
+    let before = Frame::read(Some(base), data, &regions.material, side)?;
+    Ok(Prepared {
+        before,
+        regions,
+        rules,
+    })
+}
+
+struct Spec<'a> {
+    boxes: BTreeMap<&'a str, Rect>,
+    allowed: Vec<Rect>,
+    ink: Option<[u8; 3]>,
+    counts: Vec<(&'a str, usize)>,
+    texts: BTreeMap<&'a str, &'a str>,
+}
+fn spec<'a>(regions: &'a Regions, args: &'a Rules, side: usize) -> Result<Spec<'a>> {
     let slot = &regions.material;
     if regions.regions.is_empty() || slot.trim().is_empty() {
         return Err(usage("缺少材质或区域").into());
@@ -265,7 +318,7 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Check) -> Result<
         .map(|(_, r)| *r)
         .collect();
     let ink = args.color.as_deref().map(color).transpose()?;
-    let counts = pairs(&args.count, &regions)?
+    let counts = pairs(&args.count, regions)?
         .into_iter()
         .map(|(k, v)| {
             Ok((
@@ -275,13 +328,59 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Check) -> Result<
             ))
         })
         .collect::<Result<Vec<_>>>()?;
-    let texts = pairs(&args.text, &regions)?;
-    let before = Frame::read(Some(&args.baseline), data.clone(), slot, side)?;
-    let after = Frame::read(project, data, slot, side)?;
-    if before.id == after.id {
-        return Err(usage("基准与待验工程须为两个独立工程").into());
+    let texts = pairs(&args.text, regions)?;
+    Ok(Spec {
+        boxes,
+        allowed,
+        ink,
+        counts,
+        texts,
+    })
+}
+
+impl Prepared<'_> {
+    pub fn baseline(&self) -> &str {
+        &self.before.id
     }
-    let (changed, max) = protected(&before, &after, &allowed);
+    pub fn verify(
+        self,
+        project: Option<&str>,
+        data: Option<PathBuf>,
+        revision: Option<u64>,
+    ) -> Result<Value> {
+        let mut before = self.before;
+        let mut after = Frame::read(project, data, &self.regions.material, before.side)?;
+        if before.id == after.id {
+            return Err(usage("基准与待验工程须为两个独立工程").into());
+        }
+        if revision.is_some_and(|v| v != after.revision) {
+            return Err(Error::new("conflict", "验收前工程已变化，请重新检查").into());
+        }
+        let report = compare(&before, &after, self.regions, self.rules)?;
+        if self.rules.size.as_deref() != Some("both") {
+            return Ok(report);
+        }
+        for frame in [&mut before, &mut after] {
+            frame.packed = half(&frame.packed, frame.side);
+            frame.side /= 2;
+        }
+        let small = compare(&before, &after, self.regions, self.rules)?;
+        Ok(
+            json!({"project":after.id,"revision":after.revision,"passed":report["passed"]==true&&small["passed"]==true,"reports":[small,report]}),
+        )
+    }
+}
+fn compare(before: &Frame, after: &Frame, regions: &Regions, rules: &Rules) -> Result<Value> {
+    let side = before.side;
+    let slot = &regions.material;
+    let Spec {
+        boxes,
+        allowed,
+        ink,
+        counts,
+        texts,
+    } = spec(regions, rules, side)?;
+    let (changed, max) = protected(before, after, &allowed);
     let mut passed = changed == 0;
     let mut checks = json!({});
     if let Some(ink) = ink {

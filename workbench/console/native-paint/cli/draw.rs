@@ -1,5 +1,5 @@
 //! Convert top-left UV shapes to editable material fills with native selection masks.
-use super::{registered_scene::PaintSession, Error};
+use super::{check, regions, registered_scene::PaintSession, Error};
 use clap::Args;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -11,23 +11,26 @@ type Bounds = [f64; 4];
 
 #[derive(Args)]
 #[command(
-    after_help = r##"左上原点，向右、向下，所有坐标均为 0..1。rect = [左,上,右,下]。
-arachne draw --project ID --slot Shell --shape '{"name":"底漆","rect":[0.1,0.2,0.7,0.6],"color":"#223344","roughness":0.8}'
-arachne draw --project ID --slot Shell --from shapes.json
-shapes.json 数组示例（按顺序叠放，每项一个可单独改色的填充层，一次撤销）：
-[
- {"name":"条带","stripe":[[0.2,0.3],[0.6,0.3]],"width":0.04,"color":"#ff9900"},
- {"name":"角标","polygon":[[0.2,0.4],[0.4,0.4],[0.2,0.5]],"color":"#eeeeee"},
- {"name":"折线","path":[[0.2,0.6],[0.3,0.5],[0.4,0.6]],"width":0.01,"color":"#ffffff"}
-]
-可选 region:[左,上,右,下] 将该项坐标映射到局部区域，width 是区域短边的比例。path 含 2–23 点，polygon 含 3–256 点。
-可指定 color (#RRGGBB)、roughness、metallic (0..1)，省略的通道保持不变。
-改色用 material set --layer-id ID（工作副本先 project checkpoint）。"##
+    after_help = r##"一次提交、一次撤销。--from 数组示例（--regions regions.json 指定材质及命名区域）：
+[{"region":"door","name":"底色","rect":[0,0,1,1],"color":"#172530","roughness":0.8},
+ {"region":"door","name":"带","stripe":[[0.1,0.8],[0.9,0.8]],"width":0.05,"color":"#60d9c5"},
+ {"region":"door","text":"A12","fit":[0.1,0.1,0.9,0.6],"tracking":4,"font":"plexMono","weight":700,"color":"#ffffff"}]
+局部坐标 0..1，框为左上右下。region 也可用框。命名区域默认向内对齐 2048。文字仅主槽，fit 默认整区。
+图形也支持 polygon 多边形、path 折线，点为 [x,y]，width 相对短边。color、roughness、metallic 按需填。
+加 --baseline BASE --count door=1 --color '#60d9c5' --text door=A12 --size both 可提交后验收。失败返回 6，保留可撤销草稿。"##
 )]
 pub struct Draw {
-    /// 材质槽名
+    /// 材质槽，默认取区域文件中的 material
+    #[arg(long, required_unless_present = "regions")]
+    slot: Option<String>,
+    /// 命名区域文件
     #[arg(long)]
-    slot: String,
+    regions: Option<PathBuf>,
+    /// 提交后对照独立基准工程验收
+    #[arg(long, requires = "regions")]
+    baseline: Option<String>,
+    #[command(flatten)]
+    rules: check::Rules,
     /// 单个 JSON 图形
     #[arg(long, required_unless_present = "from", conflicts_with = "from")]
     shape: Option<String>,
@@ -130,26 +133,7 @@ impl Shape {
                 return Err(format!("{key} 应在 0..1").into());
             }
         }
-        let region = self.region.unwrap_or([0., 0., 1., 1.]);
-        if !valid_bounds(region) {
-            return Err("region 需 [左,上,右,下]，范围 0..1".into());
-        }
-        let [l, t, r, b] = if let Some(grid) = grid {
-            if self.region.is_none() {
-                return Err("--region-grid 需要每项都有 region".into());
-            }
-            let [l, t, r, b] = region;
-            let side = f64::from(grid);
-            let lo = |n: f64| (n * side).ceil() / side;
-            let hi = |n: f64| (n * side).floor() / side;
-            let snapped = [lo(l), lo(t), hi(r), hi(b)];
-            if !valid_bounds(snapped) {
-                return Err("region 在指定分辨率下没有完整像素".into());
-            }
-            snapped
-        } else {
-            region
-        };
+        let [l, t, r, b] = regions::frame(self.region, grid)?;
         let map = |[x, y]: Point| [l + x * (r - l), t + y * (b - t)];
         if self.width.is_some_and(|w| !(0.0..=1.0).contains(&w)) {
             return Err("width 应在 (0,1]".into());
@@ -209,6 +193,59 @@ impl Shape {
     }
 }
 
+fn operation(
+    mut item: Value,
+    slot: &str,
+    map: Option<&regions::Regions>,
+    grid: Option<u32>,
+) -> Result<(Value, Bounds)> {
+    let mut grid = grid;
+    if let Some(name) = item["region"].as_str() {
+        let bounds = map.ok_or("命名 region 需要 --regions")?.get(name)?;
+        item["region"] = json!(bounds);
+        grid = grid.or(Some(2048));
+    }
+    if item.get("text").is_none() {
+        return serde_json::from_value::<Shape>(item)?.operation(slot, grid);
+    }
+    let obj = item.as_object_mut().ok_or("需要 JSON 对象")?;
+    let region = obj
+        .remove("region")
+        .map(serde_json::from_value)
+        .transpose()?;
+    let frame = regions::frame(region, grid)?;
+    let local = obj
+        .remove("fit")
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or([0., 0., 1., 1.]);
+    let placement = regions::placement(frame, local)?;
+    let name = obj.remove("name");
+    if name.as_ref().is_some_and(|v| {
+        v.as_str()
+            .is_none_or(|s| s.trim().is_empty() || s.encode_utf16().count() > 100)
+    }) {
+        return Err("文字层名称需 1–100 个字符".into());
+    }
+    let content = obj
+        .remove("text")
+        .filter(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
+        .ok_or("text 需非空字符串")?;
+    if let Some(k) = obj.keys().find(|k| {
+        !matches!(
+            k.as_str(),
+            "color" | "font" | "fontSize" | "weight" | "tracking" | "leading" | "align"
+        )
+    }) {
+        return Err(format!("未知文字参数 {k}").into());
+    }
+    obj.insert("content".into(), content);
+    Ok((
+        json!({"op":"fittedText","slot":slot,"name":name,"placement":placement,"text":item}),
+        frame,
+    ))
+}
+
 pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<Value> {
     let entries: Vec<Value> = if let Some(path) = args.from {
         serde_json::from_slice(&fs::read(path)?)
@@ -217,22 +254,42 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
         vec![serde_json::from_str(args.shape.as_deref().unwrap_or(""))
             .map_err(|e| Error::new("usage", format!("--shape 需要 JSON 对象：{e}")))?]
     };
-    if !(1..=arachne_paint::LAYER_LIMIT).contains(&entries.len()) || args.slot.trim().is_empty() {
+    let map = args
+        .regions
+        .as_deref()
+        .map(regions::Regions::load)
+        .transpose()?;
+    let slot = args
+        .slot
+        .as_deref()
+        .or_else(|| map.as_ref().map(|m| m.material.as_str()))
+        .unwrap_or_default();
+    if map.as_ref().is_some_and(|m| m.material != slot) {
+        return Err(Error::new("usage", "区域文件与目标材质槽不一致").into());
+    }
+    if !(1..=arachne_paint::LAYER_LIMIT).contains(&entries.len()) || slot.trim().is_empty() {
         return Err(Error::new("usage", "请提供材质槽和 1–64 个图形").into());
     }
     let mut operations = vec![];
     let mut boxes = vec![];
     for (i, item) in entries.into_iter().enumerate() {
-        let parse = || -> Result<_> {
-            serde_json::from_value::<Shape>(item)?.operation(&args.slot, args.region_grid)
-        };
-        let (op, rect) = parse()
+        let (op, rect) = operation(item, slot, map.as_ref(), args.region_grid)
             .map_err(|e| Error::new("usage", format!("图形 #{}: {e}（见 draw --help）", i + 1)))?;
         operations.push(op);
         boxes.push(rect);
     }
-    let session = PaintSession::open(project, data, args.if_revision)?;
-    session.ensure_capacity(Some(&args.slot), operations.len())?;
+    let check = match (&args.baseline, &map) {
+        (Some(base), Some(map)) => Some(check::prepare(base, data.clone(), map, &args.rules)?),
+        _ if args.rules.specified() => {
+            return Err(Error::new("usage", "绘制时验收需 --baseline 和 --regions").into())
+        }
+        _ => None,
+    };
+    let session = PaintSession::open(project, data.clone(), args.if_revision)?;
+    if check.as_ref().is_some_and(|c| c.baseline() == session.id) {
+        return Err(Error::new("usage", "基准与待验工程须为两个独立工程").into());
+    }
+    session.ensure_capacity(Some(slot), operations.len())?;
     let result = session.submit(
         "commands",
         serde_json::Map::from_iter([("operations".into(), Value::Array(operations))]),
@@ -244,7 +301,25 @@ pub fn run(project: Option<&str>, data: Option<PathBuf>, args: Draw) -> Result<V
     let rows: Vec<_> = layers
         .iter()
         .zip(boxes)
-        .map(|(layer, rect)| json!({"id":layer["id"],"name":layer["name"],"bounds":rect}))
+        .map(|(layer,rect)|json!({"id":layer["id"],"name":layer["name"],"bounds":layer.get("bounds").cloned().unwrap_or_else(||json!(rect))}))
         .collect();
-    Ok(json!({"project":session.id,"revision":result["revision"],"slot":args.slot,"drawn":rows}))
+    let id = session.id.clone();
+    drop(session);
+    let mut receipt = json!({"project":id,"revision":result["revision"],"slot":slot,"drawn":rows});
+    if let Some(check) = check {
+        let report = check
+            .verify(Some(&id), data, result["revision"].as_u64())
+            .map_err(|e| {
+                Error::new(
+                    "verification",
+                    format!("绘制已提交，验收未完成，请勿重复绘制：{e}"),
+                )
+            })?;
+        receipt["passed"] = report["passed"].clone();
+        receipt["reports"] = report
+            .get("reports")
+            .cloned()
+            .unwrap_or_else(|| json!([report]));
+    }
+    Ok(receipt)
 }

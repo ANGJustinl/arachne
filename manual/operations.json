@@ -160,6 +160,38 @@
       "onFailure": [
         "Exit 6 includes a report on stdout. Review each failed check before editing."
       ]
+    },
+    {
+      "id": "regionGuide",
+      "development": true,
+      "command": "arachne --project PROJECT_ID view --regions regions.json --views left,right --output axes.png --brief",
+      "requires": [
+        "Unpainted M-01 working copy",
+        "regions.json from the CLI guide",
+        "Unused PNG output path"
+      ],
+      "verify": [
+        "revision",
+        "axes",
+        "preview"
+      ]
+    },
+    {
+      "id": "mixedDraw",
+      "development": true,
+      "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --baseline BASE_ID --size both --color \"#60d9c5\" --count panel=1 --text panel=A12 --brief",
+      "requires": [
+        "Two independently opened M-01 copies",
+        "regions.json and layers.json from the CLI guide"
+      ],
+      "verify": [
+        "passed",
+        "drawnCount",
+        "reports[].protectedPixelsChanged"
+      ],
+      "onFailure": [
+        "Exit 6 retains the committed batch. Inspect the report before undoing or editing."
+      ]
     }
   ]
 }
