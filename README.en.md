@@ -17,7 +17,7 @@
 
 </div>
 
-**Arachne is a local-first design workbench for artists and AI agents.** 3D modeling, physically based rendering (PBR) texturing, 2D painting, and path-traced rendering all live inside a single editable project, powered by a native Rust engine and CLI.
+**Arachne is a local-first design workbench for artists and AI agents.** Modeling, Material, Drawing and Animation share one editable project. Paint markings directly on a model, tune the finish, then animate a camera and export stills or video. Rust powers the core tools and CLI.
 
 It also serves as an experimental platform for **AI-native design execution**: can an agent address the exact part an artist sees in the viewport? Can the artist pick up a surface the agent just edited and keep painting? Open any project below to inspect both sides of that handoff.
 
@@ -29,28 +29,37 @@ It also serves as an experimental platform for **AI-native design execution**: c
 
 ## 0.2.0 source update
 
-[Development manual](https://avroracl.github.io/arachne/next/en/#s5) · [Desktop 0.1.0 manual](https://avroracl.github.io/arachne/en/)
+**The [desktop downloads](#desktop-downloads) below are for 0.1.0.** To try these features, [run from source](#run-from-source) and use the [0.2.0 development manual](https://avroracl.github.io/arachne/next/en/#s5) for `main`.
 
-- **Modeling** · Duplicate, join, separate, parent and set origins. Move by millimeters and snap to vertices, edges, midpoints or faces. Retain selections across component modes, fill holes, bridge loops, correct normals and mark seams. Refine the surface with [knife and dissolve](https://avroracl.github.io/arachne/next/en/model.html#s9), [slide and proportional editing](https://avroracl.github.io/arachne/next/en/model.html#s10).
-- **UV** · Inspect stretch, overlap and texel density. Repack selected islands while keeping the rest fixed. [Sync vertices, edges and faces](https://avroracl.github.io/arachne/next/en/uv.html#s7) between the model and UVs. [Compare three stages of UV correction on M-01](https://avroracl.github.io/arachne/next/en/uv.html#s5).
-- **Materials** · Assign a material to one face or paint, mask and place decals on [individual texture sets](https://avroracl.github.io/arachne/next/en/materials.html#s12). Set dimensions and line width for [parametric shapes](https://avroracl.github.io/arachne/next/en/materials.html#s11). The Rust CLI can also measure printable surfaces and pair markings on opposite panels.
-- **Drawing** · [Edit individual RGBA channels](https://avroracl.github.io/arachne/next/en/drawing.html#s4). Paint opacity, copy grayscale data between channels or exchange a single channel as a PNG.
+| Task | How to do it |
+| --- | --- |
+| Start a project | Choose one of [six templates](https://avroracl.github.io/arachne/next/en/workspace.html#s1). Give the project a name on the first manual save. |
+| Find a command | Press `F3` to search in English or Chinese. Right-click a result to add it to favorites. Press `Q` to see favorites available in the current context. |
+| Enter an exact value | Double-click a draggable numeric field or focus it and press `F2`. Type `x/2` to halve the current value or `(12+8)*3` to get 60. Press `Enter` to apply or `Esc` to cancel. |
+| Move a UV island up one tile | Select the island and press `N`. Turn off Pixel Coordinates (像素坐标) and Keep Paint (移动 UV 时保持涂装), then enter `x+1` in Center V (中心 V). For example, `0.853773+1` gives `1.853773`. |
+| Animate a product shot | In Animation, create a 360° turntable or [keyframe cameras, objects, lights and materials](https://avroracl.github.io/arachne/next/en/workspace.html#s6). |
+| Have an agent demonstrate a workflow | Run `arachne ui guide --json` for the [teaching guide](https://avroracl.github.io/arachne/next/en/teaching.html) and an example. Replay [strokes and drags](examples/ui/m01-gestures.json) on a project copy. The same script can run a test or capture a video. |
 
-Press `F3` over the viewport or UV editor to find available commands in Chinese or English. Desktop downloads below are still 0.1.0.
+Moving between tiles changes only UV coordinates. For manual moves, Keep Paint transfers textures only within the 0–1 tile.
 
 ## What you can make
 
-- **Modeling and scenes.** Start with primitives, SVG profiles, or an imported GLB. Extrude, bevel, cut loops, build arrays, and apply Booleans. Right-click an object to choose smooth, flat, or automatic smoothing.
-- **UV editing.** Preview an automatic unwrap or repack before applying it to the current texture set. Arachne remaps textures, masks, and strokes to the model surface. The sidebar floats over the canvas so opening it preserves zoom and position.
-- **Materials and painting.** Each texture set has its own layers and masks. Combine edge wear, noise, gradients, and anchors, or bind a layered 2D document to a material channel to inspect text and brushwork on the model.
-- **Cameras and rendering.** Switch cameras, choose composition guides, and set output dimensions below the camera frame. With viewport denoising enabled, OIDN starts at the selected sample count while the camera is still and sampling continues. The viewport falls back to standard denoising if WebGPU is unavailable. Export PNG, scene-linear OpenEXR and GLB. The Texture Sets panel supports per-channel map export up to 8K for registered GLB models, UDIM tile painting and batch export.
-- **Rust CLI.** Inspect parts, edit materials, export batch previews, and save a project copy. History, undo, and redo also work offline. Specify an expected revision to guard against overwriting someone else’s edits.
+- **Modeling and scenes.** Start with primitives, SVG profiles or a GLB. Extrude, bevel, cut loops, build arrays and apply Booleans. Right-click to choose smooth, flat or automatic shading. Move by millimeters and snap to vertices, edges or faces. Refine a surface with [knife and dissolve](https://avroracl.github.io/arachne/next/en/model.html#s9), [slide and proportional editing](https://avroracl.github.io/arachne/next/en/model.html#s10).
+- **UV editing.** [Sync selections](https://avroracl.github.io/arachne/next/en/uv.html#s7) between the model and UVs. Inspect stretch, overlap and texel density. Preview an unwrap or repack, or rearrange only selected islands. Arachne remaps textures, masks and strokes to the surface. [Compare the UV corrections on M-01](https://avroracl.github.io/arachne/next/en/uv.html#s5).
+- **Materials and painting.** Assign a material to one face, then paint, mask and place decals on [individual texture sets](https://avroracl.github.io/arachne/next/en/materials.html#s13). Use anchors to keep wear aligned with markings and [parametric shapes](https://avroracl.github.io/arachne/next/en/materials.html#s12) to control frame dimensions and line width. [Edit individual RGBA channels](https://avroracl.github.io/arachne/next/en/drawing.html#s4) or bind a layered image to a material channel.
+- **Multi-tile painting and export.** Paint across [UDIM tiles](https://avroracl.github.io/arachne/next/en/materials.html#s1) in the real-time material viewport and undo the whole stroke at once. Live previews go up to 4K. Registered GLB models support per-channel PNG baking up to 8K and multi-tile ZIP export. Path tracing and GLB export currently omit per-tile overrides.
+- **Animation.** Move keyframes in the Dope Sheet and tune timing in the Graph Editor. Rig a model, paint weights, blend actions, animate shape keys and mix audio tracks. Export a resumable PNG sequence or an MP4 or WebM video, depending on browser codec support.
+- **Cameras and rendering.** Switch cameras, choose composition guides and set output dimensions below the camera frame. With viewport denoising enabled, OIDN starts at the selected sample count while the camera is still and sampling continues. The viewport falls back to standard denoising if WebGPU is unavailable. Export PNG, scene-linear OpenEXR and GLB.
+- **Rust CLI.** Inspect parts, measure printable surfaces, pair markings on opposite panels, edit materials, export batch previews and save a project copy. History, undo and redo also work offline. Specify an expected revision to guard against overwriting someone else’s edits.
 
 <details>
-<summary><strong>Quick shortcuts (viewport / materials / modeling / UV)</strong></summary>
+<summary><strong>Workspace and editor shortcuts</strong></summary>
 
 | Context | Shortcut | Action |
 | --- | --- | --- |
+| Switch workspaces | `Ctrl + PageUp` / `Ctrl + PageDown` | Previous / next workspace |
+| Numeric fields | Hold `Shift` / `Ctrl` while dragging | Fine control / snap to increments. Hover and press `Backspace` to reset fields with a defined default |
+| Animation timeline | `I` / `Space` / `Home` | Insert a keyframe / play or pause / frame the full timeline |
 | 3D Navigation | `MMB` / `Shift + MMB` / `Scroll` | Orbit / Pan / Zoom |
 | Environment Sweep | `Shift + Right-Drag` | Rotate HDRI environment lighting live in the viewport |
 | Brush Control | `Ctrl + Right-Drag` (or `[` / `]`) | Drag horizontally for radius, vertically for hardness; `X` flips mask ink |
@@ -79,6 +88,8 @@ Choose **文件 → 打开工程文件** (File → Open Project File) and open `
 1. **Repaint the shell.** In the Material workspace, choose `Porcelain` and edit the base coat (暖白 · 陶瓷面漆). Switch to `Signal` to change the orange guards independently.
 2. **Inspect the markings.** Select the overhead camera (俯视 · 检修盖丝印) and toggle the serial number and stripe layers to check their placement on the hatch.
 3. **Compare lighting.** Switch to the dusk view (黄昏 · 双目巡航) to inspect the sensors. Return to 逐野 · 三分之四正面 to restore the original lighting.
+
+**Try a five-second camera move in 0.2.0.** In Animation, keep the default 24 fps and select Camera. At frame 1, choose 逐野 · 三分之四正面 and press `I`. At frame 120, choose 黄昏 · 双目巡航 and press `I` again. Press Space over the timeline to preview. These presets supply the camera pose only. Animate the lights separately.
 
 ### R17 enclosure · Repaint the topcoat
 
@@ -118,6 +129,8 @@ The shell and arms started as original SVG profiles. Toggle the three finish lay
 **Windows x64 0.1.0** · [Installer](https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-windows-x64-setup.exe) · [Portable ZIP](https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-windows-x64.zip). Both builds are unsigned. For the portable version, extract the entire ZIP and open `Arachne.exe`.
 
 [Download Mac 0.1.0](https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-macos-arm64.zip) (Apple Silicon, macOS 14 or later). This build is ad hoc signed and has not been notarized by Apple.
+
+Install 0.1.0 manually. Future desktop builds with a trusted release key support [incremental updates, version locking and rollback](https://avroracl.github.io/arachne/next/en/install.html#s5). Rolling back the app leaves project edits intact. Before switching versions, export an `.arcd` backup. In the development build, review the [compatibility summary](https://avroracl.github.io/arachne/next/en/install.html#s6) and choose Open Upgraded Copy (打开升级副本).
 
 ## Run from source
 
@@ -238,6 +251,8 @@ A **minimum description length (MDL)** criterion compares the description length
 When traces repeatedly show authors reconstructing the same local frame by hand, a candidate primitive can be evaluated on isolated projects for pixel/geometric error, speed, and memory, then reviewed by artists for behavior and undo boundaries—closing the loop from production back into tooling.
 
 ## Measuring design productivity
+
+[Explore the M-01 livery handoff study](https://avroracl.github.io/arachne/next/en/handoff.html). Switch views to compare Arachne CLI and Blender MCP renders, inspect token use per run and [see the lettering before and after UV correction](https://avroracl.github.io/arachne/next/en/handoff.html#uv-fix). The H06 and H07 retest used one brief. Visual quality has yet to undergo blind review, so these runs cannot establish cost at equal quality.
 
 ### A model-by-harness experiment
 
