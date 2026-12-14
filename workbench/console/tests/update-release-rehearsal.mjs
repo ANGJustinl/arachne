@@ -20,10 +20,15 @@ assert(compare(next.version,original.version)>0);
 await using tmp=await createTestRun('upgrade-rehearsal-');
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 const updateKey=publicKey.export({type:'spki',format:'pem'}).trim();
-const resources=path.join(tmp.path,windows?'resources':'Resources');
+const installed=path.join(tmp.path,'installed');
+const resources=path.join(installed,windows?'resources':'Resources');
 const source=path.join(tmp.path,'candidate');
-await fs.cp(base,resources,{recursive:true});
-if(windows)await fs.cp(path.resolve(base,'../bin'),path.join(tmp.path,'bin'),{recursive:true});
+if(windows){
+  // Windows runs the original Electron host as Node, including its sibling DLLs.
+  assert.equal(path.basename(base).toLowerCase(),'resources');
+  await fs.access(path.resolve(base,'../Arachne.exe'));
+  await fs.cp(path.dirname(base),installed,{recursive:true});
+}else await fs.cp(base,resources,{recursive:true});
 await fs.cp(path.join(candidate,'workspace'),path.join(source,'workspace'),{recursive:true});
 const stamp=(folder,info)=>fs.writeFile(path.join(folder,'build-info.json'),JSON.stringify({...info,updateKey}));
 await stamp(resources,original);
