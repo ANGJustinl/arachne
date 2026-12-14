@@ -118,12 +118,21 @@ async function verify(){
     const original=await opacity.inputValue();
     await opacity.press('F2');
     const editor=page.locator('.layer-inline-opacity .workspace-range-editor');
-    await editor.fill('37');
+    await editor.fill('1/0');await editor.press('Enter');
+    assert.equal(await editor.getAttribute('aria-invalid'),'true');
+    assert.equal(await opacity.inputValue(),original);
+    await editor.fill('100+1');await editor.press('Enter');
+    assert.equal(await editor.getAttribute('aria-invalid'),'true');
+    await editor.fill('x/2');
     assert.ok(await editor.evaluate(el=>[el,el.parentElement].every(part=>{
       const css=getComputedStyle(part);
       return css.outlineStyle==='none'&&(css.borderTopWidth==='0px'||css.borderTopColor==='rgba(0, 0, 0, 0)');
     })),'editing a slider keeps both the field and its wrapper borderless');
     await editor.press('Escape');
+    assert.equal(await opacity.inputValue(),original);
+    await opacity.press('F2');
+    await editor.fill('x + (2*3) - 6');await editor.press('Enter');
+    await editor.waitFor({state:'hidden'});
     assert.equal(await opacity.inputValue(),original);
     await page.keyboard.press('F3');
     const query=page.locator('#command-search');

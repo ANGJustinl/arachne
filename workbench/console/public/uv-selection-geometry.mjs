@@ -148,6 +148,13 @@ export function viewportSampleTile(tile,width,height,columns,rows){
   return state?{rect:Array.from(output),complete:state===2}:null;
 }
 
+export function fieldExpression(text,current){
+  requireKernel();
+  if(!text||text.length>160)return NaN;
+  const source=text.normalize('NFKC').replaceAll('×','*').replaceAll('÷','/').replaceAll('−','-').replaceAll(',','.');
+  return withKernelBytes(encoder.encode(source),(p,len)=>kernel.workspace_expression(p,len,current));
+}
+
 export function rangePercent(value,min=0,max=100){
   requireKernel();
   return kernel.workspace_range_percent(value,min,max);

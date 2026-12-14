@@ -1,4 +1,4 @@
-import {scrubRangeStep} from './uv-selection-geometry.mjs';
+import {scrubRangeStep,fieldExpression} from './uv-selection-geometry.mjs';
 export {scrubRangeValue} from './uv-selection-geometry.mjs';
 
 // Use the same step for dragging the caption and the value. Keep raw pointer
@@ -51,10 +51,21 @@ export function setupRangeInput(root=document){
   }
   function finishEditor(commit,{focus=false,validate=false}={}){
     const state=editing;if(!state)return true;
-    const value=state.editor.valueAsNumber,hasEdit=state.original===''||value!==Number(state.original);
-    if(commit&&(!Number.isFinite(value)||hasEdit&&!state.editor.checkValidity())){
-      if(validate){state.editor.setAttribute('aria-invalid','true');state.editor.reportValidity();return false;}
-      commit=false;
+    const {editor,original,validator}=state;
+    const value=commit?fieldExpression(editor.value,original===''?NaN:Number(original)):NaN;
+    const hasEdit=original===''||value!==Number(original);
+    if(commit&&hasEdit){
+      // Validate the result before touching the live field. A range input would
+      // otherwise silently clamp or round it and fire an unintended edit.
+      const valid=Number.isFinite(value);
+      if(valid)validator.valueAsNumber=value;
+      if(!valid||!validator.checkValidity()){
+        if(validate){
+          editor.setCustomValidity(valid?validator.validationMessage:'请输入有效算式，除数不能为零');
+          editor.setAttribute('aria-invalid','true');editor.reportValidity();return false;
+        }
+        commit=false;
+      }
     }
     editing=null;delete state.field.dataset.editing;
     state.input.tabIndex=state.tabIndex;
@@ -70,14 +81,16 @@ export function setupRangeInput(root=document){
     if(!editable(input)||editing?.input===input)return;
     finishGesture(false);finishEditor(true);
     const field=fieldFor(input),editor=document.createElement('input');
-    editor.type='number';editor.className='workspace-range-editor';editor.inputMode='decimal';editor.required=true;
-    editor.min=input.min||(input.type==='range'?'0':'');editor.max=input.max||(input.type==='range'?'100':'');editor.step=input.step||'1';
-    if(input.type==='number')editor.defaultValue=input.defaultValue;
+    editor.type='text';editor.className='workspace-range-editor';editor.spellcheck=false;editor.autocomplete='off';
+    const validator=document.createElement('input');
+    validator.type='number';validator.required=true;
+    validator.min=input.min||(input.type==='range'?'0':'');validator.max=input.max||(input.type==='range'?'100':'');validator.step=input.step||'1';
+    if(input.type==='number')validator.defaultValue=input.defaultValue;
     editor.value=input.value;
-    editor.setAttribute('aria-label','输入数值');editor.title='Enter 确认 · Esc 取消';
-    editing={input,field,editor,original:input.value,tabIndex:input.tabIndex};
+    editor.setAttribute('aria-label','输入数值');editor.title='支持算式，x 代表当前值。Enter 确认，Esc 取消';
+    editing={input,field,editor,validator,original:input.value,tabIndex:input.tabIndex};
     input.tabIndex=-1;field.dataset.editing='';field.append(editor);editor.focus({preventScroll:true});editor.select();
-    editor.addEventListener('input',()=>editor.removeAttribute('aria-invalid'));
+    editor.addEventListener('input',()=>{editor.setCustomValidity('');editor.removeAttribute('aria-invalid');});
     editor.addEventListener('blur',()=>{if(editing?.editor===editor)finishEditor(true);});
   }
   root.addEventListener('pointerdown',event=>{
@@ -151,7 +164,7 @@ export function setupRangeInput(root=document){
       const input=rangeFor(event.target);
       if(input===event.target&&editable(input)){event.preventDefault();event.stopImmediatePropagation();startEditor(input);return;}
     }
-    if(!editing||event.target!==editing.editor)return;
+    if(!editing||event.target!==editing.editor||event.isComposing)return;
     if(event.key==='Enter'){
       event.preventDefault();event.stopImmediatePropagation();finishEditor(true,{focus:true,validate:true});
     }else if(event.key==='Tab'){

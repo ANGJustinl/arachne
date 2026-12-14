@@ -80,6 +80,21 @@ test('write changes only on the selected instance, keeping position, normal and 
   op.changes[0].points[0][1]=2;
   await assert.rejects(evaluateMesh(bytes,{operation:op}),/贴图范围/);
 });
+test('a vertical UDIM move survives the GLB round trip without clamping glTF V',async()=>{
+  const bytes=cube(),file=unpack(bytes),op=operation(file);
+  const mesh=uvTopology(readUVLayout(file,op.material).layout);
+  const selection=mesh.groups[3][0],tx=uvTransform(mesh,selection,true);
+  assert.equal(tx.preview([0,-101]),false);
+  assert.equal(tx.preview([0,-1]),true);
+  op.changes=tx.changes();op.udim=true;
+  const result=await evaluateMesh(bytes,{operation:op});
+  const moved=uvTopology(readUVLayout(unpack(result.bytes),op.material).layout);
+  assert.ok(Math.abs(uvBounds(moved.points,selection).center[1]-tx.center[1]+1)<1e-6);
+  await assert.rejects(evaluateMesh(bytes,{operation:{...op,keepPaint:true}}),/贴图范围/);
+  op.changes[0].points[0][2]=-100;
+  await assert.rejects(evaluateMesh(bytes,{operation:op}),/UDIM/);
+});
+
 test('UV changes on a model with inset history survive a subsequent stack replay',async()=>{
   const inset={node:0,type:'inset',mm:150,triangles:[0]};
   const {bytes}=await evaluateMesh(cube(),{operation:inset});

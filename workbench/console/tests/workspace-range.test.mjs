@@ -2,7 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {scrubRangeValue,snapFieldValue,fieldDefault} from '../public/workspace-range-input.mjs';
 import {numericReadout,rangePercent} from '../public/workspace-range.mjs';
-import {scrubRangeStep} from '../public/uv-selection-geometry.mjs';
+import {scrubRangeStep,fieldExpression} from '../public/uv-selection-geometry.mjs';
+
+test('field arithmetic uses the original value, precedence and a bounded math grammar',()=>{
+  assert.equal(fieldExpression('0.853773+1',0),1.853773);
+  assert.equal(fieldExpression('x+1',.853773),1.853773);
+  assert.equal(fieldExpression('（x + 1）× ３ ÷２',3),6);
+  assert.equal(fieldExpression('2 + 3 * -4'),-10);
+  assert.equal(fieldExpression('1e-3 + .5'),.501);
+  assert.equal(fieldExpression('sin(pi/2) + abs(-3)'),4);
+  for(const bad of ['','1/0','x+','(2+3','1.2.3','1e999','time','frame','alert(1)','1;2','-'.repeat(50)+'1','1'.repeat(161)]){
+    assert.ok(Number.isNaN(fieldExpression(bad,5)),bad);
+  }
+});
 
 test('range progress handles negative origins, fractions and endpoints',()=>{
   assert.equal(rangePercent(0,-4,4),50);assert.equal(rangePercent(-3,-4,4),12.5);

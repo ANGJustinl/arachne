@@ -33,7 +33,7 @@ export function setupRangeControls(root=document){
   const supported=input=>input.type==='range'?!input.hasAttribute('data-native-range'):numeric(input);
   function sync(input){
     if(!supported(input))return;
-    const fill=numeric(input)&&(input.min===''||input.max==='')?0:rangePercent(input.value,input.min===''?0:input.min,input.max===''?100:input.max);
+    const fill=numeric(input)&&(input.min===''||input.max==='')?0:rangePercent(input.value,input.min===''?0:input.min,input.dataset.scrubDisplayMax??(input.max===''?100:input.max));
     const value=Number(fill.toFixed(4))+'%';
     if(input.style.getPropertyValue('--range-fill')!==value)input.style.setProperty('--range-fill',value);
     const presentation=inputs.get(input);
@@ -56,7 +56,7 @@ export function setupRangeControls(root=document){
       if(number)input.dataset.scrubNumber='';
       const field=input.parentElement?.classList.contains('workspace-range-field')?input.parentElement:document.createElement('span');
       field.classList.add('workspace-range-field');field.dataset.kind=number?'number':'range';
-      field.title=[input.title,'拖动调整，Shift 精调，Ctrl 吸附','双击或 F2 输入，Esc 取消',
+      field.title=[input.title,'拖动调整，Shift 精调，Ctrl 吸附','双击或 F2 输入数值或算式，如 x/2，Esc 取消',
         fieldDefault(input)!==null?'Backspace 恢复默认值':''].filter(Boolean).join('\n');
       const sibling=input.nextElementSibling;
       let readout=number?null:sibling?.matches('output,#zoom-label,.workspace-range-value')?sibling:input.closest('.vp-setting')?.querySelector('output');

@@ -176,6 +176,8 @@ mod render_preferences;
 mod desktop_preferences;
 #[path = "../../animation.rs"]
 mod animation;
+#[path = "../../numeric_expression.rs"]
+mod numeric_expression;
 mod render_project;
 mod render_texture_atlas;
 mod texture_pages;

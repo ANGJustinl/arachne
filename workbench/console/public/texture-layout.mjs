@@ -35,6 +35,13 @@ export function tileFiles(files){
     seen.add(n);return n;
   });
 }
+// Vertices can lie on the far edge of the last valid tile, unlike samples.
+// glTF V runs downwards. The last row ends at tile 1999 (column 8).
+export function validUVVertex(u,v,tiled,epsilon=0){
+  if(!Number.isFinite(u)||!Number.isFinite(v)||u< -epsilon||v>1+epsilon)return false;
+  if(!tiled)return u<=1+epsilon&&v>=-epsilon;
+  return u<=10+epsilon&&v>=-99-epsilon&&(u<=9+epsilon||v>=-98-epsilon);
+}
 export function udimAt(u,v){
   // glTF texture coordinates start at the top left of the first tile.
   const x=Math.floor(u),y=Math.floor(1-v);

@@ -1,5 +1,6 @@
 // The worker reads only the active material. Keep glTF's top-left convention
 // throughout the round trip. The editor converts V for display and input.
+import {validUVVertex} from './public/texture-layout.mjs';
 import {rows,writer,triangles,worldMatrix} from './mesh-glb.mjs';
 import {uvMeshTopology,uvAtlas,inspectUV} from './public/uv-selection-geometry.mjs';
 import {Vector3} from 'three';
@@ -52,7 +53,9 @@ export function analyzeUVLayout(file,name){
   }));
 }
 
-export function planUVEdit(file,{material,changes}){
+export function planUVEdit(file,{material,changes,udim,keepPaint}){
+  // Paint transfer still uses a single 0–1 atlas.
+  const tiled=udim===true&&keepPaint!==true;
   const targets=new Map(parts(file,material).map(item=>[item.node+':'+item.primitive,item.part]));
   if(!Array.isArray(changes)||!changes.length)throw Error('请选择要调整的 UV');
   return changes.map(({node,primitive,points})=>{
@@ -61,8 +64,11 @@ export function planUVEdit(file,{material,changes}){
     const {rows,vertices,corners,uv}=topology(file,part),edits=new Map();
     if(!Array.isArray(points)||!points.length||points.length>vertices.length)throw Error('UV 选区无效');
     for(const [id,u,v] of points){
-      if(!Number.isSafeInteger(id)||!vertices[id]||edits.has(id)||![u,v].every(n=>Number.isFinite(n)&&n>=0&&n<=1))
-        throw Error('请将 UV 保持在 0–1 贴图范围内');
+      if(!Number.isSafeInteger(id)||!vertices[id]||edits.has(id))throw Error('UV 选区无效');
+      if(!validUVVertex(u,v,tiled))
+        throw Error(tiled?'UV 超出 UDIM 贴图范围':'请将 UV 保持在 0–1 贴图范围内');
+      if(keepPaint===true&&!validUVVertex(...vertices[id],false))
+        throw Error('跨瓦片移动 UV 请先关闭“移动 UV 时保持涂装”');
       edits.set(id,[Math.fround(u),Math.fround(v)]);
     }
     const offsets=[];

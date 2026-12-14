@@ -1,5 +1,18 @@
 //! Shared numeric control calculations. The browser owns the input and its events.
 
+/// # Safety
+/// The caller supplies a readable UTF-8 buffer of `length` bytes.
+#[no_mangle]
+pub unsafe extern "C" fn workspace_expression(ptr: *const u8, length: usize, current: f64) -> f64 {
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, length) };
+    std::str::from_utf8(bytes)
+        .ok()
+        .and_then(crate::numeric_expression::Program::compile)
+        // A field has no animation context. Referencing frame/time fails closed.
+        .and_then(|program| program.eval(current, f64::NAN, f64::NAN))
+        .unwrap_or(f64::NAN)
+}
+
 fn clamp(value: f64, low: f64, high: f64) -> f64 {
     if value.is_nan() || low.is_nan() || high.is_nan() {
         return f64::NAN;

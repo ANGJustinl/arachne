@@ -1,3 +1,4 @@
+import {validUVVertex} from './texture-layout.mjs';
 import {transformUVPairs,uvSelectionLink} from './uv-selection-geometry.mjs';
 
 export function uvTopology(layout){
@@ -89,7 +90,7 @@ export function uvBounds(points,ids){
   return {center:[(left+right)/2,(top+bottom)/2],width:right-left,height:bottom-top};
 }
 
-export function uvTransform(mesh,selection){
+export function uvTransform(mesh,selection,udim=false){
   const ids=[...selection],pairs=new Float64Array(ids.length*2);
   ids.forEach((id,i)=>pairs.set(mesh.points[id],i*2));
   const {center}=uvBounds(mesh.points,ids);
@@ -100,11 +101,14 @@ export function uvTransform(mesh,selection){
     let valid=true;
     ids.forEach((id,i)=>{
       const u=result[i*2],v=result[i*2+1];
-      if(!(u>=-1e-8&&v>=-1e-8&&u<=1+1e-8&&v<=1+1e-8))valid=false;
+      if(!validUVVertex(u,v,udim,1e-8))valid=false;
       mesh.points[id]=[u,v];
     });
     return valid;
   }
+  // Remove transform roundoff at tile edges without folding a whole UDIM
+  // coordinate back into the base tile.
+  const edge=n=>Math.abs(n-Math.round(n))<=1e-8?Math.round(n):n;
   function changes(){
     const updates=[];
     let base=0;
@@ -113,7 +117,7 @@ export function uvTransform(mesh,selection){
       vertices.forEach(([x,y],i)=>{
         const [u,v]=mesh.points[base+i];
         if(Math.abs(u-x)>1e-8||Math.abs(v-y)>1e-8)
-          points.push([i,Math.max(0,Math.min(1,u)),Math.max(0,Math.min(1,v))]);
+          points.push([i,edge(u),edge(v)]);
       });
       if(points.length)updates.push({node,primitive,points});
       base+=vertices.length;

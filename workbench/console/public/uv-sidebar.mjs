@@ -24,6 +24,7 @@ export function createUVSidebar({resolution,pages,options,cursor,button,make,tog
   };
   const check=(parent,key,title)=>{
     const input=field(parent,title,{type:'checkbox'},()=>toggle(key));
+    if(key==='keepPaint')input.title='仅支持 0–1 范围内的涂装转移，跨瓦片移动前请关闭';
     toggles.push([input,key]);
   };
   const unit=()=>options.pixelUnits?resolution():1;
@@ -96,7 +97,10 @@ export function createUVSidebar({resolution,pages,options,cursor,button,make,tog
     summary.textContent=bounds?'已选 '+vertices.size+' 个顶点':'未选择 UV';
     const values=bounds?[bounds.center[0],1-bounds.center[1],bounds.width,bounds.height]:[];
     inputs.forEach((input,i)=>{
-      input.max=String(unit());input.disabled=!ready||!bounds||(i>=2&&!values[i]);
+      input.max=String(unit()*(options.keepPaint?1:i%2?100:10));
+      input.dataset.scrubSpeed=options.pixelUnits?'1':'.01';
+      input.dataset.scrubDisplayMax=String(unit()*Math.max(1,Math.ceil(values[i]??1)));
+      input.disabled=!ready||!bounds||(i>=2&&!values[i]);
       show(input,values[i]);
     });
     for(const b of reflect.children)b.disabled=!ready||!bounds;

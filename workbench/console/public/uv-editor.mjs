@@ -1,4 +1,4 @@
-import {textureLayout} from './texture-layout.mjs';
+import {textureLayout,validUVVertex} from './texture-layout.mjs';
 import {uvTexturePages} from './uv-texture-pages.mjs';
 import {createEditorSidebar} from './editor-sidebar.mjs';
 import {createUVSidebar} from './uv-sidebar.mjs';
@@ -309,7 +309,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     if(!vertices.size||pending||transform||bridge.busy())return;
     if(!options.overlay)toggle('overlay');
     focus();
-    const edit=uvTransform(mesh,vertices),pivot=options.cursorPivot?cursor:edit.center;
+    const edit=uvTransform(mesh,vertices,!options.keepPaint),pivot=options.cursorPivot?cursor:edit.center;
     const start=point??[pivot[0]+.15,pivot[1]];
     transform={kind,edit,pivot,start,valid:true,origin:project.origin(),axis:'',entry:'',pixels:!!options.pixelUnits};
     message='移动鼠标或输入数值，'+(kind==='rotate'?'角度':kind==='move'?'X / Y 限轴，P 切换像素':'X / Y 限轴')+'，Enter 确认，Esc 取消';refresh();
@@ -366,14 +366,14 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     if(!transform)return;
     const {edit,origin,valid}=transform;
     if(!valid&&transform.entry)return;
-    if(!valid){cancel();message='已取消，UV 超出 0–1 贴图范围';refresh();return;}
+    if(!valid){cancel();message=options.keepPaint?'保持涂装时，UV 需在 0–1 贴图范围内':'已取消，UV 超出 UDIM 贴图范围';refresh();return;}
     transform=null;drag=null;message='';
     const changes=edit.changes();
     if(!changes.length){edit.restore();refresh();return;}
     const original=mesh;
     restore={ids:[...selected],mode,name:material()};pending=true;refresh();
     try{
-      await bridge.editMesh(origin,{operation:{type:'uvEdit',material:material(),changes,keepPaint:!!options.keepPaint}});
+      await bridge.editMesh(origin,{operation:{type:'uvEdit',material:material(),changes,udim:!options.keepPaint,keepPaint:!!options.keepPaint}});
     }catch(error){
       if(original===mesh){edit.restore();message=error.message;}
       if(rethrow)throw error;
@@ -388,7 +388,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
   function arrange(){
     if(!mesh||!vertices.size||pending||transform||drag||bridge.busy())return;
     if(!options.overlay)toggle('overlay');
-    const original=mesh,origin=project.origin(),edit=uvTransform(mesh,vertices);
+    const original=mesh,origin=project.origin(),edit=uvTransform(mesh,vertices,!options.keepPaint);
     const groups=mode===3?[...selected].map(i=>mesh.groups[3][i]):[...vertices].map(i=>[i]);
     if(mode!==3&&mode!==0&&mode!==1){ctx.error(Error('请切换为岛、顶点或边选择模式'));return;}
     const bounds=groups.map(ids=>{
@@ -412,8 +412,8 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
             continue;
           }
           const value=mesh.points[id][axis]+moves[k];
-          if(value< -1e-8||value>1+1e-8)throw Error('超出贴图范围，请调整参照或间距');
           mesh.points[id][axis]=value;moved.set(id,moves[k]);
+          if(!validUVVertex(...mesh.points[id],!options.keepPaint,1e-8))throw Error('超出贴图范围，请调整参照或间距');
         }
         if(related.some(t=>Math.abs(area(t.ids))<1e-12))throw Error('会将面压成直线，请减少选中的顶点');
         schedule();
