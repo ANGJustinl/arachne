@@ -1,0 +1,53 @@
+name: Windows live stable update
+run-name: Windows 0.2.0 to ${{ inputs.target }} via Update Center
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Expected version served by the public stable channel
+        required: true
+        type: string
+        default: '0.2.5'
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install Playwright driver
+        working-directory: workbench/console
+        run: npm ci --ignore-scripts --omit=dev
+      - name: Install the original 0.2.0 release
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'setup.exe'
+          $app = Join-Path $env:RUNNER_TEMP '阿拉克涅 稳定版'
+          $url = 'https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64-setup.exe'
+          curl.exe --fail --location --retry 3 --silent --show-error --output $setup $url
+          if ($LASTEXITCODE) { throw 'Failed to download the published installer' }
+          $hash = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          if ($hash -ne 'dc2c797d0ecd90e23c9b87eb354c10e2fd8d9c596bf6caaed4a18c60218dc1b0') { throw 'Installer hash mismatch' }
+          Write-Host "Verified 0.2.0 installer SHA256 $hash"
+          $install = Start-Process -FilePath $setup -ArgumentList "/S /D=$app" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Install failed: $($install.ExitCode)" }
+          "ARACHNE_INSTALL=$app" >> $env:GITHUB_ENV
+      - name: Update over HTTPS and reopen the installed application twice
+        env:
+          EXPECTED_VERSION: ${{ inputs.target }}
+        run: node .github/scripts/windows-live-update.mjs
+      - name: Keep desktop screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-live-update
+          path: ${{ runner.temp }}/live-update-evidence
+          if-no-files-found: warn
+          retention-days: 14
