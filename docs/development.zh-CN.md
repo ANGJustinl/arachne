@@ -1,0 +1,52 @@
+# 从源码启动
+
+[返回首页](../README.md)　[English](development.en.md)
+
+当前源码版本为 **0.2.0**。浏览器版连接本机服务，桌面版支持 Apple Silicon Mac 和 Windows x64。[源码 ZIP](https://github.com/AvroraCL/arachne/archive/refs/heads/main.zip) · [Mac 打包说明](../WORKBENCH.zh-CN.md#构建-mac-应用) · [Windows 打包说明](../WORKBENCH.zh-CN.md#windows-x64-桌面版)
+
+在仓库根目录执行以下命令：
+
+### Apple Silicon macOS
+
+需要 macOS 14+、Node.js 24+、当前稳定版 Rust（含 Cargo）和 Xcode Command Line Tools。
+
+```sh
+npm --prefix workbench/console ci
+cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native
+npm start
+```
+
+### Windows x64
+
+安装 Node.js 24+、稳定版 Rust MSVC 工具链与 Visual Studio C++ 生成工具，在 PowerShell 中运行：
+
+```powershell
+npm.cmd run setup:win
+npm.cmd run start:win
+```
+
+启动后打开[本机工作台](http://127.0.0.1:8766/)，选择「文件 → 打开工程文件」，载入示例 `.arcd` 或工程 ZIP。
+
+在新终端中运行第一条命令，为正式出图安装 Chromium。要在正式出图时使用 OIDN，再运行第二条命令，并在「渲染属性 → 渲染采样」中单独开启降噪。
+
+```sh
+npm --prefix workbench/console exec -- playwright-core install --only-shell chromium
+npm --prefix workbench/console run install:oidn
+```
+
+## 批量预览材质
+
+打开 [M-01](../examples/m01/) 后，先查询工程列表，把第二条命令中的 `ID` 换成该副本的工程 ID。以下命令从仓库根目录运行。Windows 用户可将程序路径换为 `.\workbench\console\arachne.exe`。
+
+```sh
+./workbench/console/arachne --data-dir workbench/console/data project list --json
+./workbench/console/arachne --data-dir workbench/console/data material preview --project ID --all-slots --channel all --size 256 --output m01-preview
+```
+
+命令会新建 `m01-preview`，按材质分目录保存 **8 套 × 8 通道，共 64 张 PNG**。`previews.json` 记录修订号、材质名和图片路径。只想对比机身和护套时，把 `--all-slots` 换成 `--slot Porcelain --slot Signal`。再次运行请换一个新目录，已有文件不会被覆盖。
+
+**M-01 本机实测** · 在 Apple Silicon Mac 上用仓库中的工程包测试，每轮打开新副本，预热一次后测量 5 轮。离线导出全部 64 张 256 × 256 预览图的中位耗时为 **86 毫秒**，不含打开工程和核对图片的时间。各轮图片逐张校验一致。耗时会随硬件、模型和材质变化。
+
+按[测速说明](cli-modeling.md#对比命令行耗时)运行 `project_bench`，使用参数 `--archive ../../../examples/m01/M-01.arcd --all-slots --runs 5`。
+
+[更多命令与返工示例](cli-modeling.md) · [撤销、重做与保存](cli-modeling.md#撤销重做与保存)

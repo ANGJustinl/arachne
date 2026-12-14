@@ -1,0 +1,49 @@
+# 功能与快捷键
+
+[返回首页](../README.md)　[English](features.en.md)
+
+## 0.2.0 新功能
+
+[发布说明](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)　[使用手册](https://avroracl.github.io/arachne/#s5)
+
+| 想做什么 | 在工作台里怎么做 |
+| --- | --- |
+| 新建工程 | 从[六种模板](https://avroracl.github.io/arachne/workspace.html#s1)直接开始，首次手动保存时再命名。 |
+| 快速找到常用命令 | 按 `F3` 用中文或英文搜索，右键点击结果加入收藏。按 `Q` 查看当前可用的收藏。 |
+| 精确调整参数 | 双击可拖动的数值框，或聚焦后按 `F2`。输入 `x/2` 将当前值减半，输入 `(12+8)*3` 得到 60。`Enter` 确认，`Esc` 取消。 |
+| 将 UV 岛上移一格 | 选中岛，按 `N` 展开侧栏。关闭「像素坐标」和「移动 UV 时保持涂装」，在「中心 V」输入 `x+1`。例如 `0.853773+1` 得到 `1.853773`。 |
+| 制作展示动画 | 在「动画」中选择「创建 360° 转台」，或为摄像机、物体、灯光和材质[设置关键帧](https://avroracl.github.io/arachne/workspace.html#s6)。 |
+| 让智能体演示操作 | 运行 `arachne ui guide --json` 读取[教学模式手册](https://avroracl.github.io/arachne/teaching.html)和示例。用工程副本回放[笔触与拖拽](../examples/ui/m01-gestures.json)，同一份脚本可用于测试或录制视频。 |
+
+跨瓦片移动只改变 UV 坐标。手动移动时，「保持涂装」仅支持 0–1 范围内的贴图转移。
+
+## 一件作品，从造型到交付
+
+- **建模与场景。** 从基础体、SVG 轮廓或 GLB 起步。用挤出、倒角、环切、阵列和布尔工具修改网格。右键可切换平滑、平直或自动平滑渲染。按毫米移动，用顶点、边或面吸附对齐。用[切刀与融并](https://avroracl.github.io/arachne/model.html#s9)、[滑移与比例编辑](https://avroracl.github.io/arachne/model.html#s10)调整局部造型。
+- **UV 编辑。** 在模型和 UV 之间[同步选择](https://avroracl.github.io/arachne/uv.html#s7)，检查拉伸、重叠与纹素密度。自动展开或打包前可预览布局，也可只重排选中的岛。应用后，已有贴图、蒙版和笔触会随模型表面重新定位。[查看 M-01 校正前后实图](https://avroracl.github.io/arachne/uv.html#s5)
+- **材质与绘制。** 给单个面指定材质，在[不同纹理集](https://avroracl.github.io/arachne/materials.html#s13)独立绘制、贴花和编辑蒙版。用锚点让磨损跟随编号位置，用[参数化图形](https://avroracl.github.io/arachne/materials.html#s12)控制边框尺寸和线宽。二维画布支持[单独编辑 RGBA 通道](https://avroracl.github.io/arachne/drawing.html#s4)，也能把分层图像绑定到材质通道。
+- **多瓦片绘制与导出。** 在实时材质视口用一笔跨越多个 [UDIM 瓦片](https://avroracl.github.io/arachne/materials.html#s1)，整笔撤销。实时预览最高 4K，已登记的 GLB 模型可按通道烘焙最高 8K 的 PNG。多瓦片贴图可打包导出为 ZIP。路径追踪和 GLB 导出暂不包含瓦片覆盖。
+- **动画。** 在摄影表中移动关键帧，用曲线编辑器调整节奏。支持骨骼绑定、权重绘制、形态键、动作混合和多轨音频。可导出支持断点续渲的 PNG 序列，或按浏览器编码能力导出 MP4、WebM。
+- **相机与出图。** 在取景框下方切换机位、选择构图参考线、调整输出分辨率。开启视口降噪后，保持镜头静止。达到设定的起始采样数时，OIDN 就会开始降噪，采样继续进行。WebGPU 不可用时改用普通降噪。支持导出 PNG、线性 OpenEXR 和 GLB。
+- **Rust 命令行。** 查询部件、测量可印面、配对左右标识、修改材质、批量预览或另存工程。工作台关闭后也能查看历史、撤销和重做。写入时可指定工程修订号，避免覆盖别人的修改。
+
+<details>
+<summary><strong>工作区与编辑器快捷键</strong></summary>
+
+| 场景 | 快捷操作 | 说明 |
+| --- | --- | --- |
+| 切换工作区 | `Ctrl + PageUp` / `Ctrl + PageDown` | 上一个 / 下一个工作区 |
+| 数值调节 | 拖动时按 `Shift` / `Ctrl` | 精调 / 步进吸附。悬停时按 `Backspace` 可恢复有默认值的参数 |
+| 动画时间轴 | `I` / `空格` / `Home` | 插入关键帧 / 播放或暂停 / 显示全部帧 |
+| 3D 视口浏览 | `中键` / `Shift + 中键` / `滚轮` | 旋转视角 / 平移 / 缩放 |
+| 材质扫光检查 | `Shift + 右键拖动` | 实时旋转视口环境光（HDRI），检查高光与粗糙度 |
+| 笔刷实时调节 | `Ctrl + 右键拖动`（或 `[` / `]`） | 左右拖动调笔刷半径、上下拖动调硬度；`X` 切换蒙版黑白 |
+| 单通道检查 | `C` / `M` | 循环查看颜色、粗糙度、金属度、法线等单通道 / 返回完整材质 |
+| 材质图层栈 | `Alt + 点击` 通道开关 / 眼睛 / 蒙版 | 独选单通道 / 独显图层 / 单独查看蒙版灰度；`Delete` 按焦点删效果、蒙版或图层 |
+| UV 编辑器 | `U` / `Ctrl + P`（Mac 用 `⌘ + P`） / `N` | 自动展开 / 自动打包 / 开合右侧栏 |
+| 命令与选择 | `F3` / `Shift + G` | 搜索当前命令 / 选择同材质物体或面 |
+| 物体编辑 | `Shift + D` / `Ctrl + J` / `P` | 复制 / 合并 / 分离 |
+| 网格编辑 | `F` / `Ctrl + E` / `Alt + N` | 封口 / 边菜单 / 法线 |
+| 建模与场景 | `Tab` / `G` `R` `S` / `Shift + A` | 切换物体与编辑模式 / 移动旋转缩放 / 添加网格、灯光与摄像机 |
+
+</details>
