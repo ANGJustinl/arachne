@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="workbench/console/public/arachne-icon.png" alt="Arachne" width="88" height="88">
+<img src="docs/images/arachne-banner.jpg" alt="使用阿拉克涅绘制的海报，代码碎片与丝线串起大理石头像、瓷瓶和金马。" width="100%">
 
 # 阿拉克涅 · Arachne
 

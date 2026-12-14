@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="workbench/console/public/arachne-icon.png" alt="Arachne" width="88" height="88">
+<img src="docs/images/arachne-banner.jpg" alt="Made with Arachne. Fragments of code and threads connect a marble bust, a porcelain vase and a golden horse." width="100%">
 
 # Arachne
 
