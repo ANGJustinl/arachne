@@ -8,7 +8,7 @@ i{flex:1}
 button,select,input{color:inherit;font:inherit;min-height:26px;border:0;border-radius:5px;background:#39393b;padding:3px 9px;min-width:0}
 button{cursor:pointer;white-space:nowrap}
 button:disabled{opacity:.38;cursor:default}
-button:not(:disabled):hover{background:#4c4d50}
+button:not(:disabled,.clip):hover{background:#4c4d50}
 :focus-visible{outline:2px solid #75aaf5;outline-offset:-2px}
 button.primary,button.active,button.primary:hover{background:var(--blue);color:white}
 #preview{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#141414;padding:10px}
@@ -41,12 +41,15 @@ nav #frame{background:#3b3b3b}
 #timeline{min-height:100%;position:relative;touch-action:none;cursor:crosshair;user-select:none;background:repeating-linear-gradient(90deg,transparent 0 59px,#ffffff08 59px 60px)}
 #ruler{height:23px;background:#2c2c2c;position:relative;font:11px/22px var(--ui-font);color:#bec1c8;overflow:hidden}
 #ruler span{position:absolute;padding-left:5px;white-space:nowrap;box-shadow:inset 1px 0 #646568}
-#tracks{padding:3px 0;overflow:hidden}
-#tracks canvas{display:block;width:100%;height:39px;background:#213532;margin-top:4px}
-.lane{position:relative;height:37px;margin:2px 0;overflow:hidden}
-.clip{height:100%;position:absolute;top:0;background:#344c6c;border-radius:4px;text-align:left;overflow:hidden;box-shadow:inset -2px 0 #202126;padding:0 7px 6px;text-overflow:ellipsis;font-size:12px}
-.clip b{position:absolute;bottom:-1px;color:#ffbf54;font-size:10px}
-.image .clip{background:#4f4567}
+#tracks{overflow:hidden}
+#tracks canvas{display:block;width:100%;height:39px;background:#213532}
+.lane{display:flex;position:relative;height:37px;overflow:hidden}
+.clip{height:100%;position:relative;background:#344c6c;border-radius:0;text-align:left;overflow:hidden;padding:0 0 6px;text-indent:7px;text-overflow:ellipsis;font-size:12px}
+.clip:nth-child(even){background:#3b5679}
+.clip b{position:absolute;bottom:-1px;text-indent:0;color:#ffbf54;font-size:10px}
+.image .clip{position:absolute;top:0;background:#4f4567}
+.image:where(:nth-child(even)) .clip{background:#594e73}
+.clip:not(:disabled):hover{filter:brightness(1.15)}
 .clip.selected{background:#4b74a9;color:#fff}
 .clip.muted{opacity:.45}
 #head{position:absolute;top:0;bottom:0;width:2px;background:#6fa9fa;pointer-events:none}

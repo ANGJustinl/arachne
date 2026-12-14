@@ -298,8 +298,13 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       const node=element('button',item.name,'clip');
       node.type='button';node.dataset.track='true';
       node.title=item.name+'　'+(start+1)+' – '+(end+1);
-      node.style.left=start*100/total+'%';
-      node.style.width=(end-start+1)*100/total+'%';
+      if(row.classList.contains('image')){
+        node.style.left=start*100/total+'%';
+        node.style.width=(end-start+1)*100/total+'%';
+      }else{
+        // Let adjacent shots share pixel boundaries at every zoom.
+        node.style.flex=String(end-start+1);
+      }
       node.classList.toggle('selected',item===selected);
       if(item.hidden)node.classList.add('muted');
       for(const k of item.keys){
