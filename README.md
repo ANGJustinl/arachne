@@ -2,7 +2,7 @@
 
 <img src="docs/images/arachne-banner.jpg" alt="使用阿拉克涅绘制的海报，代码碎片与丝线串起大理石头像、瓷瓶和金马。" width="100%">
 
-[下载社交分享海报的可编辑工程](examples/poster/Arachne-Social.arcd?raw=true)（.arcd，38 MB）　[图层与素材说明](examples/poster/)
+下载可编辑工程（.arcd）　[宽幅头图（3∶1，35 MB）](examples/poster/Arachne-README.arcd?raw=true)　[社交分享图（2∶1，38 MB）](examples/poster/Arachne-Social.arcd?raw=true)　[图层与素材说明](examples/poster/)
 
 # 阿拉克涅 · Arachne
 
