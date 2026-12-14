@@ -1,7 +1,7 @@
 // The Interlace composition profile uses only bundled shaders. Projects
 // supply the artwork, geometry, sampled camera tracks and editable keys.
 import * as shaders from './interlace-shaders.mjs';
-import {layout,sampleKeys,transitions} from './composition-project.mjs';
+import {layout,sampleKeys,transitions,sourceRange} from './composition-project.mjs';
 
 const plates=['mark','brand','art','print','construct','arch','pop','rome','hands','machine','horse','title'];
 const maps=['normal0','normal1','normal2','paint','marble'];
@@ -194,15 +194,15 @@ export async function interlaceRenderer(assets){
       resize(w,h,quality?Math.min(4,maxSamples):0);
       const list=layout(project),index=list.findIndex(t=>frame<=t.end);
       const values=entry=>floats(assets['motion'+entry.shot.mode]);
-      const position=entry=>entry.shot.start-entry.shot.first+(frame-entry.start)*entry.rate;
+      const position=entry=>sourceRange(entry.shot)[0]-entry.shot.first+(frame-entry.start)*entry.rate;
       const active=[list[index]];
       let progress;
       for(const i of [index,index+1]){
         if(!list[i]||!i)continue;
         const next=list[i],prev=list[i-1],style=next.shot.transition;
         if(style==='cut')continue;
-        const before=style==='original'?Math.round((next.shot.start-next.shot.first)/next.rate):15;
-        const after=style==='original'?Math.max(0,Math.round((values(prev).length/40-1-prev.shot.end+prev.shot.first)/prev.rate)):15;
+        const before=style==='original'?Math.round((sourceRange(next.shot)[0]-next.shot.first)/next.rate):15;
+        const after=style==='original'?Math.max(0,Math.round((values(prev).length/40-sourceRange(prev.shot)[1]+prev.shot.first)/prev.rate)):15;
         const from=next.start-Math.min(before,Math.floor(prev.shot.duration/2));
         const until=next.start+Math.min(after,Math.floor(next.shot.duration/2));
         if(frame>=from&&frame<until){

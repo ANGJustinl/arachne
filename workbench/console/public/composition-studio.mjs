@@ -1,4 +1,5 @@
-import {duration,layout,sceneSample,sceneShot,parameters,sampleKeys,transitions,validateComposition} from './composition-project.mjs';
+import {duration,layout,sceneSample,sceneShot,sourceRange,localTime,parameters,sampleKeys,transitions,validateComposition} from './composition-project.mjs';
+import {activeItem,retime,writeKey,fitLayers,releaseImage,splitItem,trimItem,trimLimits,snapEdge,itemLength} from './composition-edit.mjs';
 import {createComposition} from './composition-engine.mjs';
 
 const element=(tag,text,cls)=>{
@@ -16,6 +17,9 @@ const sourceLabels={print:'版画',hands:'手部序列图',machine:'织机序列
 
 const sheet=`<div id="sheet">
         <nav><button id="addScene">＋ 三维场景</button><button id="addText">＋ 文字</button><button id="addImage">＋ 图片</button><button id="sound">配乐</button>
+          <button id="splitClip" title="在播放头处分割 (K)">分割</button>
+          <button id="snap" title="吸附到播放头、片段边界和关键帧，按住 Shift 暂停吸附">吸附</button>
+          <button id="ripple" title="调整镜头长度或移除镜头时，后续字幕和图片同步移动">波纹</button>
           <i></i><button id="first" title="起始帧">|◀</button><button id="prev" title="上一帧">◀</button>
           <button id="play" aria-label="播放或暂停">▶</button><button id="next" title="下一帧">▶</button>
           <input type="number" id="frame" min="1" aria-label="当前帧"><span id="time"></span><i></i>
@@ -38,13 +42,20 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
   canvas.width=960;canvas.height=540;
   let frame=clamp(initialFrame,0,duration(p)-1),selected=layout(p).find(s=>frame<=s.end)?.shot??p.layers[0];
   let tab='edit',panel,renderPending=false,busy=false,playing=false,raf,cancel=false,disposed=false;
+  let snapping=true,ripple=true,drag=null;
+  const outputSettings={type:'mp4',start:1,end:null,bitrate:p.profile==='interlace'?40000000:22000000};
   const status=text=>{
     for(const {kind,$,ctx} of views){
       if(kind==='sequence')$('film-status').textContent=text;
       if(kind==='composite')ctx.title.textContent=text;
     }
   };
-  const playIcon=()=>{for(const {kind,$} of views)if(kind==='sequence')$('play').textContent=playing?'Ⅱ':'▶';};
+  const playIcon=()=>{
+    for(const {kind,$,root} of views){
+      if(kind==='sequence')$('play').textContent=playing?'Ⅱ':'▶';
+      if(kind==='motion')root.querySelector('section').inert=playing;
+    }
+  };
   const selection=()=>[p.shots.indexOf(selected),p.layers.indexOf(selected)];
   const snapshot=()=>({project:structuredClone(p),selection:selection(),frame,assets:{...assets}});
   const isShot=()=>p.shots.includes(selected);
@@ -88,7 +99,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
   }
   function stopAt(n){
     stop();frame=clamp(Math.round(n),0,duration(p)-1);
-    if(tab==='edit'&&(!selected||isShot()))selected=layout(p).find(s=>frame<=s.end)?.shot;
+    selected=activeItem(p,frame,selected);
     render();
   }
   // Scrubbing coalesces to the newest request. Exports wait for this single
@@ -118,6 +129,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     for(const {kind,$} of views){
       if(kind==='sequence'){
         $('frame').value=frame+1;
+        $('splitClip').disabled=!selected||local()===0;
         $('time').textContent=(frame/p.fps).toFixed(2)+' / '+(duration(p)/p.fps).toFixed(2)+' s';
         $('head').style.left=100*frame/duration(p)+'%';
       }
@@ -125,6 +137,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     requestPreview();
   }
   function render(){
+    selected=activeItem(p,frame,selected);
     for(const {kind,$,root} of views){
       if(kind==='motion'){
         panel=root.querySelector('section');
@@ -132,7 +145,11 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
         for(const k of ['edit','sources','settings'])$(k).classList.toggle('active',k===tab);
         panel.replaceChildren();inspector();panel.scrollTop=top;
       }else if(kind==='sequence'){
-        $('frame').max=duration(p);timeline($);
+        $('frame').max=duration(p);
+        for(const [id,on] of [['snap',snapping],['ripple',ripple]]){
+          $(id).classList.toggle('active',on);$(id).setAttribute('aria-pressed',String(on));
+        }
+        timeline($);
         $('hint').textContent=p.shots.length+' 个镜头　'+p.layers.length+' 个叠加层';
       }
     }
@@ -156,11 +173,14 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     frame=state.frame;
     await syncResources(old.project,old.assets);
   }
-  async function change(fn){
+  async function change(fn,cut=Infinity){
     stop();busy=true;
     const old=snapshot();
     try{
-      fn();validateComposition(p,assets);
+      fn();
+      const previous=duration(old.project);
+      if(duration(p)!==previous)fitLayers(p,previous,ripple?cut:Infinity);
+      validateComposition(p,assets);
       await syncResources(old.project,old.assets);
       const mediaChanged=Object.keys({...old.assets,...assets}).some(k=>old.assets[k]!==assets[k]);
       await write(p,assets,mediaChanged);
@@ -201,31 +221,35 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
   }
   const imageTypes='image/png,image/jpeg,image/webp';
   function insert(values){
-    const pos=local(),keys=selected.keys;
-    const key=keys.find(k=>k.frame===pos);
-    if(key)Object.assign(key,values);
-    else{keys.push({frame:pos,...values});keys.sort((a,b)=>a.frame-b.frame);}
+    if(!selected||selected!==activeItem(p,frame,selected))throw Error('请先选择当前帧的片段');
+    writeKey(selected,local(),values);
   }
-  function retime(item,v){
+  function changeLength(item,v){
     const start=startOf(item);
-    for(const k of item.keys)k.frame=Math.round(k.frame*(v-1)/Math.max(1,item.duration-1));
-    item.keys=item.keys.filter((k,i,a)=>!i||k.frame!==a[i-1].frame);
-    item.duration=v;
-    frame=clamp(frame,start,start+v-1);
+    return change(()=>{
+      retime(item,v);frame=clamp(frame,start,start+v-1);
+    },start+item.duration);
+  }
+  function split(){
+    if(!selected)return;
+    return change(()=>{selected=splitItem(p,selected,local());tab='edit';});
   }
   function inspector(){
     const item=selected;
     if(tab==='output'){
       group('导出动画');
-      let type='mp4',start=1,end=duration(p),bitrate=p.profile==='interlace'?40000000:22000000;
-      const format=select('格式',['MP4','WebM','PNG 序列'],['mp4','webm','png'],type,v=>type=v);
+      const settings=outputSettings,total=duration(p);
+      const end=Math.min(settings.end??total,total),start=Math.min(settings.start,total);
+      const {type,bitrate}=settings;
+      const format=select('格式',['MP4','WebM','PNG 序列'],['mp4','webm','png'],type,v=>settings.type=v);
       const quality=select('视频码率',['节省空间 12 Mbps','标准 22 Mbps','精细纹理 40 Mbps'],
-        [12000000,22000000,40000000],bitrate,v=>bitrate=Number(v));
-      format.addEventListener('change',()=>quality.disabled=type==='png');
-      input('开始帧',start,v=>start=v,'number',1,end);
-      input('结束帧',end,v=>end=v,'number',1,end);
+        [12000000,22000000,40000000],bitrate,v=>settings.bitrate=Number(v));
+      quality.disabled=type==='png';
+      format.addEventListener('change',()=>quality.disabled=settings.type==='png');
+      input('开始帧',start,v=>settings.start=v,'number',1,total);
+      input('结束帧',end,v=>settings.end=v===total?null:v,'number',1,total);
       panel.append(element('p',p.width+' × '+p.height+'　'+p.fps+' fps'));
-      actionRow(button('返回',()=>{tab='edit';render();}),button('开始导出',()=>output(type,start-1,end-1,bitrate),'primary'));
+      actionRow(button('返回',()=>{tab='edit';render();}),button('开始导出',()=>output(settings.type,Math.min(settings.start,total)-1,Math.min(settings.end??total,total)-1,settings.bitrate),'primary'));
       return;
     }
     if(tab==='settings'){
@@ -253,7 +277,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
         if(assets[k])field(name,button('替换',()=>choose(imageTypes,b=>change(()=>assets[k]=b))));
       }
       for(const l of p.layers)if(l.asset)field(l.name,button('替换',()=>choose(imageTypes,b=>change(()=>{
-        const old=l.asset;l.asset='img_'+crypto.randomUUID();assets[l.asset]=b;delete assets[old];
+        const old=l.asset;l.asset='img_'+crypto.randomUUID();assets[l.asset]=b;releaseImage(p,assets,old);
       }))));
       if(!panel.querySelector('label'))panel.append(element('p','使用时间轴上方的「＋ 图片」添加素材。'));
       if(assets.credits){
@@ -278,10 +302,10 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       button('移除',()=>change(()=>{
         if(shot&&!item.scene&&items.length===1)throw Error('至少保留一个镜头');
         items.splice(index,1);selected=items[Math.min(index,items.length-1)]??p.shots[0];
-        if(item.asset)delete assets[item.asset];
-      })));
+        releaseImage(p,assets,item.asset);
+      },shot?startOf(item)+item.duration:Infinity)));
     if(shot){
-      input('时长（帧）',item.duration,v=>change(()=>retime(item,v)),'number',1,100000);
+      input('时长（帧）',item.duration,v=>changeLength(item,v),'number',1,100000);
       if(item.scene){
         const paint=documentState().paint;
         const cameras=[['','跟随动画'],['fit','适配模型'],...(paint.renderCamera?[['main','渲染相机']]:[]),
@@ -290,11 +314,18 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
         select('机位',cameras.map(c=>c[1]),cameras.map(c=>c[0]),item.bookmark,v=>change(()=>item.bookmark=v));
         const source=paint.animation;
         if(source){
-          input('源起始帧',item.start,v=>change(()=>item.start=v),'number',0,item.end);
-          input('源结束帧',item.end,v=>change(()=>item.end=v),'number',item.start,100000);
-          const held=item.start<source.start||item.end>source.end;
+          const [a,b]=sourceRange(item);
+          const first=Math.floor(a),last=Math.ceil(b)-1;
+          const setSource=(start,end)=>change(()=>{
+            item.start=Math.floor(start);item.end=Math.ceil(end)-1;
+            if(Number.isInteger(start)&&Number.isInteger(end))delete item.sourceRange;
+            else item.sourceRange=[start,end];
+          });
+          input('源起始帧',first,v=>setSource(v,b),'number',0,last);
+          input('源结束帧',last,v=>setSource(a,v+1),'number',first,100000);
+          const held=first<source.start||last>source.end;
           panel.append(element('p','场景 '+source.start+' – '+source.end+' 帧　'+source.fps+' fps'+(held?'　超出范围将停在首尾帧':'')));
-          actionRow(button('匹配原速',()=>change(()=>retime(item,sceneShot({...source,start:item.start,end:item.end},p.fps).duration))));
+          actionRow(button('匹配原速',()=>changeLength(item,Math.max(1,Math.round((b-a)*p.fps/source.fps)))));
         }else panel.append(element('p','静态场景'));
       }else{
         if(index)select('入场',titles,transitions,item.transition,v=>change(()=>item.transition=v));
@@ -310,16 +341,16 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
         input('文字',item.text,v=>change(()=>item.text=v));
         input('颜色',item.color,v=>change(()=>item.color=v),'color');
       }
-      input('起始帧',item.start+1,v=>change(()=>item.start=v-1),'number',1,item.end+1);
-      input('结束帧',item.end+1,v=>change(()=>item.end=v-1),'number',item.start+1,100000);
+      input('起始帧',item.start+1,v=>change(()=>{item.start=v-1;frame=Math.max(frame,item.start); }),'number',1,item.end+1);
+      input('结束帧',item.end+1,v=>change(()=>{item.end=v-1;frame=Math.min(frame,item.end); }),'number',item.start+1,duration(p));
       select('混合模式',['正常','滤色','正片叠底','叠加'],['normal','screen','multiply','overlay'],item.blend,v=>change(()=>item.blend=v));
       select('动态蒙版',['无','水平擦入','圆形展开'],['none','wipe','circle'],item.mask,v=>change(()=>item.mask=v));
     }
     const values=sampleKeys(item,local());
     group('关键帧');
-    const current=item.keys.some(k=>k.frame===local());
+    const current=item.keys.find(k=>Math.abs(localTime(item,k.frame)-local())<1e-7);
     actionRow(button(current?'◇ 删除关键帧':'◆ 插入关键帧',()=>change(()=>{
-      if(current)item.keys=item.keys.filter(k=>k.frame!==local());
+      if(current)item.keys=item.keys.filter(k=>k!==current);
       else insert(values);
     })),button(item.linear?'线性':'平滑',()=>change(()=>item.linear=!item.linear)));
     const channels=['x','y','scale','rotation','opacity'];
@@ -328,7 +359,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     if(item.mode===540)channels.push('wave');
     for(const k of channels){
       const [lo,hi]=parameters[k];
-      input(labels[k],Number(values[k].toFixed(3)),v=>change(()=>insert({...values,[k]:v})),'number',lo,hi,'any');
+      input(labels[k],Number(values[k].toFixed(3)),v=>change(()=>insert({[k]:v})),'number',lo,hi,'any');
     }
     panel.append(element('p','调整参数会在当前帧插入关键帧。位置以画幅为单位。'));
   }
@@ -356,10 +387,31 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       node.classList.toggle('selected',item===selected);
       if(item.hidden)node.classList.add('muted');
       for(const k of item.keys){
+        const pos=localTime(item,k.frame);
+        if(pos< -1e-7||pos>end-start+1e-7)continue;
         const pin=element('b','◆');
-        pin.style.left=k.frame*100/(end-start+1)+'%';node.append(pin);
+        pin.style.left='clamp(5px,'+pos*100/(end-start+1)+'%,100% - 5px)';node.append(pin);
       }
-      node.onpointerdown=e=>{if(!busy&&!e.button){selected=item;tab='edit';}};
+      for(const side of ['left','right']){
+        const handle=element('span',undefined,'trim '+side);
+        handle.title=side==='left'?'拖动裁剪开头':'拖动裁剪结尾';
+        node.append(handle);
+      }
+      node.onpointerdown=e=>{
+        if(busy||drag||e.button)return;
+        tab='edit';selected=item;
+        const handle=e.target.closest('.trim');
+        if(!handle&&!p.layers.includes(item))return;
+        e.preventDefault();e.stopPropagation();stop();
+        const line=$('timeline'),rect=line.getBoundingClientRect();
+        const left=!!handle?.classList.contains('left'),edge=!handle||left?start:end+1;
+        const limits=handle?trimLimits(p,item,left):[-start,total-end-1];
+        const marker=element('div',undefined,'cut-guide');
+        const label=element('span');marker.append(label);line.append(marker);
+        line.setPointerCapture(e.pointerId);
+        drag={line,marker,node,label,item,total,start,end,left,edge,limits,move:!handle,
+          pointer:e.pointerId,x:e.clientX,px:rect.width/total,delta:0};
+      };
       node.onclick=guard(e=>{if(!e.detail){selected=item;tab='edit';stopAt(start);}});
       row.append(node);
     }
@@ -380,11 +432,43 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       wave.title=p.sound;tracks.append(wave);
     }
   }
+  function previewTrim(e){
+    const d=drag;
+    if(!d||d.pointer!==e.pointerId)return;
+    let edge=d.edge+Math.round((e.clientX-d.x)/d.px);
+    const snap=snapping&&!e.shiftKey;
+    if(snap){
+      const tolerance=7/d.px;
+      edge=snapEdge(p,d.item,edge,frame,tolerance,d.move?itemLength(d.item):0);
+    }
+    d.delta=clamp(edge-d.edge,...d.limits);
+    d.marker.style.left=100*(d.edge+d.delta)/d.total+'%';
+    d.marker.classList.toggle('reverse',d.edge+d.delta>d.total/2);
+    const length=itemLength(d.item)+(d.move?0:d.left?-d.delta:d.delta);
+    d.label.textContent=(d.move?'起始 '+(d.start+d.delta+1):'时长 '+length)+' 帧';
+    if(d.move)d.node.style.transform='translateX('+d.delta*d.px+'px)';
+  }
+  function finishTrim(commit,event){
+    if(!drag||event&&event.pointerId!==drag.pointer)return;
+    const {line,marker,node,pointer,item,move,delta,left,start,end}=drag;
+    drag=null;marker.remove();node.style.transform='';
+    if(line.hasPointerCapture(pointer))line.releasePointerCapture(pointer);
+    if(busy||disposed)return;
+    if(!commit)return render();
+    if(!delta)return stopAt(move?Math.floor((event.clientX-line.getBoundingClientRect().left)*duration(p)/line.clientWidth):left?start:end);
+    return change(()=>{
+      if(move){item.start+=delta;item.end+=delta;}
+      else trimItem(p,item,left,delta);
+      selected=item;
+      const at=startOf(item);
+      frame=left||move?at:at+itemLength(item)-1;
+    },end+1);
+  }
   async function play(){
     if(playing){stopAt(frame);return;}
     // Do not spend the first seconds of the clip loading the scene.
     if(pending){await pending;if(disposed||playing||busy||!views.size)return;}
-    if(frame===duration(p)-1){frame=0;refreshTime();}
+    if(frame===duration(p)-1){frame=0;render();}
     const began=performance.now(),base=frame;
     playing=true;playIcon();
     engine.play(frame,began).catch(fail);
@@ -393,7 +477,10 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       try{
         const n=base+Math.floor((performance.now()-began)*p.fps/1000);
         if(n>=duration(p))return stopAt(duration(p)-1);
-        if(n!==frame){frame=n;refreshTime();}
+        if(n!==frame){
+          frame=n;
+          if(activeItem(p,frame,selected)!==selected)render();else refreshTime();
+        }
         raf=requestAnimationFrame(tick);
       }catch(e){fail(e);}
     };
@@ -407,6 +494,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     }
   }
   async function output(type,start,end,bitrate){
+    if(start>end)throw Error('开始帧不能晚于结束帧');
     stop();lock(true);cancel=false;
     const abort=element('button','停止导出');
     abort.onclick=()=>{cancel=true;};
@@ -438,11 +526,11 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     const $=id=>root.getElementById(id)??controls?.shadowRoot.getElementById(id);
     const view={kind,$,ctx,root,controls};
     views.add(view);
-    $.zoom=Number.isFinite(ctx.state.zoom)?clamp(ctx.state.zoom,1,16):1;
+    $.zoom=Number.isFinite(ctx.state.zoom)?clamp(ctx.state.zoom,.1,64):1;
     if(kind==='sequence'){
       $('addScene').hidden=p.profile!=='layers';
       function scrub(e){
-        if(busy)return;
+        if(busy||drag)return;
         const rect=$('timeline').getBoundingClientRect();
         stopAt(Math.floor((e.clientX-rect.left)*duration(p)/rect.width));
       }
@@ -458,18 +546,28 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
         $('timeline').setPointerCapture(e.pointerId);
         scrub(e);
       };
-      $('timeline').onpointermove=e=>{if($('timeline').hasPointerCapture(e.pointerId))scrub(e);};
+      $('timeline').onpointermove=e=>{
+        if(drag)return previewTrim(e);
+        if($('timeline').hasPointerCapture(e.pointerId))scrub(e);
+      };
+      $('timeline').onpointerup=guard(e=>finishTrim(true,e));
+      $('timeline').onlostpointercapture=e=>finishTrim(false,e);
+      $('timeline').onpointercancel=e=>finishTrim(false,e);
     }
     function setZoom(factor,anchor){
-      const scroll=$('scroll'),x=anchor==null?frame/duration(p):(scroll.scrollLeft+anchor)/scroll.scrollWidth;
-      $.zoom=clamp(factor,1,16);timeline($);
-      scroll.scrollLeft=scroll.scrollWidth*x-(anchor??scroll.clientWidth/2);
+      if(drag)return;
+      const scroll=$('scroll'),rect=$('timeline').getBoundingClientRect();
+      const x=anchor==null?frame/duration(p):clamp((scroll.getBoundingClientRect().left+anchor-rect.left)/rect.width,0,1);
+      $.zoom=clamp(factor,.1,64);timeline($);
+      scroll.scrollLeft=$('timeline').clientWidth*x-(anchor??scroll.clientWidth/2);
       ctx.onChange();
     }
     const actions={
       first:()=>stopAt(0),prev:()=>stopAt(frame-1),next:()=>stopAt(frame+1),play,
       plus:()=>setZoom($.zoom*1.5),minus:()=>setZoom($.zoom/1.5),fit:()=>setZoom(1),
-      addScene,
+      addScene,splitClip:split,
+      snap:()=>{snapping=!snapping;render();},
+      ripple:()=>{ripple=!ripple;render();},
       addText:()=>addLayer({name:'文字',text:'文字',color:'#ffffff'}),
       addImage:()=>choose(imageTypes,(bytes,name)=>addImage({bytes,name}))
     };
@@ -502,6 +600,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       getState:()=>kind==='sequence'?{zoom:$.zoom}:{},
       setVisible(on){if(on&&kind==='composite')refreshTime();},
       dispose(){
+        if(drag?.line===$('timeline'))finishTrim(false);
         resize.disconnect();controls?.remove();host.remove();views.delete(view);
         for(const el of tools)el.remove();
         if(kind==='composite'&&!previews().length&&!busy)engine.releaseScene();
@@ -513,13 +612,17 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     if(!views.size||e.isComposing||document.querySelector('dialog[open]'))return;
     const active=[...views].some(v=>v.ctx.root.contains(e.target)||v.ctx.root.hasAttribute('data-active-area')||v.ctx.root.matches(':hover'));
     if(!active||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+    if(drag){
+      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finishTrim(false);}
+      return;
+    }
     const target=e.composedPath()[0];
     if(target.tagName==='INPUT'&&e.key==='Enter'){
       e.preventDefault();e.stopPropagation();target.blur();return;
     }
     if(target.closest?.('input,textarea,select,[contenteditable],.area-menu,.area-editor-picker'))return;
     const fn=({Space:play,ArrowLeft:()=>stopAt(frame-1),ArrowRight:()=>stopAt(frame+1),Home:()=>stopAt(0),
-      KeyI:()=>selected&&change(()=>insert(sampleKeys(selected,local())))})[e.code];
+      KeyK:split,KeyI:()=>selected&&change(()=>insert(sampleKeys(selected,local())))})[e.code];
     if(fn){e.preventDefault();e.stopPropagation();void guard(fn)();}
   };
   window.addEventListener('keydown',onKey,true);
@@ -528,6 +631,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     addImage,
     get sourceFrame(){return sceneSample(p,frame)?.source;},
     invalidateScene(){
+      finishTrim(false);
       if(p.profile!=='layers'||!p.shots.length)return;
       stop();cancel=true;engine.releaseScene();render();
     },
@@ -542,7 +646,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       if(name)return addImage({name,bytes:assets[key]});
     },
     async restoreProject(next){
-      stop();
+      finishTrim(false);stop();
       await restore({project:next,selection:selection(),frame:Math.min(frame,duration(next)-1),assets:{...assets}});
       selected??=layout(p).find(s=>frame<=s.end)?.shot??p.layers[0];
       render();

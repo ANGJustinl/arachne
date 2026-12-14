@@ -365,7 +365,7 @@ fn validate_material(request: Material) -> Result<(), &'static str> {
         {
             return Err("表面 UV 坐标无效");
         }
-    } else if !matches!(resolution.as_u64(), Some(256 | 512 | 4096)) {
+    } else if !matches!(resolution.as_u64(), Some(256 | 512 | 2048 | 4096)) {
         return Err("实时预览分辨率无效");
     }
     Ok(())

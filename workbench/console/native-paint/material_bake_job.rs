@@ -522,7 +522,7 @@ impl Layer {
                 MaterialUv::Wide(&mapped)
             } else if let Some(uv) = local_uv {
                 uv
-            } else if matches!(tile.side, 256 | 512) {
+            } else if matches!(tile.side, 256 | 512 | 2048) {
                 mapped = ids.iter().map(|&id| crate::surface_levels::mask_uv(
                     tile.start + id as usize, tile.side,
                 )).collect();
@@ -1917,7 +1917,7 @@ impl MaterialPreview {
             source, paint, assets, material_plan, fill_material_plans, surface_sources,
             model_fingerprint, inspect_mask, isolated_layer, uv_guide, live_resolution, live_format,
         } = self;
-        if ![256, 512, 4096].contains(&live_resolution) {
+        if ![256, 512, 2048, 4096].contains(&live_resolution) {
             return Err("实时贴图分辨率无效".into());
         }
         let step = crate::glb_surface_cache::ATLAS / live_resolution;
@@ -1981,7 +1981,7 @@ pub fn preview_region_png(side:u32, packed:&[u8], channel:&str, [left,top,right,
     if left>=right || top>=bottom || right>side || bottom>side {
         return Err("预览区域无效".into());
     }
-    if !matches!(side, 256 | 512 | 4096) || packed.len() != side as usize * side as usize * 15 {
+    if !matches!(side, 256 | 512 | 2048 | 4096) || packed.len() != side as usize * side as usize * 15 {
         return Err("预览像素不完整".into());
     }
     let map = CHANNELS.iter().find(|map| map.name == channel).ok_or("未知预览通道")?;

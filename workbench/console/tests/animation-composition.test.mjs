@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {unzipSync,zipSync} from 'three/addons/libs/fflate.module.js';
 import {blankComposition,encodeComposition,openComposition,isComposition,validateComposition,
-  layout,duration,sampleKeys} from '../public/composition-project.mjs';
+  layout,duration,sampleKeys,sceneSample,sceneShot,sourceRange} from '../public/composition-project.mjs';
+import {activeItem,fitLayers,releaseImage,retime,snapEdge,splitItem,trimItem,writeKey} from '../public/composition-edit.mjs';
 
 const layer=()=>({name:'字稿',text:'交织',color:'#ffffff',start:0,end:149,mask:'circle',blend:'normal',
   keys:[{frame:0,x:0},{frame:30,rotation:45},{frame:120,x:1}]});
@@ -78,7 +79,6 @@ test('film layout is an editable standard workspace and preserves the 3D animati
 });
 
 test('live scene cameras, mixed rates, one-frame holds and overlays survive archive edits',async()=>{
-  const {sceneSample,sceneShot}=await import('../public/composition-project.mjs');
   const {project:p,assets}=blankComposition();
   const shot=sceneShot({start:1,end:120,fps:24},p.fps);
   p.shots=[shot,{...shot,name:'近景',bookmark:'cam',start:60,end:60,duration:30}];
@@ -99,10 +99,83 @@ test('live scene cameras, mixed rates, one-frame holds and overlays survive arch
 });
 
 test('scene shots reject malformed cameras, special effects and invalid timing',async()=>{
-  const {sceneShot}=await import('../public/composition-project.mjs');
   const {project:p,assets}=blankComposition();
   for(const patch of [{scene:false},{bookmark:{}},{duration:0},{start:121},{end:1.5},{mode:0},{asset:'img_a'}]){
     p.shots=[{...sceneShot(null,60),...patch}];
     assert.throws(()=>validateComposition(p,assets));
   }
+});
+
+test('retiming to one frame preserves keys and auto-keying changes only the edited channel',()=>{
+  const item=sceneShot(null,60);
+  item.keys=[{frame:0,scale:1},{frame:149,scale:1.2},{frame:299,scale:2}];
+  const saved=structuredClone(item.keys);
+  retime(item,1);retime(item,300);
+  assert.deepEqual(item.keys,saved);
+  retime(item,91);
+  const scale=sampleKeys(item,41).scale;
+  writeKey(item,41,{x:.21});writeKey(item,41,{y:.1});
+  assert.equal(item.keys.length,4);
+  assert.deepEqual(Object.keys(item.keys[1]),['frame','x','y']);
+  assert.equal(sampleKeys(item,41).scale,scale);
+  assert.equal(sampleKeys(item,90).scale,2);
+});
+
+test('fractional scene cuts preserve every source sample and ease curve through save and reopen',async()=>{
+  const {project:p,assets}=blankComposition(),shot=sceneShot(null,60);
+  shot.keys=layer().keys;p.shots.push(shot);
+  const original=structuredClone(p);
+  const right=splitItem(p,shot,41);
+  assert.throws(()=>splitItem(p,right,0));
+  assert.equal(duration(p),300);
+  const file=new Blob([await encodeComposition(p,assets,zipSync)]);
+  const {project:q}=await openComposition(file,unzipSync);
+  for(let f=0;f<300;f++){
+    const cut=sceneSample(q,f);
+    assert.ok(Math.abs(cut.source-sceneSample(original,f).source)<1e-9);
+    assert.deepEqual(sampleKeys(cut.shot,f-cut.start),sampleKeys(original.shots[0],f));
+  }
+  const before=sceneSample(p,51).source;
+  assert.equal(trimItem(p,right,true,10),10);
+  assert.ok(Math.abs(sceneSample(p,41).source-before)<1e-9);
+  assert.equal(trimItem(p,right,true,-10),-10);
+  assert.equal(trimItem(p,right,false,-20),-20);
+  assert.equal(trimItem(p,right,false,100),20);
+  assert.equal(duration(p),300);
+  assert.equal(sourceRange(right)[1],121);
+  right.sourceRange=[7,6];
+  assert.throws(()=>validateComposition(p,assets),/源帧/);
+});
+
+test('image cuts share media, retain mask progress, and release the last reference only',async()=>{
+  const {project:p,assets}=blankComposition(),a={...layer(),asset:'img_a'};
+  assets.img_a=new Uint8Array([1,2,3]);p.layers.push(a);
+  const b=splitItem(p,a,60);
+  assert.deepEqual(a.maskRange,[0,.4]);
+  assert.deepEqual(b.maskRange,[.4,1]);
+  assert.equal(sampleKeys(b,5).x,sampleKeys(layer(),65).x);
+  const file=new Blob([await encodeComposition(p,assets,zipSync)]);
+  assert.deepEqual(await openComposition(file,unzipSync),{project:p,assets});
+  p.layers.shift();releaseImage(p,assets,a.asset);assert.ok(assets.img_a);
+  p.layers.shift();releaseImage(p,assets,b.asset);assert.deepEqual(assets,{});
+});
+
+test('cursor selection, ripple, non-ripple tail safety and snapping both overlay edges',()=>{
+  const {project:p}=blankComposition();
+  const a=sceneShot(null,60),b=sceneShot(null,60);
+  a.duration=100;b.duration=200;p.shots=[a,b];
+  const tail={...layer(),start:289,end:299,keys:[]};
+  p.layers=[tail];
+  assert.equal(activeItem(p,117,a),b);
+  assert.equal(activeItem(p,290,tail),tail);
+  assert.equal(activeItem(p,12,tail),a);
+  assert.equal(snapEdge(p,tail,98,5,3),100);
+  assert.equal(snapEdge(p,tail,88,5,3,11),89);
+  assert.equal(snapEdge(p,tail,85,5,3,11),85);
+  retime(a,50);fitLayers(p,300,100);
+  assert.deepEqual([tail.start,tail.end],[239,249]);
+  retime(a,80);fitLayers(p,250);
+  assert.deepEqual([tail.start,tail.end],[239,249]);
+  retime(a,40);fitLayers(p,280);
+  assert.deepEqual([tail.start,tail.end],[229,239]);
 });

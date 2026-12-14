@@ -11,7 +11,7 @@ export function compositionViewport(documentState){
   host.inert=true;
   document.body.append(host);
   const controller=new AbortController(),{signal}=controller;
-  let problem,ready,capture,fit,paintKey='',lastPose;
+  let problem,ready,capture,fit,paintKey='',lastPose,materialSize=0;
   const view=createViewport({host,localUI:true,onStatus:(s,kind)=>{if(kind==='error')problem=s;}});
   const {paint}=documentState();
   const clip=paint.animation&&resolveMotion(paint.animation,paint);
@@ -21,10 +21,15 @@ export function compositionViewport(documentState){
     signal.throwIfAborted();
     if(host.dataset.state!=='ready')throw Error(problem||'无法载入三维场景');
     fit=view.readCamera();
-    await view.prepareSequenceMaterials((textureSetName,size)=>
-      readAnimationPaint(doc.id,animationPaintRequest({...doc,textureSetName},size),size,signal),512);
   }
-  async function draw({shot,source},width,height){
+  async function loadMaterials(size){
+    const doc=documentState();
+    view.setAnimationPaint(null);
+    await view.prepareSequenceMaterials((textureSetName,side)=>
+      readAnimationPaint(doc.id,animationPaintRequest({...doc,textureSetName},side),side,signal),size);
+    materialSize=size;paintKey='';lastPose=null;
+  }
+  async function draw({shot,source},width,height,quality){
     await (ready??=prepare());
     signal.throwIfAborted();
     if(!capture||width!==canvas.width||height!==canvas.height){
@@ -33,6 +38,9 @@ export function compositionViewport(documentState){
       capture=view.beginAnimationExport(width,height,{},()=>signal.aborted);
       lastPose=null;
     }
+    // Upgrade once per scene, not once per frame. Keep the high-resolution
+    // maps for subsequent captures until this viewport is released.
+    if(materialSize<(quality?2048:512))await loadMaterials(quality?2048:512);
     const doc=documentState();
     const at=clip?Math.max(clip.start,Math.min(clip.end,source)):0;
     let pose=clip?sampleAnimation(clip,at):[];
@@ -47,11 +55,13 @@ export function compositionViewport(documentState){
     const signature=JSON.stringify(pose);
     if(lastPose===signature)return canvas;
     const operations=pose.filter(t=>t.kind==='opacity').map(t=>({id:t.target,opacity:t.values[0]}));
-    const body=operations.length?animationPaintRequest(doc,512,operations):'';
+    // Animated opacity can require a new bake on every scrub, even after export.
+    const side=quality?2048:512;
+    const body=operations.length?animationPaintRequest(doc,side,operations):'';
     if(body!==paintKey){
-      const pixels=body?await readAnimationPaint(doc.id,body,512,signal):null;
+      const pixels=body?await readAnimationPaint(doc.id,body,side,signal):null;
       signal.throwIfAborted();
-      view.setAnimationPaint(pixels,512);paintKey=body;
+      view.setAnimationPaint(pixels,side);paintKey=body;
     }
     view.animationFrame(pose,false,clip);
     await capture.draw(canvas);

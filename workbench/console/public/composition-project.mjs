@@ -45,11 +45,20 @@ export function sceneShot(clip,fps,name='三维场景'){
   const {start=1,end=120,fps:rate=24}=clip??{};
   return {scene:true,name,start,end,bookmark:'',keys:[],duration:Math.max(1,Math.round((end-start+1)*fps/rate))};
 }
+// All cuts keep the original source handles. A fractional interval is necessary
+// when, for example, a 24 fps track is split on a 60 fps output boundary.
+export const sourceRange=s=>s.sourceRange??[s.start,s.end+1];
+export function sourceRate(shot){
+  const [a,b]=sourceRange(shot);
+  return (b-a)/shot.duration;
+}
+export const keyTime=(item,local)=>item.keyOffset===undefined?local:item.keyOffset+local*item.keyStep;
+export const localTime=(item,key)=>item.keyOffset===undefined?key:(key-item.keyOffset)/item.keyStep;
 export function sceneSample(project,frame){
   const cut=layout(project).find(c=>frame>=c.start&&frame<=c.end);
   if(!cut?.shot.scene)return;
   const {start,end,shot,rate}=cut;
-  return {shot,start,end,source:Math.min(shot.end,shot.start+(frame-start)*rate)};
+  return {shot,start,end,source:Math.min(shot.end,sourceRange(shot)[0]+(frame-start)*rate)};
 }
 export const parameters={
   x:[-2,2,0],y:[-2,2,0],scale:[.05,8,1],rotation:[-720,720,0],opacity:[0,1,1],
@@ -71,10 +80,20 @@ export function validateComposition(p,assets){
   }
   for(const s of [...p.shots,...p.layers]){
     requireValue(typeof s.name==='string'&&s.name.length<=120&&frames(s.start)&&frames(s.end)&&s.end>=s.start,'范围');
+    if(s.keyOffset!==undefined||s.keyStep!==undefined)
+      requireValue(finite(s.keyOffset,-1e10,1e10)&&finite(s.keyStep,1e-10,1e10),'关键帧时间');
+    if(s.keySpan!==undefined)requireValue(finite(s.keySpan,0,1e10),'关键帧跨度');
+    if(s.sourceRange!==undefined){
+      const range=s.sourceRange;
+      requireValue(Array.isArray(range)&&range.length===2&&finite(range[0],s.start,s.end+1)&&
+        finite(range[1],s.start,s.end+1)&&range[1]>range[0],'源帧范围');
+    }
+    if(s.maskRange!==undefined)requireValue(Array.isArray(s.maskRange)&&s.maskRange.length===2&&
+      s.maskRange.every(v=>finite(v,-100000,100001))&&s.maskRange[1]>s.maskRange[0],'遮罩范围');
     for(const [k,[min,max]] of Object.entries(parameters))
       requireValue(s[k]===undefined||finite(s[k],min,max),'变换');
     requireValue(Array.isArray(s.keys)&&s.keys.length<=4096&&s.keys.every((key,i)=>
-      frames(key.frame)&&(!i||key.frame>s.keys[i-1].frame)&&Object.entries(key).every(([k,v])=>
+      (s.keyOffset===undefined?frames(key.frame):finite(key.frame,-1e10,1e10))&&(!i||key.frame>s.keys[i-1].frame)&&Object.entries(key).every(([k,v])=>
         k==='frame'||Object.hasOwn(parameters,k)&&finite(v,...parameters[k]))),'关键帧');
   }
   const checked=new Set();
@@ -92,13 +111,10 @@ export function validateComposition(p,assets){
     requireValue(a.every((v,i)=>finite(v,-1e6,1e6)&&(i%40!==1||Number.isInteger(v)&&finite(v,-1,3))&&(i%40!==28||v===s.mode)),'运镜数据');
     checked.add(s.mode);
   }
-  const images=new Set();
   for(const l of p.layers){
-    requireValue(!l.scene&&['normal','screen','multiply','overlay'].includes(l.blend)&&['none','wipe','circle'].includes(l.mask),'合成方式');
+    requireValue(l.duration===undefined&&!l.scene&&['normal','screen','multiply','overlay'].includes(l.blend)&&['none','wipe','circle'].includes(l.mask),'合成方式');
     if(l.asset){
       requireValue(/^img_[a-z0-9-]+$/.test(l.asset),'图层资源');
-      requireValue(!images.has(l.asset),'重复图层资源');
-      images.add(l.asset);
       asset(l.asset);
     }
     else requireValue(typeof l.text==='string'&&l.text.length<=256&&/^#[a-f0-9]{6}$/i.test(l.color),'文字');
@@ -134,11 +150,12 @@ export function layout(project){
   return project.shots.map(shot=>{
     const start=at;
     at+=shot.duration;
-    return {shot,start,end:at-1,rate:(shot.end-shot.start+1)/shot.duration};
+    return {shot,start,end:at-1,rate:sourceRate(shot)};
   });
 }
 
 export function sampleKeys(item,frame){
+  frame=keyTime(item,frame);
   const out={};
   for(const [k,[,,def]] of Object.entries(parameters)){
     let a,b;

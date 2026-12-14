@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {unzipSync} from 'three/addons/libs/fflate.module.js';
-import {blankComposition,openComposition,validateComposition,validAsset} from './public/composition-project.mjs';
+import {duration,blankComposition,openComposition,validateComposition,validAsset} from './public/composition-project.mjs';
+import {fitLayers} from './public/composition-edit.mjs';
 import {commit,read,projectDir} from './store.mjs';
 
 const limit=512*1024**2;
@@ -49,7 +50,7 @@ export async function saveComposition(req,id,revision,body,shotsOnly=false){
       const base=current.composition??{...blankComposition().project,name:current.name.slice(0,120)};
       if(base.profile!=='layers')throw Error('此合成已有专用特效镜头，无法替换为三维镜头');
       if(!Array.isArray(project?.shots)||!project.shots.length)throw Error('请提供三维镜头');
-      project={...base,shots:project.shots};
+      project={...base,layers:structuredClone(base.layers),shots:project.shots};
       delete project.hashes;
       if(Buffer.byteLength(JSON.stringify(project))>2*1024**2)throw Error('镜头清单超过 2 MiB');
     }
@@ -62,6 +63,7 @@ export async function saveComposition(req,id,revision,body,shotsOnly=false){
       assets[name]=name.startsWith('motion')?new Uint8Array(await fs.readFile(file)):{length:(await fs.stat(file)).size};
     }
     validateComposition(project,assets);
+    if(shotsOnly&&current.composition)fitLayers(project,duration(current.composition));
   }
   return commit(id,revision,doc=>{
     doc.composition={...project,hashes};

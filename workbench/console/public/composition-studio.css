@@ -46,7 +46,7 @@ nav #frame{background:#3b3b3b}
 .lane{display:flex;position:relative;height:37px;overflow:hidden}
 .clip{height:100%;position:relative;background:#344c6c;border-radius:0;text-align:left;overflow:hidden;padding:0 0 6px;text-indent:7px;text-overflow:ellipsis;font-size:12px}
 .clip:nth-child(even){background:#3b5679}
-.clip b{position:absolute;bottom:-1px;text-indent:0;color:#ffbf54;font-size:10px}
+.clip b{position:absolute;pointer-events:none;transform:translateX(-50%);bottom:-1px;text-indent:0;color:#ffbf54;font-size:10px}
 .image .clip{position:absolute;top:0;background:#4f4567}
 .image:where(:nth-child(even)) .clip{background:#594e73}
 .clip:not(:disabled):hover{filter:brightness(1.15)}
@@ -57,3 +57,16 @@ nav #frame{background:#3b3b3b}
 footer{font-size:12px;background:#191919}
 footer button{min-height:20px;padding:1px 8px}
 @media(max-width:930px){#time,#hint{display:none}nav{gap:2px}}
+#timeline{margin-inline:auto}
+#sheet{overflow:hidden}
+nav{overflow-x:auto;scrollbar-width:none}
+nav button,nav input{flex-shrink:0}
+nav button.active{background:#3c5373;color:#e2ecff}
+.image .clip{cursor:grab}
+.trim{position:absolute;inset-block:0;width:min(8px,25%);cursor:ew-resize}
+.trim.left{left:0}
+.trim.right{right:0}
+.trim:hover{background:#c9e1ff70}
+.cut-guide{position:absolute;top:0;bottom:0;z-index:3;width:2px;background:#ffbf54;pointer-events:none}
+.cut-guide span{position:absolute;left:4px;white-space:nowrap;background:#191919;color:#ffce87;padding:2px 7px}
+.cut-guide.reverse span{left:auto;right:4px}

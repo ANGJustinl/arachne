@@ -6,7 +6,8 @@ function drawLayer(ctx,item,frame,bitmap){
   if(item.hidden||frame<item.start||frame>item.end)return;
   const {width:w,height:h}=ctx.canvas;
   const local=frame-item.start,p=sampleKeys(item,local);
-  const progress=(local+1)/(item.end-item.start+1);
+  const [from,to]=item.maskRange??[0,1];
+  const progress=Math.max(0,Math.min(1,from+(to-from)*(local+1)/(item.end-item.start+1)));
   ctx.save();
   ctx.globalCompositeOperation=item.blend==='normal'?'source-over':item.blend;
   ctx.globalAlpha=p.opacity;
@@ -72,7 +73,7 @@ export async function createComposition(project,assets,documentState){
         if(ticket!==generation)throw Error('场景已切换');
         viewport=compositionViewport(documentState);
       }
-      try{image=await viewport.draw(cut,w,h);}
+      try{image=await viewport.draw(cut,w,h,quality);}
       catch(e){if(ticket===generation)releaseScene();throw e;}
       if(ticket!==generation)throw Error('场景已切换');
     }

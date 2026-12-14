@@ -32,7 +32,8 @@ fn prepare(doc: &Value, mut shots: Vec<Value>) -> Result<Vec<Value>, String> {
         let (Some(a), Some(b)) = (start, end) else {
             return Err(format!("镜头 {index} 需要整数帧"));
         };
-        if a > b || b > 100000 || (!clip.is_null() && (a < first || b > last)) || fps == 0 {
+        // The viewport holds the first/last pose outside the animated interval.
+        if a > b || b > 100000 || fps == 0 {
             return Err(format!("镜头 {index} 的源帧超出动画范围"));
         }
         let natural = (((b - a + 1) * 60 + fps / 2) / fps).max(1);
@@ -123,11 +124,14 @@ mod tests {
         assert_eq!(shots[0]["duration"], 300);
         assert_eq!(shots[1]["duration"], 60);
         assert_eq!(shots[2]["duration"], 80);
+        let held = prepare(&doc, vec![json!({"start":0,"end":150})]).unwrap();
+        assert_eq!(held[0]["duration"], 378);
+        assert_eq!(prepare(&doc, held.clone()).unwrap(), held);
         for bad in [
             json!({"bookmark":"gone"}),
-            json!({"start":0}),
+            json!({"start":-1}),
             json!({"duration":0}),
-            json!({"end":122}),
+            json!({"end":100001}),
         ] {
             assert!(prepare(&doc, vec![bad]).is_err());
         }

@@ -72,7 +72,7 @@ impl LiveCoverage {
         let side = preview.live_resolution;
         if !matches!(
             (side, resources.is_some()),
-            (256 | 512, true) | (4096, false)
+            (256 | 512 | 2048, true) | (4096, false)
         ) || preview.source.preserved_surface
             || preview.source.format.as_deref() != Some("glb")
             || preview.model_fingerprint.is_some()
