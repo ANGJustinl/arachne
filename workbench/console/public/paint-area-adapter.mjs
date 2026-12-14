@@ -2,8 +2,7 @@ import {updateTextureUsage} from './texture-resources.mjs';
 import {textureLayout} from './texture-layout.mjs';
 import {reduceMaterial} from './uv-selection-geometry.mjs';
 import {setupWorkbenchStatus} from './workbench-status.mjs';
-import {workspaceIcons} from './workspace-icons.mjs';
-import {areaIcons,leaseHeader,leaseLibraryHeader,chromeButton} from './area-chrome.mjs';
+import {leaseHeader,leaseLibraryHeader,chromeButton} from './area-chrome.mjs';
 import {compositionKey} from './text-input.mjs';
 import {enhanceSelectMenu} from './paint-select.mjs';
 import {createPaintColors,maskGray} from './paint-colors.mjs';
@@ -333,9 +332,7 @@ export function setupPaintAreas(hooks){
     syncWorkspaceButtons();hooks.remember();
   }
   const buttons=[...document.querySelectorAll('[data-area-mode]')];
-  const icons={modeling:areaIcons.viewport,material:areaIcons.textureSets,drawing:workspaceIcons.brush,animation:areaIcons.timeline};
   buttons.forEach((button,index)=>{
-    if(!button.querySelector('svg'))button.insertAdjacentHTML('afterbegin',icons[button.dataset.areaMode]);
     button.onclick=()=>switchWorkspace(button.dataset.areaMode);
     button.onkeydown=event=>{
       if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
