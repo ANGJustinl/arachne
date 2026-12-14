@@ -4,6 +4,8 @@ import {createReadStream} from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {oidnRelease} from './oidn-release.mjs';
+import {windowsBrowser,checkWindowsBinary} from './windows-runtime.mjs';
 import {registry} from 'playwright-core/lib/server/registry/index';
 import {stageReleaseDemo} from './release-demo.mjs';
 import {paintKernelName,paintToolsName} from '../paint-tools.mjs';
@@ -33,7 +35,7 @@ async function hash(file){
   return digest.digest('hex');
 }
 
-async function download([name,url,expected]){
+async function download([name,url,expected,remote=name]){
   const file=path.join(cache,name);
   if(await exists(file)){
     if(await hash(file)===expected)return file;
@@ -42,22 +44,22 @@ async function download([name,url,expected]){
   const pending=file+'.'+randomUUID()+'.tmp';
   try{
     run(process.platform==='win32'?'curl.exe':'curl',
-      ['--fail','--location','--retry','2','--max-time','900','--output',pending,url+name]);
+      ['--fail','--location','--retry','2','--max-time','900','--output',pending,url+remote]);
     if(await hash(pending)!==expected)throw Error('Archive checksum mismatch: '+name);
     await fs.rename(pending,file);
     return file;
   }finally{await fs.rm(pending,{force:true});}
 }
 
-async function stageWorkbench(workspace,hostTool){
+async function stageWorkbench(workspace,oidn){
   const target=path.join(workspace,'workbench/console'),pkg=await read(path.join(root,'package.json'));
   if(pkg.version!==PACKAGE_VERSION)throw Error('Version metadata disagrees');
   for(const entry of await fs.readdir(root))
     if(entry.endsWith('.mjs')||['package.json','package-lock.json'].includes(entry))
       await copy(path.join(root,entry),path.join(target,entry));
   await tree(path.join(root,'public'),path.join(target,'public'));
-  if(await fs.stat(path.join(root,'oidn/bin/OpenImageDenoise.dll')).catch(()=>null)){
-    for(const name of ['bin','doc'])await tree(path.join(root,'oidn',name),path.join(target,'oidn',name));
+  if(await fs.stat(path.join(oidn,'bin/OpenImageDenoise.dll')).catch(()=>null)){
+    for(const name of ['bin','doc'])await tree(path.join(oidn,name),path.join(target,'oidn',name));
   }
   for(const [name,version] of Object.entries(pkg.dependencies)){
     const dependency=path.join(root,'node_modules',name);
@@ -76,35 +78,53 @@ const staging=await fs.mkdtemp(path.join(output,'.windows-'));
 try{
   const electronZip=await download(electronArchive);
   const host=path.join(staging,'host-tools');
-  run('cargo',['run','--locked','--quiet','--manifest-path','native-paint/build-tools/Cargo.toml','--','native',host]);
+  const build=(action,dir)=>run('cargo',['run','--locked','--quiet','--manifest-path','native-paint/build-tools/Cargo.toml','--',action,dir]);
+  build('native',host);
   const hostKernel=path.join(host,paintKernelName()),hostTool=path.join(host,paintToolsName());
   const bundle=path.join(staging,baseName),resources=path.join(bundle,'resources');
   const extract=(file,target)=>run(hostTool,['unpack-release',file,target]);
   extract(electronZip,bundle);
   await fs.rm(path.join(resources,'default_app.asar'),{force:true});
 
-  const renderBrowser=process.env.ARACHNE_PACKAGE_WIN_BROWSER||
-    path.dirname(registry.findExecutable('chromium-headless-shell').executablePath());
-  if(!await exists(path.join(renderBrowser,'chrome-headless-shell.exe')))
-    throw Error('请先安装 Windows Chromium Headless Shell，跨平台构建可设置 ARACHNE_PACKAGE_WIN_BROWSER');
-  await tree(renderBrowser,path.join(resources,'runtime/browser'));
-  const workspace=path.join(resources,'workspace');
-  await stageWorkbench(workspace,hostTool);
-  const consoleOut=path.join(workspace,'workbench/console');
   const nativeWindows=process.platform==='win32'&&process.arch==='x64';
-  if(nativeWindows){
-    await copy(hostKernel,path.join(consoleOut,paintKernelName()));
-    await copy(hostTool,path.join(consoleOut,paintToolsName()));
-  }else{
-    const kernel=process.env.ARACHNE_WINDOWS_PAINT_KERNEL;
-    if(!kernel)throw Error('跨平台打包需要设置 ARACHNE_WINDOWS_PAINT_KERNEL，指向已构建的 Windows x64 原生库');
-    await copy(kernel,path.join(consoleOut,paintKernelName('win32')));
-    const tools=paintToolsName('win32'),tool=path.join(path.dirname(kernel),tools);
-    if(!await exists(tool))throw Error('Windows x64 原生库旁缺少 '+tools+'，请重新构建原生组件');
-    await copy(tool,path.join(consoleOut,tools));
+  let renderBrowser=process.env.ARACHNE_PACKAGE_WIN_BROWSER;
+  if(!renderBrowser&&nativeWindows)
+    renderBrowser=path.dirname(registry.findExecutable('chromium-headless-shell').executablePath());
+  if(!renderBrowser){
+    const browser=windowsBrowser(await read(path.join(root,'node_modules/playwright-core/browsers.json')));
+    const dest=path.join(staging,'browser');
+    extract(await download(browser),dest);
+    renderBrowser=path.join(dest,'chrome-headless-shell-win64');
   }
-  const cliSource=nativeWindows?host:path.dirname(process.env.ARACHNE_WINDOWS_PAINT_KERNEL);
-  await copy(path.join(cliSource,'arachne.exe'),path.join(bundle,'bin','arachne.exe'));
+  await checkWindowsBinary(path.join(renderBrowser,'chrome-headless-shell.exe'));
+  await tree(renderBrowser,path.join(resources,'runtime/browser'));
+
+  let oidn=path.join(root,'oidn');
+  if(!nativeWindows){
+    const dest=path.join(staging,'oidn');
+    const release=oidnRelease('win32-x64');
+    extract(await download(release),dest);
+    oidn=path.join(dest,release[0].slice(0,-4));
+    await checkWindowsBinary(path.join(oidn,'bin/OpenImageDenoise.dll'));
+  }
+  const workspace=path.join(resources,'workspace');
+  await stageWorkbench(workspace,oidn);
+  const consoleOut=path.join(workspace,'workbench/console');
+  let kernel=hostKernel;
+  if(!nativeWindows){
+    kernel=process.env.ARACHNE_WINDOWS_PAINT_KERNEL;
+    if(!kernel){
+      const dest=path.join(staging,'win64');
+      build('windows-x64',dest);
+      kernel=path.join(dest,paintKernelName('win32'));
+    }
+  }
+  const tools=paintToolsName('win32'),cli=path.join(path.dirname(kernel),'arachne.exe');
+  const windowsTool=path.join(path.dirname(kernel),tools);
+  for(const file of [kernel,windowsTool,cli])await checkWindowsBinary(file);
+  await copy(kernel,path.join(consoleOut,paintKernelName('win32')));
+  await copy(windowsTool,path.join(consoleOut,tools));
+  await copy(cli,path.join(bundle,'bin','arachne.exe'));
   await copy(path.join(root,'release-support/windows/Install-CLI.ps1'),path.join(bundle,'Install-CLI.ps1'));
   const inputs=await stageReleaseDemo(workspace,hostTool);
   for(const name of ['Rust-LICENSE-APACHE.txt','Rust-LICENSE-MIT.txt','Rust-PNG-LICENSES.txt','Rust-ICC-LICENSES.txt','Rust-TIFF-LICENSES.txt','Rust-FONT-LICENSES.txt','Rust-SELECTION-LICENSES.txt','Rust-MCP-LICENSES.txt','Rust-UPLOAD-LICENSES.txt','Rust-CLI-LICENSES.txt'])
@@ -135,6 +155,7 @@ try{
   }
   resourcesPE.outputResource(executable);
   await fs.writeFile(path.join(bundle,'Arachne.exe'),Buffer.from(executable.generate()));
+  await checkWindowsBinary(path.join(bundle,'Arachne.exe'));
   await fs.unlink(runtime);
   await copy(path.join(native,'Windows.md'),path.join(bundle,'使用说明.md'));
   const sourceCommit=run('git',['rev-parse','HEAD'],{stdio:'pipe',encoding:'utf8'}).trim();

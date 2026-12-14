@@ -173,11 +173,28 @@ L 调用最近使用的套索，Shift + L 切换自由套索和多边形套索�
 
 「保存轮廓设置」将挤出参数存进 SVG。创建的工程包含三维网格和原 UV，可继续编辑部件和材质。要改轮廓或挤出参数，请重新载入 SVG 新建工程；已有涂装目前需要手动转移。[汐羽 04 建模轮廓](examples/tidewing-04.svg)
 
+## 在 Mac 上同时构建两个桌面版
+
+在 Apple Silicon Mac 上安装 Xcode 命令行工具、Node.js 24 和 Rust。首次准备时在 `workbench/console` 执行以下命令。
+
+```sh
+npm ci
+brew install makensis
+rustup component add llvm-tools
+rustup target add x86_64-pc-windows-msvc
+cargo install cargo-xwin --version 0.25.0 --locked
+npm run package:desktop
+```
+
+之后只需运行 `npm run package:desktop`。每次在 `release/desktop-版本号-随机后缀/` 下生成 Mac 应用 ZIP、Windows x64 便携 ZIP、安装程序和 SHA-256 文件。首次运行需联网获取 Windows SDK、浏览器、Electron 和 OIDN。环境变量 `ARACHNE_WIN_RUNTIME_CACHE` 可指定 Windows 压缩包缓存目录，复用时会重新校验。Windows 组件在临时目录解压，不会改动 Mac 工作台。
+
+本地构建不会上传或发布。提供 `ARACHNE_UPDATE_PUBLIC_KEY` 时，两个平台写入同一份 Ed25519 公钥 PEM，未提供时关闭在线更新。不要将更新私钥传给打包脚本。Windows 代码签名需另行提供证书。可安装 `osslsigncode` 并设置 `ARACHNE_SIGN_P12`、`ARACHNE_SIGN_PASS_FILE` 及 `ARACHNE_SIGN_TIMESTAMP_URL`（证书绝对路径、密码文件绝对路径和 RFC 3161 时间戳地址）。证书和密码文件应存放在源码、包目录之外。未配置时生成未签名内测包。发布前仍需在 Windows 上验证安装、启动、更新和卸载。
+
 ## Windows x64 桌面版
 
 安装版从开始菜单启动。便携版解压完整 ZIP 后双击 `Arachne.exe`。应用在独立窗口打开，内置 Electron 和出图用 Chromium。工程和设置保存在 `%LOCALAPPDATA%\Arachne\Workbench`。Mac 和 Windows 桌面版的设置、工作区布局和最近打开的工程保存在各自的数据目录，服务更换本机端口后仍可恢复。
 
-构建时先安装工作台依赖并安装 Playwright Chromium，再运行 `npm run package:win`。构建器会下载并验证固定版本的 Windows 运行时，用宿主系统构建的 Rust 工具解包并压缩便携 ZIP，同时生成 SHA-256 校验文件。从其他系统交叉构建时，用 `ARACHNE_PACKAGE_WIN_BROWSER` 指向 Windows x64 Chromium Headless Shell 目录。安装 NSIS 3.13 后，可用 `npm run package:win:installer` 生成安装程序。
+构建时先安装工作台依赖并安装 Playwright Chromium，再运行 `npm run package:win`。构建器会下载并验证固定版本的 Windows 运行时，用宿主系统构建的 Rust 工具解包并压缩便携 ZIP，同时生成 SHA-256 校验文件。从 Mac 交叉构建时自动下载对应版本。已有浏览器可用 `ARACHNE_PACKAGE_WIN_BROWSER` 指向 Windows x64 Chromium Headless Shell 目录。安装 NSIS 3.13 后，可用 `npm run package:win:installer` 生成安装程序。
 
 
 已登记模型的渲染预览在桌面窗口或浏览器内执行 GPU 路径追踪，使用 WebGL 2 和浮点颜色缓冲。旋转、平移和缩放时显示实时材质，停手后累积采样。在「渲染 → 路径追踪出图」可按工程相机、灯光、材质和分辨率后台渲染，下载 8／16 位 PNG 或 16／32 位浮点 OpenEXR。EXR 保留场景线性的 RGB 和透明度，色调映射用于 PNG 预览。正式出图使用已登记模型和当前修订的 4K 烘焙贴图，缺少表面缓存时会自动重建。
@@ -248,7 +265,7 @@ Windows 验收覆盖示例、4K 烘焙、贴图和工程 ZIP 回导、建模后�
 
 ### 绘制原生计算
 
-在仓库根目录运行 `cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native` 可以更新原生库和贴图工具，构建后重启源码工作台。首次构建由 Cargo 按 `Cargo.lock` 下载固定版本的依赖，可用 `ARACHNE_RUSTC` 指定编译器。Mac 和 Windows 桌面构建会把这两个组件放进安装包，使用者无需安装 Rust。跨平台打包 Windows 时，用 `ARACHNE_WINDOWS_PAINT_KERNEL` 指定 Windows x64 构建的 DLL，并将同次构建产生的 `arachne-paint-tools.exe` 放在 DLL 旁。
+在仓库根目录运行 `cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native` 可以更新原生库和贴图工具，构建后重启源码工作台。首次构建由 Cargo 按 `Cargo.lock` 下载固定版本的依赖，可用 `ARACHNE_RUSTC` 指定编译器。Mac 和 Windows 桌面构建会把这两个组件放进安装包，使用者无需安装 Rust。跨平台打包 Windows 默认通过 cargo-xwin 构建。如需复用预编译组件，可用 `ARACHNE_WINDOWS_PAINT_KERNEL` 指定 Windows x64 构建的 DLL，并将同次构建的 `arachne-paint-tools.exe` 和 `arachne.exe` 放在 DLL 旁。
 
 性能复测可在 `workbench/console` 下运行 `PYTHONPATH=. OPENBLAS_NUM_THREADS=1 python -B tests/bench-image-kernel.py stack measure`，或把场景换成 `full`、`brush`、`selection`。先在未构建原生库的源码目录测 NumPy，再给构建脚本传入临时输出目录，用 `ARACHNE_PAINT_KERNEL` 指向该库复测同一场景。笔刷专项使用 `PYTHONPATH=. OPENBLAS_NUM_THREADS=1 python -B tests/bench-brush-coverage.py` 测覆盖率、4K 合成和峰值内存，再运行 `node tests/image-brush-kernel-integration.mjs` 用同一份稿测浏览器绘制和历史恢复。
 

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const WINDOWS: &str = "x86_64-pc-windows-msvc";
 const WASM: &str = "wasm32-unknown-unknown";
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -31,10 +32,10 @@ impl Build {
         Ok(Self { source, target })
     }
 
-    fn cargo(&self, action: &str) -> Command {
+    fn cargo(&self, action: &[&str]) -> Command {
         let mut command = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
         command
-            .arg(action)
+            .args(action)
             .arg("--manifest-path")
             .arg(self.source.join("Cargo.toml"))
             .arg("--target-dir")
@@ -46,33 +47,64 @@ impl Build {
         command
     }
 
-    fn native(&self, destination: &Path) -> Result<()> {
-        let mut command = self.cargo("build");
-        command.args(["-p", "arachne_paint", "-p", "arachne-cli", "--lib", "--bins"]);
-        if cfg!(target_os = "macos") {
+    fn native(&self, destination: &Path, windows: bool) -> Result<()> {
+        let cross = windows
+            && !cfg!(all(
+                target_os = "windows",
+                target_arch = "x86_64",
+                target_env = "msvc"
+            ));
+        let mut command = self.cargo(if cross {
+            &["xwin", "build"]
+        } else {
+            &["build"]
+        });
+        command.args([
+            "-p",
+            "arachne_paint",
+            "-p",
+            "arachne-cli",
+            "--lib",
+            "--bins",
+        ]);
+        if cross {
+            command.args(["--target", WINDOWS]);
+            // Portable installs may have no Visual C++ runtime installed.
+            command.args([
+                "--config",
+                r#"target.x86_64-pc-windows-msvc.rustflags=["-C","target-feature=+crt-static"]"#,
+            ]);
+        } else if cfg!(target_os = "macos") {
             command.env("MACOSX_DEPLOYMENT_TARGET", "14.0");
         }
         run(&mut command)?;
-        let release = self.target.join("release");
+        let release = if cross {
+            self.target.join(WINDOWS).join("release")
+        } else {
+            self.target.join("release")
+        };
         let library = format!(
             "{}arachne_paint{}",
             env::consts::DLL_PREFIX,
             env::consts::DLL_SUFFIX
         );
-        let tools = if cfg!(windows) {
-            "arachne-paint-tools.exe"
+        let files = if windows || cfg!(windows) {
+            [
+                "arachne_paint.dll",
+                "arachne-paint-tools.exe",
+                "arachne.exe",
+            ]
         } else {
-            "arachne-paint-tools"
+            [library.as_str(), "arachne-paint-tools", "arachne"]
         };
-        let cli = if cfg!(windows) { "arachne.exe" } else { "arachne" };
         let staging = Staging::new(destination)?;
-        for name in [library.as_str(), tools, cli] {
+        for name in files {
             fs::copy(release.join(name), staging.0.join(name))?;
         }
-        for name in [library.as_str(), tools, cli] {
+        for name in files {
             fs::rename(staging.0.join(name), destination.join(name))?;
         }
-        println!("{}", destination.join(library).display());
+        println!("{}", destination.join(files[0]).display());
         Ok(())
     }
 
@@ -80,7 +112,7 @@ impl Build {
         let staging = Staging::new(destination)?;
         let output = staging.0.join(kernel.filename);
         if let Some(package) = kernel.package {
-            run(self.cargo("rustc").args([
+            run(self.cargo(&["rustc"]).args([
                 "--package",
                 package,
                 "--target",
@@ -200,7 +232,7 @@ const KERNELS: [Kernel; 4] = [
     },
 ];
 
-const USAGE: &str = "用法：arachne-build-tools native [输出目录]\n      arachne-build-tools wasm <all|image-move|stroke|project-transaction|uv-selection> [输出目录]";
+const USAGE: &str = "用法：arachne-build-tools native [输出目录]\n      arachne-build-tools windows-x64 <输出目录>\n      arachne-build-tools wasm <all|image-move|stroke|project-transaction|uv-selection> [输出目录]";
 
 fn execute(mut args: impl Iterator<Item = OsString>) -> Result<()> {
     let action = args.next();
@@ -221,7 +253,14 @@ fn execute(mut args: impl Iterator<Item = OsString>) -> Result<()> {
             if args.next().is_some() {
                 return Err(USAGE.into());
             }
-            build.native(&destination)
+            build.native(&destination, false)
+        }
+        Some("windows-x64") => {
+            let destination = PathBuf::from(args.next().ok_or(USAGE)?);
+            if args.next().is_some() {
+                return Err(USAGE.into());
+            }
+            build.native(&destination, true)
         }
         Some("wasm") => {
             let name = args.next().ok_or(USAGE)?;
