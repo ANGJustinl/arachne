@@ -1,6 +1,31 @@
 import {scrubRangeStep} from './uv-selection-geometry.mjs';
 export {scrubRangeValue} from './uv-selection-geometry.mjs';
 
+// Use the same step for dragging the caption and the value. Keep raw pointer
+// movement separate so rounding never eats small increments.
+export function snapFieldValue(input,value,fine=false){
+  const min=input.min===''?(input.type==='range'?0:-Infinity):Number(input.min);
+  const max=input.max===''?(input.type==='range'?100:Infinity):Number(input.max);
+  const step=input.step==='any'?0:Number(input.step||1);
+  const speed=Number(input.dataset.scrubSpeed)||step||.01;
+  const coarse=Number(input.dataset.scrubSnap)||Math.min(speed*10,(max-min)/10);
+  let interval=coarse/(fine?10:1);
+  if(step)interval=Math.max(1,Math.round(interval/step))*step;
+  if(!(interval>0)||value<=min||value>=max)return value;
+  const base=step?Number(input.min||input.defaultValue)||0:0;
+  const offset=step&&Math.abs(base/step-Math.round(base/step))>1e-7?base:0;
+  const snapped=offset+Math.round((value-offset)/interval)*interval;
+  return Math.min(max,Math.max(min,Number(snapped.toPrecision(12))));
+}
+
+export function fieldDefault(input){
+  const raw=input.dataset.scrubDefault??input.defaultValue;
+  if(!raw||!Number.isFinite(Number(raw)))return null;
+  const value=Number(raw);
+  if(input.min!==''&&value<Number(input.min)||input.max!==''&&value>Number(input.max))return null;
+  return value;
+}
+
 // The native input remains the sole value, validation and application event
 // source. Pointer drafts emit input; only an explicit commit emits change.
 export function setupRangeInput(root=document){
@@ -84,8 +109,7 @@ export function setupRangeInput(root=document){
     state.raw=next.raw;state.lastX=event.clientX;
     const value=next.unchanged?state.original:
       numeric&&next.value!==state.min&&next.value!==state.max?Number(next.value.toPrecision(15)):next.value;
-    const snap=event.ctrlKey&&Number(state.input.dataset.scrubSnap);
-    assign(state.input,snap>0&&!next.unchanged?Number((Math.round(value/snap)*snap).toPrecision(12)):value);
+    assign(state.input,event.ctrlKey&&!next.unchanged?snapFieldValue(state.input,value,event.shiftKey):value);
     event.preventDefault();event.stopPropagation();
   },true);
   for(const type of ['pointerup','pointercancel','lostpointercapture'])root.addEventListener(type,event=>{
@@ -105,6 +129,21 @@ export function setupRangeInput(root=document){
     event.preventDefault();event.stopPropagation();startEditor(input);
   },true);
   root.addEventListener('keydown',event=>{
+    if(event.key==='Backspace'&&!event.isComposing&&!event.altKey&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!editing){
+      const input=rangeFor(root.querySelector('.workspace-range-field:hover'));
+      if(!input||event.target.closest?.('textarea,[contenteditable],[role=textbox],select,input')&&
+         (event.target!==input||input.closest('[data-number-typing]')))return;
+      // Never let a reset fall through to an editor's Delete selection handler.
+      event.preventDefault();event.stopImmediatePropagation();
+      const value=fieldDefault(input);
+      if(value===null||gesture||event.repeat||!editable(input)||input.valueAsNumber===value)return;
+      input.focus({preventScroll:true});
+      if(!editable(input))return;
+      const original=input.value;
+      assign(input,value);
+      if(input.isConnected&&changed(input,original,input.value))emit(input,'change');
+      return;
+    }
     if(event.key==='Escape'&&(gesture||editing)){
       event.preventDefault();event.stopImmediatePropagation();finishGesture(false);finishEditor(false,{focus:true});return;
     }

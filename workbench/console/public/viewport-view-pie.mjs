@@ -61,7 +61,7 @@ export function bindViewportViewPie(view,{signal,ready,state,run}){
       if(previous&&values.every((value,i)=>value===previous[i]))return;
       previous=values;
       const current=slots.find(([id])=>id===direction);
-      const pose=direction==='camera'?'相机视图':(current?.[1]??'用户视图')+' · '+(orthographic?'正交':'透视');
+      const pose=direction==='camera'?'相机视图':(current?.[1]??'用户视图')+'　'+(orthographic?'正交':'透视');
       caption.textContent='当前：'+pose;
       layer.setAttribute('aria-description',caption.textContent);
       buttons.forEach((button,i)=>{
@@ -81,7 +81,7 @@ export function bindViewportViewPie(view,{signal,ready,state,run}){
       center.toggleAttribute('data-direction',!!target);
       center.toggleAttribute('data-blocked',!!target?.disabled);
       const help=target?.disabled?target.getAttribute('aria-description'):target?(held?'松键':'确认')+' · '+target.getAttribute('aria-label'):
-        held?'朝目标移动，再松键':'单击选择 · Esc 取消';
+        held?'朝目标移动，再松键':'单击选择，Esc 取消';
       if(hint.textContent!==help)hint.textContent=help;
     }
     function highlight(index){

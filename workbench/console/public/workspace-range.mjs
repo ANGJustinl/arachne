@@ -1,4 +1,4 @@
-import {setupRangeInput} from './workspace-range-input.mjs';
+import {setupRangeInput,fieldDefault} from './workspace-range-input.mjs';
 import {rangePercent} from './uv-selection-geometry.mjs';
 export {rangePercent} from './uv-selection-geometry.mjs';
 
@@ -12,6 +12,7 @@ export function axisField(axis,input){
 }
 
 export function formatTransformField(input,tool,unit){
+  input.dataset.scrubDefault=tool==='scale'?'1':'0';
   const suffix=tool==='translate'?unit:tool==='rotate'?'°':'';
   if(input.dataset.scrubSuffix!==suffix)input.dataset.scrubSuffix=suffix;
   if(tool==='scale')input.dataset.scrubDecimals='3';
@@ -55,7 +56,8 @@ export function setupRangeControls(root=document){
       if(number)input.dataset.scrubNumber='';
       const field=input.parentElement?.classList.contains('workspace-range-field')?input.parentElement:document.createElement('span');
       field.classList.add('workspace-range-field');field.dataset.kind=number?'number':'range';
-      field.title=(input.title?input.title+' · ':'')+'左右拖动调整 · Shift 精调 · 双击或 F2 输入 · Esc 取消';
+      field.title=[input.title,'拖动调整，Shift 精调，Ctrl 吸附','双击或 F2 输入，Esc 取消',
+        fieldDefault(input)!==null?'Backspace 恢复默认值':''].filter(Boolean).join('\n');
       const sibling=input.nextElementSibling;
       let readout=number?null:sibling?.matches('output,#zoom-label,.workspace-range-value')?sibling:input.closest('.vp-setting')?.querySelector('output');
       const owned=!readout||readout.dataset.rangeOwned==='true';

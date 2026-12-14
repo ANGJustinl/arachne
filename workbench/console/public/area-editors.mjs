@@ -89,11 +89,11 @@ function syncInspectionControl(control,inspection,doc){
 }
 function materialPreviewText(frame,inspection,preview,revision){
   const request=frame?.request,size=request?.size;
-  const actual=size?`${size} × ${size}${size===4096?' · 4K'+(request.cached?' 缓存':''):''}`:'等待实时预览';
+  const actual=size?`${size} × ${size}${size===4096?' 4K'+(request.cached?' 缓存':''):''}`:'等待实时预览';
   const pending=inspection&&(inspection.kind==='mask'?request?.inspectMask:request?.isolatedLayer)!==inspection.id;
-  const label=pending?'正在准备临时预览…':request?.inspectMask?'蒙版 · ':request?.isolatedLayer?'独显 · ':'';
-  const state=preview?.error||preview?.phase==='error'?' · 更新失败':preview?.phase==='retrying'?' · 正在重试…':preview?.phase==='refining'?' · '+detailProgressText(preview):
-    request&&request.revision!==revision?' · 上一修订':'';
+  const label=pending?'正在准备临时预览…':request?.inspectMask?'蒙版 ':request?.isolatedLayer?'独显 ':'';
+  const state=preview?.error||preview?.phase==='error'?'　更新失败':preview?.phase==='retrying'?'　正在重试…':preview?.phase==='refining'?'　'+detailProgressText(preview):
+    request&&request.revision!==revision?'　上一修订':'';
   return (pending?label:label+actual)+state;
 }
 
@@ -309,7 +309,7 @@ export function registerAreaEditors(registry,bridge){
         }
         for(const entry of list){
           cameraChildren.push({
-            label:entry.name+(activeBm?.id===entry.id?' · 活动':''),
+            label:entry.name+(activeBm?.id===entry.id?'（活动）':''),
             icon:'renderCamera',
             run:()=>activateCamera(entry.id,{enterView:true,toggleIfActive:false})
           });
@@ -366,7 +366,7 @@ export function registerAreaEditors(registry,bridge){
       const lighting={...current,preset:'custom',lights:[...base,nextLight]};
       await project.commands([{op:'renderLighting',lighting}],origin);
       project.selectSceneElement?.({kind:'light',id:nextLight.id},'add');
-      status.textContent='已添加'+name+'（共 '+lighting.lights.length+' 盏）· 已在三维视口与属性面板选中';
+      status.textContent='已添加'+name+'（共 '+lighting.lights.length+' 盏），已在三维视口与属性面板选中';
     }
     async function applyLightPreset(preset,label){
       const origin=project.origin();if(!origin||bridge.busy())return;
@@ -390,7 +390,7 @@ export function registerAreaEditors(registry,bridge){
         const had=!!project.document?.paint.renderCamera;
         await project.commands([{op:'renderCamera',camera}],origin);
         project.selectSceneElement?.({kind:'camera',id:'main'},'add');
-        status.textContent=had?'已更新主摄像机到当前视角 · 按小键盘 0 切换':'已创建摄像机 · 按小键盘 0 进入相机视图';
+        status.textContent=had?'已更新主摄像机到当前视角，按小键盘 0 切换':'已创建摄像机，按小键盘 0 进入相机视图';
       }
     }
     const addItems=()=>{
@@ -517,7 +517,7 @@ export function registerAreaEditors(registry,bridge){
     chromeButton(materialPicker,'eyedropper');materialPicker.setAttribute('aria-keyshortcuts','I');
     const clearSample=button('清除材质取样',()=>{sampledBrush=null;syncPicker();});
     chromeButton(clearSample,'close');
-    const maskInk=choice('蒙版画笔颜色',[['0','黑色 · 遮盖'],['1','白色 · 恢复']],String(Math.round(bridge.maskInk())),value=>bridge.setMaskInk(Number(value)));
+    const maskInk=choice('蒙版画笔颜色',[['0','黑色（遮盖）'],['1','白色（恢复）']],String(Math.round(bridge.maskInk())),value=>bridge.setMaskInk(Number(value)));
     async function addPaintLayer(){
       if(bridge.busy()||!bridge.canAddMaterialLayer())return;
       try{
@@ -638,7 +638,7 @@ export function registerAreaEditors(registry,bridge){
         if(hit){
           if(mode==='object'&&modelState?.selectedIds?.length)modeler.setObjectSelection([],null);
           project.selectSceneElement?.(hit,'viewport');
-          status.textContent=hit.kind==='light'?'已选中灯光 · 可拖动箭头移动，或按 Shift+D 复制 / Delete 删除':'已选中摄像机 · 拖动箭头移动，按 R 旋转，双击进入取景视角';
+          status.textContent=hit.kind==='light'?'已选中灯光，可拖动箭头移动，或按 Shift+D 复制 / Delete 删除':'已选中摄像机，拖动箭头移动，按 R 旋转，双击进入取景视角';
           return true;
         }
         if(project.sceneElement)project.selectSceneElement?.(null,'viewport');
@@ -725,14 +725,14 @@ export function registerAreaEditors(registry,bridge){
         const next=doc.paint.renderLighting.lights.filter(l=>l.id!==sel.id);
         project.selectSceneElement?.(null,'delete');
         await project.commands([{op:'renderLighting',lighting:{...doc.paint.renderLighting,lights:next}}],origin);
-        status.textContent='已删除灯光 · Ctrl+Z 可撤销';
+        status.textContent='已删除灯光，Ctrl+Z 可撤销';
         return true;
       }
       if(sel.kind==='camera'){
         project.selectSceneElement?.(null,'delete');
         if(sel.id==='main')await project.commands([{op:'renderCamera',camera:null}],origin);
         else await project.commands([{op:'renderBookmark',action:'remove',id:sel.id}],origin);
-        status.textContent='已删除摄像机 · Ctrl+Z 可撤销';
+        status.textContent='已删除摄像机，Ctrl+Z 可撤销';
         return true;
       }
       return false;
@@ -750,7 +750,7 @@ export function registerAreaEditors(registry,bridge){
         ]};
         await project.commands([{op:'renderLighting',lighting:{...doc.paint.renderLighting,lights:[...list,copy]}}],origin);
         project.selectSceneElement?.({kind:'light',id},'duplicate');
-        status.textContent='已复制灯光 · 可直接拖动箭头移动';
+        status.textContent='已复制灯光，可直接拖动箭头移动';
         return true;
       }
       if(sel.kind==='camera'){
@@ -763,7 +763,7 @@ export function registerAreaEditors(registry,bridge){
         const shifted={...srcCam,eye:[srcCam.eye[0]+.35,srcCam.eye[1],srcCam.eye[2]]};
         await project.commands([{op:'renderBookmark',action:'add',id,patch:{name:srcName+' 副本',camera:shifted}}],origin);
         project.selectSceneElement?.({kind:'camera',id},'duplicate');
-        status.textContent='已复制摄像机 · 可直接拖动箭头移动';
+        status.textContent='已复制摄像机，可直接拖动箭头移动';
         return true;
       }
       return false;
@@ -820,8 +820,8 @@ export function registerAreaEditors(registry,bridge){
           stage.style.setProperty('--camera-frame-h',fit[1]+'px');
         }
         const entries=sceneCameraEntries();
-        frameCaption.textContent=regionGesture.armed()?'拖出渲染区域 · Esc 取消':
-          focusGesture.armed()?(focusGesture.missed()?'未拾取到模型 · 重新点击或 Esc':'点击模型设置对焦距离 · Esc 取消'):'';
+        frameCaption.textContent=regionGesture.armed()?'拖出渲染区域，Esc 取消':
+          focusGesture.armed()?(focusGesture.missed()?'未拾取到模型，重新点击或 Esc':'点击模型设置对焦距离，Esc 取消'):'';
         cameraHudPrev.hidden=cameraHudNext.hidden=entries.length<2;
         syncCameraPicker(entries,projectCameraView?'主摄像机':'相机取景框');
         cameraHudLock.disabled=!projectCameraView;
@@ -861,7 +861,7 @@ export function registerAreaEditors(registry,bridge){
         toggleCameraFrame(entry.camera,true,true);
         view.querySelector('canvas')?.focus({preventScroll:true});
       }
-      status.textContent='活动摄像机 · '+entry.name;
+      status.textContent='活动摄像机　'+entry.name;
       return true;
     }
     async function alignActiveCameraToView(){
@@ -988,8 +988,8 @@ export function registerAreaEditors(registry,bridge){
         (mode==='object'||modelState.activeId!=null&&modelState.topologyState!=='loading');
     }
     function showModelStatus(){
-      status.textContent=marquee.isArmed()?'拖动框选 · Shift 或中键减选 · Esc 取消':
-        (modelState?.summary||'')+(modelState?.localActive?' · 局部视图':'');
+      status.textContent=marquee.isArmed()?'拖动框选，Shift 或中键减选，Esc 取消':
+        (modelState?.summary||'')+(modelState?.localActive?'　局部视图':'');
     }
     const marquee=createViewportMarquee({host:view,button:boxSelect,canStart:canBoxSelect,
       activeOperation:()=>inModeling()&&viewportTool==='select'&&view.dataset.renderPhase!=='paused'&&!focusGesture.armed()&&!regionGesture.armed()?boxOperation:null,
@@ -1060,8 +1060,8 @@ export function registerAreaEditors(registry,bridge){
       materialPicker.setAttribute('aria-pressed',String(picking));
       clearSample.hidden=mode!=='paint'||!values||picking;
       const summary=values&&paintChannels.filter(name=>layer.channels[name]).map(name=>
-        channelSpecs[name].name+' '+(typeof values[name]==='number'?values[name].toFixed(2):values[name].toUpperCase())).join(' · ');
-      pickerStatus.textContent=picking?pickerMessage||'点击模型表面取样 · Esc 取消':mode==='paint'&&summary?'已取样 · '+summary:'';
+        channelSpecs[name].name+' '+(typeof values[name]==='number'?values[name].toFixed(2):values[name].toUpperCase())).join('　');
+      pickerStatus.textContent=picking?pickerMessage||'点击模型表面取样，Esc 取消':mode==='paint'&&summary?'已取样，'+summary:'';
       pickerStatus.title=pickerStatus.textContent;pickerStatus.hidden=!pickerStatus.textContent;status.hidden=!pickerStatus.hidden;
     }
     function setPicking(active){
@@ -1217,12 +1217,12 @@ export function registerAreaEditors(registry,bridge){
       const rendered=display.mode==='path-traced'&&!display.channel&&trace?.phase!=='off'&&trace;
       const textured=!['solid','wire'].includes(display.mode);
       const label=rendered?trace.text:textured?materialPreviewText(frame,inspection,preview,project.document?.revision):'';
-      resolution.textContent=bridge.materialStrokes.size?`${label}${label?' · ':''}${bridge.materialStrokes.size} 笔待保存`:label;
+      resolution.textContent=bridge.materialStrokes.size?`${label}${label?'　':''}${bridge.materialStrokes.size} 笔待保存`:label;
       if(display.channel&&!inspection&&view.dataset.state==='ready')
-        status.textContent=(displayedChannel?'通道 · ':'等待通道 · ')+channelSpecs[display.channel].name;
+        status.textContent=(displayedChannel?'通道 ':'等待通道 ')+channelSpecs[display.channel].name;
       else if(['paint','mask','fill'].includes(mode)&&view.dataset.state==='ready'&&selectedLayer(project)){
         const layer=selectedLayer(project);
-        status.textContent=(mode==='paint'?'材质绘制':'蒙版')+' · '+layer.name+(mode!=='paint'&&layer.maskEnabled===false?' · 已停用':'');
+        status.textContent=(mode==='paint'?'材质绘制':'蒙版')+'　'+layer.name+(mode!=='paint'&&layer.maskEnabled===false?'（已停用）':'');
       }
       else if(!inModeling()&&!placement&&view.dataset.state==='ready')
         status.textContent=rendered?'路径追踪':textured&&frame?'实时材质':textured?textureMessage:'';
@@ -1346,7 +1346,7 @@ export function registerAreaEditors(registry,bridge){
           rightGesture={kind:'brush',pointer:event.pointerId,startX:event.clientX,startY:event.clientY,start,startRadius,startHardness,last:start};
           event.preventDefault();event.stopImmediatePropagation();
           view.setPointerCapture(event.pointerId);
-          gestureHud.textContent='笔刷半径 '+startRadius.toFixed(3)+' · 硬度 '+startHardness.toFixed(2);gestureHud.hidden=false;
+          gestureHud.textContent='笔刷半径 '+startRadius.toFixed(3)+'　硬度 '+startHardness.toFixed(2);gestureHud.hidden=false;
           return;
         }
       }
@@ -1372,7 +1372,7 @@ export function registerAreaEditors(registry,bridge){
         const hardness=Number(Math.max(0,Math.min(1,rightGesture.startHardness-dy*0.004)).toFixed(2));
         rightGesture.last={...rightGesture.start,worldRadius,hardness};
         painter.setSettings(rightGesture.last,{persist:false});
-        gestureHud.textContent='笔刷半径 '+worldRadius.toFixed(3)+' · 硬度 '+hardness.toFixed(2);
+        gestureHud.textContent='笔刷半径 '+worldRadius.toFixed(3)+'　硬度 '+hardness.toFixed(2);
       }
     },{capture:true,signal});
     for(const type of ['pointerup','pointercancel'])view.addEventListener(type,event=>{
@@ -1820,7 +1820,7 @@ export function registerAreaEditors(registry,bridge){
         if(explicit)surfaceToRestore=null;
         if(!disposed&&viewport.pickedSurface())viewport.select(null);
       },
-      setSceneSettings:display.setSceneSettings,showRenderCamera:(camera,followProject=true)=>toggleCameraFrame(camera,true,followProject),drawRenderRegion,pickRenderFocus,wantsLiveDetail:()=>true,preferencesChanged:()=>syncRenderPreview(),getBrushSettings:()=>painter.getSettings(),setBrushSettings:settings=>painter.setSettings(settings),isReady:()=>view.dataset.state==='ready',setPaintMode:setMode,reproject(layerId){placement={...project.origin(),layerId};setMode('place');status.textContent='点击模型表面重新放置贴花 · Esc 取消';},sync:()=>void sync().catch(ctx.error),activate(){publishScene();},
+      setSceneSettings:display.setSceneSettings,showRenderCamera:(camera,followProject=true)=>toggleCameraFrame(camera,true,followProject),drawRenderRegion,pickRenderFocus,wantsLiveDetail:()=>true,preferencesChanged:()=>syncRenderPreview(),getBrushSettings:()=>painter.getSettings(),setBrushSettings:settings=>painter.setSettings(settings),isReady:()=>view.dataset.state==='ready',setPaintMode:setMode,reproject(layerId){placement={...project.origin(),layerId};setMode('place');status.textContent='点击模型表面重新放置贴花，Esc 取消';},sync:()=>void sync().catch(ctx.error),activate(){publishScene();},
       finishWeld:weld.finish,
       editCommand(name){if(name==='undo'&&painter.isEditing())return painter.cancel({preserveMode:true});},
       getState(){rememberView();return {mode,element:selectedElement,tool:tool.value,viewportTool,boxOperation,orientation:orientation.value,pivot:transformPivot.value,transformSnap:snapping.read(),proportional:proportional.read(),
@@ -2033,7 +2033,7 @@ export function registerAreaEditors(registry,bridge){
       if(slotsKey!==nextSlots){
         slotsKey=nextSlots;
         slotPicker.replaceChildren(...slotNames.map((name,i)=>{
-          const number='槽 '+(i+1),option=new Option(number+' · '+name,name);
+          const number='槽 '+(i+1),option=new Option(number+'　'+name,name);
           option.dataset.triggerLabel=number;return option;
         }));
       }
@@ -2048,11 +2048,11 @@ export function registerAreaEditors(registry,bridge){
       if(ref.library==='slots'&&ref.id)names.add(ref.id);
       const options=Array.from(names,name=>{
         const used=users?.get(name)||[];
-        const detail=used.length>1?used.length+' 个物体共用 · '+used.map(label=>doc.paint.objectNames?.[label]||label).join('、'):'';
+        const detail=used.length>1?used.length+' 个物体共用　'+used.map(label=>doc.paint.objectNames?.[label]||label).join('、'):'';
         return [name,JSON.stringify({library:'slots',id:name}),detail];
       });
       for(const library of ['materials','brushes'])for(const [id,item] of Object.entries(doc.paint[library]||{}))
-        options.push([(library==='materials'?'材质 · ':'笔刷 · ')+item.name,JSON.stringify({library,id}),'']);
+        options.push([(library==='materials'?'材质　':'笔刷　')+item.name,JSON.stringify({library,id}),'']);
       const value=JSON.stringify({library:ref.library,id:ref.id});
       if(!options.some(option=>option[1]===value))options.push([(ref.name||ref.id||'无材质')+'（不可用）',value,'']);
       const next=JSON.stringify(options);
@@ -2188,7 +2188,8 @@ export function registerAreaEditors(registry,bridge){
       if(!owner.hidden)name.textContent=name.title=doc.source.material;
     }
     const unsub=ctx.project.subscribe(syncOwner);syncOwner();
-    return {...panel,dispose(){unsub();panel.dispose?.();}};
+    const unregister=registerEditorCommands(ctx,null,null,()=>bridge.materialLayerCommands(panel.beginRename,panel.placementView));
+    return {...panel,dispose(){unregister();unsub();panel.dispose?.();}};
   }));
   registry.register('textureSets',ctx=>mountTextureSets(ctx,bridge));
   registry.register('imageLayers',ctx=>createImagePanel('layers',{...ctx,busy:bridge.busy,openImageText:bridge.openImageText,
@@ -2305,7 +2306,7 @@ function createImageEditor(ctx,bridge,uv){
   });
   function updateStatus(size=extent()){
     const {inspection,status:preview}=uv?uvMaterial():{};
-    status.textContent=`${Math.round(size*zoom/textureLayout(project.document,slot||project.document?.source.material).size*1000)/10}% · ${materialPreviewText(frame,inspection,preview,project.document?.revision)}`;
+    status.textContent=`${Math.round(size*zoom/textureLayout(project.document,slot||project.document?.source.material).size*1000)/10}%　${materialPreviewText(frame,inspection,preview,project.document?.revision)}`;
   }
   function layout(){
     if(!shown)return;
@@ -3386,7 +3387,7 @@ function createSceneEditor(ctx){
       }
       render.disabled=dragging||renderPending||rendered===null;
     }
-    status.textContent=scene?(filtering()?matches+' / '+totalObjects:totalObjects)+' 个物体'+(collectionMatches?' · '+collectionMatches+' 个集合':'')+' · '+(selection.size+Number(!!activeExtra))+' 已选':'等待三维视口';
+    status.textContent=scene?(filtering()?matches+' / '+totalObjects:totalObjects)+' 个物体'+(collectionMatches?'　'+collectionMatches+' 个集合':'')+'　'+(selection.size+Number(!!activeExtra))+' 已选':'等待三维视口';
   }
   search.oninput=changed;
   search.onkeydown=event=>{if(event.key==='Escape'&&search.value){event.preventDefault();event.stopPropagation();clearSearch();}};
@@ -3413,6 +3414,6 @@ function createConsoleEditor(ctx){
   const run=button('执行命令',async()=>{if(pending)return;const origin=project.origin();try{const ops=JSON.parse(input.value);if(!Array.isArray(ops))throw Error('请输入制作命令数组');pending=true;run.disabled=true;const doc=await project.commands(ops,origin);record(`已保存 ${ops.length} 条命令 · r${doc?.revision??project.document.revision}`);}catch(error){record('失败：'+error.message);}finally{pending=false;run.disabled=false;}});
   toolbar.append(button('读取工程',()=>record(JSON.stringify({id:project.document?.id,revision:project.document?.revision,layers:project.document?.paint.layers.length,materials:Object.keys(project.document?.paint.materials||{}),brushes:Object.keys(project.document?.paint.brushes||{})},null,2))),run,button('撤销',()=>project.travel('undo').catch(error=>record(error.message))),button('清空日志',()=>{records=[];log.textContent='';ctx.onChange();}));
   const hint=el('p','editor-message','本机工程命令与 MCP 共用修订和撤销。输入制作命令数组后执行。');host.append(toolbar,hint,input,log);input.oninput=ctx.onChange;log.textContent=records.join('\n');
-  function sync(){ctx.title.textContent=project.document?'r'+project.document.revision+' · 本机命令':'未打开工程';}
+  function sync(){ctx.title.textContent=project.document?'r'+project.document.revision+'　本机命令':'未打开工程';}
   const unsub=project.subscribe(sync);sync();headerControls(ctx,toolbar);return {sync,isEditing:()=>pending,getState:()=>({text:input.value,records}),dispose:unsub};
 }

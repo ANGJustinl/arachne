@@ -22,7 +22,7 @@ export function installPaintTooltips(root=document){
   function show(){
     timer=null;if(!target?.isConnected||dismissed||!title.trim()){if(!target?.isConnected)release();return;}
     const r=target.getBoundingClientRect();if(!r.width||!r.height)return;
-    tip.textContent=title;const host=target.closest('dialog[open]')||document.body;if(tip.parentElement!==host)host.append(tip);
+    tip.textContent=title.replaceAll(' · ','  ');const host=target.closest('dialog[open]')||document.body;if(tip.parentElement!==host)host.append(tip);
     tip.showPopover();
     const box=tip.getBoundingClientRect(),x=point?.x??r.left,y=point?.y??r.bottom;
     tip.style.left=Math.max(6,Math.min(innerWidth-box.width-6,x+10))+'px';

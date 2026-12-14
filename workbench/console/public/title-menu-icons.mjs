@@ -9,7 +9,7 @@ export const titleMenuIcons={
   'file-import-trigger':'download','import-model-glb':'object','import-model-gltf':'object','import-model-obj':'meshObject','import-model-svg':'penPath',
   'open-image-file':'image','open-delivery':'exportFile','model-export':'exportFile','create-paint-backup':'copy',
   'download-paint-backup':'download','paint-backup-log':'info',
-  undo:'undo',redo:'redo','open-history':'history','cut-image-selection':'cut','copy-merged-image':'copy','paste-image-in-place':'paste','open-command-picker':'search',
+  undo:'undo',redo:'redo','open-history':'history','cut-image-selection':'cut','copy-merged-image':'copy','paste-image-in-place':'paste','open-command-favorites':'star','open-command-picker':'search',
   'open-texture-sets':'material','open-paint-render':'renderCamera','open-render-batch':'array','open-render-results':'image','open-task-monitor':'history',
   preview:'eye','open-normal-bake':'meshObject','open-render-settings':'settings','open-workspace-layouts':'layout','reset-docks':'refresh'
 };

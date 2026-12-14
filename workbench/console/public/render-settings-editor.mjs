@@ -55,6 +55,7 @@ export function createRenderSettingsEditor(ctx,settings,adapters){
   function readout(parent,label,value){const item=el('div','render-settings-row');item.dataset.search=label+' '+value;item.append(el('span','',label),el('span','render-settings-readout',value));parent.append(item);}
   function number(parent,key,label,min,max,speed,step=1,write=settings.set){
     const input=el('input');Object.assign(input,{type:'number',min:String(min),max:String(max),step:String(step)});
+    if(write===settings.setViewportSampling&&Number.isFinite(viewportSamplingDefaults[key]))input.dataset.scrubDefault=String(viewportSamplingDefaults[key]);
     input.dataset.scrubNumber='';input.dataset.scrubSpeed=String(speed);input.setAttribute('aria-label',label);
     input.addEventListener('change',()=>{
       const value=input.valueAsNumber;
@@ -68,9 +69,9 @@ export function createRenderSettingsEditor(ctx,settings,adapters){
     input.addEventListener('change',()=>{try{write({[key]:input.checked});}catch(error){ctx.error(error);sync();}});
     row(parent,label,input).closest('label').classList.add('render-settings-check');return input;
   }
-  const engine=section('render','engine','渲染引擎');readout(engine,'视口','GPU 路径追踪');readout(engine,'出图','路径追踪 · PNG / EXR');
+  const engine=section('render','engine','渲染引擎');readout(engine,'视口','GPU 路径追踪');readout(engine,'出图','路径追踪　PNG / EXR');
   const device=el('select');device.setAttribute('aria-label','渲染设备');
-  device.append(new Option('自动','auto'),new Option('CPU · 软件渲染','cpu'));
+  device.append(new Option('自动','auto'),new Option('CPU 软件渲染','cpu'));
   device.title='使用内置路径追踪器的默认图形后端，或明确使用 CPU 软件渲染';
   device.addEventListener('change',()=>{try{settings.set({device:device.value});}catch(error){ctx.error(error);sync();}});
   row(engine,'出图设备',device);
@@ -94,7 +95,7 @@ export function createRenderSettingsEditor(ctx,settings,adapters){
   const sampling=section('render','sampling','渲染采样');
   const samples=number(sampling,'samples','最大采样数',1,renderLimits.maxSamples,1);
   samples.title='仅用于正式出图';
-  const oidn=check(sampling,'oidn','AI 降噪 · OIDN');
+  const oidn=check(sampling,'oidn','AI 降噪 (OIDN)');
   oidn.title='正式出图后对线性颜色降噪，保留透明度。关闭可输出原始采样结果。';
   function syncViewportSampling(){
     const value=settings.readViewportSampling();
@@ -226,7 +227,7 @@ export function createRenderSettingsEditor(ctx,settings,adapters){
     const key=JSON.stringify(list.map(({id,name,enabled})=>[id,name,enabled]));
     if(key!==lightListKey){
       lightListKey=key;
-      lightSelect.replaceChildren(...(list.length?list.map(light=>new Option(light.name+(light.enabled?'':' · 已停用'),light.id)):[new Option('无区域灯','')]));
+      lightSelect.replaceChildren(...(list.length?list.map(light=>new Option(light.name+(light.enabled?'':'（已停用）'),light.id)):[new Option('无区域灯','')]));
     }
     const light=list.find(item=>item.id===activeLight)||list[0];
     activeLight=light?.id??null;
@@ -353,7 +354,7 @@ export function createRenderSettingsEditor(ctx,settings,adapters){
     framing.value=settings.read().framing;framing.options[1].disabled=!available;
     if(settings.projectCamera){
       framing.options[2].disabled=!saved;
-      cameraState.textContent=saved?'工程渲染相机 · '+(saved.projection==='orthographic'?'正交':'透视'):'未保存渲染相机';
+      cameraState.textContent=saved?'工程渲染相机　'+(saved.projection==='orthographic'?'正交':'透视'):'未保存渲染相机';
       saveCamera.disabled=!available;
       saveCamera.textContent=saved?'用当前视角替换':'保存当前视角';
       viewCamera.hidden=clearCamera.hidden=!saved;
@@ -559,7 +560,7 @@ export function createRenderSettingsEditor(ctx,settings,adapters){
     regionFields.hidden=clearRegion.hidden=!region;
     drawRegion.disabled=!settings.canUseViewport?.();
     enableRegion.checked=!!region?.enabled;cropRegion.checked=!!region?.crop;cropRegion.disabled=!region?.enabled;
-    regionInfo.textContent=pixels?(`区域 ${pixels.pixels[2]-pixels.pixels[0]} × ${pixels.pixels[3]-pixels.pixels[1]} · 输出 ${pixels.output.join(' × ')}`):
+    regionInfo.textContent=pixels?(`区域 ${pixels.pixels[2]-pixels.pixels[0]} × ${pixels.pixels[3]-pixels.pixels[1]}　输出 ${pixels.output.join(' × ')}`):
       region?'当前输出完整画面。':'在相机取景框中选择需要渲染的范围。';
   }
   const unavailable={};for(const category of categories){

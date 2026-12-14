@@ -6,6 +6,7 @@ import {workspaceIcons} from './workspace-icons.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
 import {createSession,labels,interpolation,same} from './animation-session.mjs';
 import {packCamera} from './animation-view.mjs';
+import {registerEditorCommands} from './editor-commands.mjs';
 import {mountSheet} from './animation-sheet.mjs';
 
 function el(type,cls,text){
@@ -85,6 +86,8 @@ function constraints(body,s){
 }
 function inspector(ctx,s){
   const body=el('div','motion-inspector editor-scroll');ctx.host.append(body);
+  const actions=el('div','motion-actions motion-key-actions');
+  ctx.host.append(actions);
   const counter=el('span','motion-time');ctx.tools.append(counter);
   const studio=mountStudio(ctx,s,body,groups,{button,field,select,num,el});
   let signature='',inputs=[],insert,remove,mode;
@@ -102,7 +105,7 @@ function inspector(ctx,s){
         body.append(el('p','motion-tip',({bone:'在「绑定」里为物体添加骨骼',ik:'在「绑定」中启用 IK 并设置链长',shape:'在「形态」中创建形态键'})[kind]||(kind==='light'?'请先在建模区添加自定义灯光':'当前目标不可用')));
         if(s.track())body.append(button('移除失效轨道',()=>s.write({...s.clip,tracks:s.clip.tracks.filter(t=>!same(t,s.current))})));
         body.querySelectorAll('select').forEach(n=>enhanceSelectMenu(n));
-        insert=null;return;
+        actions.replaceChildren();insert=null;return;
       }
       if(kind==='camera'){
         const p=s.document?.paint,shots=p?.renderBookmarks||[];
@@ -136,6 +139,9 @@ function inspector(ctx,s){
         const n=num(name,values[index],min,max,.01,x=>{
           const v=s.values().slice();v[index]=x;s.edit(v,[index]);
         });
+        if(kind==='object'||kind==='shape'||kind==='opacity'||kind==='bone'){
+          n.dataset.scrubDefault=kind==='opacity'||kind==='object'&&index>=6?'1':'0';
+        }
         n.dataset.scrubNumber='';n.dataset.scrubSpeed='.01';const cell=el('div','motion-key-field');
         const dot=button(name+' 独立关键帧',()=>s.toggleChannel(index),'motion-dot','◇');
         n.dataset.flow='motion.'+kind+'.'+index;dot.dataset.flow=n.dataset.flow+'.key';
@@ -143,9 +149,8 @@ function inspector(ctx,s){
       }
       body.append(el('h4','','关键帧'));
       mode=field(body,'插值方式',select('插值方式',Object.entries(kind==='camera'?{orbit:'环绕目标',...interpolation}:interpolation),s.mode,v=>s.setMode(v)));
-      const actions=el('div','motion-actions');
       insert=button('插入关键帧',s.save,'motion-primary');remove=button('删除关键帧',()=>s.changeKey({remove:true}));
-      actions.append(insert,remove);body.append(actions);
+      actions.replaceChildren(insert,remove);
       const wide=button('创建 360° 转台',()=>{
         if(s.clip.tracks.some(t=>t.kind==='object'&&t.target==='*')&&!confirm('替换整个模型的动画轨道？'))return;
         s.turntable();
@@ -167,7 +172,13 @@ function inspector(ctx,s){
     insert.textContent=(s.dirty?'● ':'')+(s.key()?'更新关键帧':'插入关键帧');
     remove.disabled=locked||!s.key();mode.value=s.mode;syncSelectMenu(mode);
   }
-  sync.dispose=studio.dispose;
+  const unregister=registerEditorCommands(ctx,null,null,()=>[
+    ['动画',insert&&!body.hidden?[
+      {label:'插入关键帧',keys:'更新关键帧 insert keyframe',shortcut:'I',enabled:!insert.disabled,run:()=>insert.click()},
+      {label:'删除关键帧',keys:'delete keyframe',enabled:!remove.disabled,run:()=>remove.click()}
+    ]:[]]
+  ]);
+  sync.dispose=()=>{unregister();studio.dispose();};
   return sync;
 }
 
@@ -176,9 +187,9 @@ function exporter(ctx,s){
   const body=el('div','motion-inspector'),foot=el('footer','motion-actions');
   const info=el('output','motion-tip');
   const engine=field(body,'渲染方式',select('渲染方式',[['raster','实时材质'],['trace','GPU 路径追踪']],'raster',()=>update()));
-  const format=field(body,'格式',select('动画格式',[['mp4','MP4 · H.264'],['webm','WebM · VP8'],['png','PNG 序列 · ZIP']],'webm',()=>update()));
+  const format=field(body,'格式',select('动画格式',[['mp4','MP4 (H.264)'],['webm','WebM (VP8)'],['png','PNG 序列 (ZIP)']],'webm',()=>update()));
   const size=field(body,'输出尺寸',select('动画输出尺寸',['1920×1080','1280×720','1080×1920','1080×1080','640×360'].map(v=>[v,v]),'1920×1080',update));
-  const scale=field(body,'分辨率比例',select('分辨率比例',[[100,'100%'],[50,'50%'],[25,'25% · 快速预览']],100,update));
+  const scale=field(body,'分辨率比例',select('分辨率比例',[[100,'100%'],[50,'50%'],[25,'25%　快速预览']],100,update));
   const start=field(body,'导出起点',num('导出起点',1,0,100000,1,update));
   const end=field(body,'导出终点',num('导出终点',120,0,100000,1,update));
   const step=field(body,'帧步长',num('帧步长',1,1,100000,1,update));
@@ -208,7 +219,7 @@ function exporter(ctx,s){
     shutter.parentNode.hidden=blur.value==='1';
     try{
       const plan=framePlan(s.clip,range());
-      info.textContent=dimensions().join(' × ')+' · '+plan.count+' 帧 · '+Number(plan.fps.toFixed(3))+' fps'+(png?' · 保留原帧号':'')+(temporal.checked&&png?' · 跨帧降噪需要连续渲染':'');
+      info.textContent=dimensions().join(' × ')+'　'+plan.count+' 帧　'+Number(plan.fps.toFixed(3))+' fps'+(png?'　保留原帧号':'')+(temporal.checked&&png?'　跨帧降噪需要连续渲染':'');
       go.disabled=false;
     }catch(e){info.textContent=e.message;go.disabled=true;}
   }
@@ -250,14 +261,14 @@ function glyph(icon){
 function openTools(ctx,s,index){
   s.stop();
   const dialog=el('dialog','motion-export'),body=el('div','motion-inspector');
-  const panel=el('header','','关键帧与时间标记 · 第 '+s.frame+' 帧');
+  const panel=el('header','','关键帧与时间标记　第 '+s.frame+' 帧');
   const run=fn=>()=>{dialog.close();fn();};
   const row=(...actions)=>{
     const r=el('div','motion-actions');body.append(r);
     for(const [name,fn] of actions)r.append(button(name,run(fn)));
   };
   const [a,b]=s.clip.preview||[s.clip.start,s.clip.end];
-  body.append(el('p','motion-tip','Shift 点选或拖框多选 · 已选 '+s.selection.size+' 项'));
+  body.append(el('p','motion-tip','Shift 点选或拖框多选　已选 '+s.selection.size+' 项'));
   row(['全选',s.selectAll],['复制',s.copy],['粘贴',()=>s.paste()],['删除所选',()=>s.batchEdit({remove:true})]);
   let factor=1,offset=0;
   field(body,'移动帧数',num('移动帧数',0,-100000,100000,1,x=>offset=x));
@@ -266,7 +277,7 @@ function openTools(ctx,s,index){
   const i=Number(index),key=s.key();
   if(key&&hasChannel(key,i)){
     const label=groups[s.current.kind].find(([,axis])=>axis===i)?.[0];
-    body.append(el('h4','',label+' · 独立插值'));
+    body.append(el('h4','',label+'　独立插值'));
     const modes=[['auto','自动平滑'],['bezier','手动贝塞尔'],['linear','线性'],['step','恒定']];
     row(...modes.map(([mode,name])=>[name,()=>s.changeKey({curves:{...key.curves,[i]:{mode}}})]));
   }
@@ -275,7 +286,7 @@ function openTools(ctx,s,index){
   if(track&&!track.locked&&index!==''&&(track.kind!=='camera'||i<6)){
     const name=groups[track.kind].find(([,axis])=>axis===i)?.[0];
     const mod=track.modifiers?.[i]||{};
-    body.append(el('h4','',name+' · 曲线修改器'));
+    body.append(el('h4','',name+'　曲线修改器'));
     const cycle=field(body,'循环',el('input'));cycle.type='checkbox';cycle.checked=!!mod.cycle;
     const noise=field(body,'噪波强度',num('噪波强度',mod.noise||0,0,10000,.001,()=>{}));
     const period=field(body,'噪波间隔',num('噪波间隔',mod.period||8,1,100000,1,()=>{}));
@@ -299,7 +310,7 @@ function openTools(ctx,s,index){
   row([mark?'重命名标记':'添加标记',()=>s.marker()],['删除标记',()=>s.marker(true)]);
   const shots=s.document.paint.renderBookmarks||[];
   field(body,'绑定机位',select('绑定机位',[['','无'],...shots.map(b=>[b.id,b.name])],mark?.bookmark||'',v=>run(()=>s.bind(v))()));
-  if(markers.length)field(body,'跳至标记',select('跳至标记',[['','选择标记'],...markers.map(m=>[m.frame,m.frame+' · '+m.name])],'',v=>run(()=>s.seek(+v))()));
+  if(markers.length)field(body,'跳至标记',select('跳至标记',[['','选择标记'],...markers.map(m=>[m.frame,m.frame+'　'+m.name])],'',v=>run(()=>s.seek(+v))()));
   dialog.append(panel,body,button('关闭',()=>dialog.close(),'motion-wide'));document.body.append(dialog);
   dialog.onclose=()=>{dialog.remove();ctx.host.querySelector('canvas')?.focus();};
   dialog.showModal();dialog.querySelectorAll('select').forEach(n=>enhanceSelectMenu(n));
@@ -362,7 +373,14 @@ function timeline(ctx,s){
     }
     sheet.sync(reason);
   }
-  sync.dispose=()=>{exp.dispose();sheet.dispose();};
+  const unregister=registerEditorCommands(ctx,null,null,()=>[
+    ['动画',[
+      [add,'插入关键帧','更新关键帧 insert keyframe','I'],[remove,'删除关键帧','delete keyframe'],
+      [play,'播放或暂停','play pause','空格'],[loop,'循环播放','loop'],[trail,'显示运动路径','motion path'],
+      [auto,'自动关键帧','auto keying'],[extras,'关键帧与时间标记','markers'],[output,'导出动画','export animation video']
+    ].map(([control,label,keys,shortcut])=>({label,keys,shortcut,enabled:!control.disabled,run:()=>control.click()}))]
+  ]);
+  sync.dispose=()=>{unregister();exp.dispose();sheet.dispose();};
   return sync;
 }
 

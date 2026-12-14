@@ -34,6 +34,7 @@ export function createInlineOpacityScrub({value,title,ariaLabel,disabled,isBusy,
   const control=document.createElement('span'),input=document.createElement('input');
   control.className='workspace-range-field layer-inline-opacity';
   input.type='range';input.min='0';input.max='100';input.step='1';
+  input.dataset.scrubDefault='100';
   input.value=String(Math.round((value??1)*100));input.toggleAttribute('data-layer-locked',disabled);input.disabled=disabled||isBusy();
   input.title=title;input.setAttribute('aria-label',ariaLabel);
   input.oninput=()=>{if(!isBusy())onDraft?.(input.valueAsNumber/100);};

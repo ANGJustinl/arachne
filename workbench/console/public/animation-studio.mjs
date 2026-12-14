@@ -99,7 +99,7 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       }
       const ids=new Set(s.joints.has(active.id)?s.joints:[active.id]);
       const pose=(op,all=false)=>s.write(poseKeys(s.clip,s.frame,s.pose,all?new Set(items.map(b=>b.id)):ids,op,settings.axis));
-      heading('姿态 · 已选 '+ids.size);
+      heading('姿态　已选 '+ids.size);
       tip('在视口点选骨骼，Shift 加选。镜像按左 / 右或 .L / .R 配对。');
       row(act('所选插帧',()=>pose('key'),true),act('全部插帧',()=>pose('key',true)));
       pick('姿态镜像轴',[[0,'X'],[1,'Y'],[2,'Z']],settings.axis,v=>settings.axis=+v);
@@ -123,7 +123,7 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
           act('应用并插帧',()=>s.write(applyPose(s.clip,s.frame,asset)),true),
           act('删除姿态',()=>save({poses:poses.filter(p=>p!==asset)})));
       }
-      heading('反向运动学 · IK');
+      heading('反向运动学 (IK)');
       scalar('IK 链长',active.chain||0,0,16,1,chain=>{
         const tracks=s.clip.tracks.slice();
         if(chain&&!tracks.some(o=>o.kind==='ik'&&o.target===active.id))
@@ -156,7 +156,7 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       tip('默认影响为 0。给形态影响插入 0 和 1 两个关键帧，预览从原形到雕刻结果的变化。');
     }
     const data=shape?'deltas':'weights';
-    heading((shape?'形态雕刻':'权重绘制')+' · '+Object.keys(active[data]||{}).length+' 顶点');
+    heading((shape?'形态雕刻':'权重绘制')+'　'+Object.keys(active[data]||{}).length+' 顶点');
     scalar('半径 px',settings.radius,2,300,1,x=>settings.radius=x);
     if(shape)scalar('法线偏移',settings.amount,-10,10,.001,x=>settings.amount=x);
     else scalar('笔刷权重',settings.value,0,1,.01,x=>settings.value=x);
@@ -210,9 +210,9 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
         save({tracks,strips:[...list,{action,name:entry.name,lane:0,start:s.frame,length,repeat:1,influence:1,add:false,muted:false}]});
       },true),act('移除库中动作',()=>save({actions:library.filter(a=>a!==entry)})));
     }
-    heading('非线性动画 · NLA');
+    heading('非线性动画 (NLA)');
     if(t){
-      tip('当前轨道 · '+s.title(t));
+      tip('当前轨道　'+s.title(t));
       row(act('从当前轨道创建片段',()=>{
         const action=structuredClone(t);delete action.parent;
         const length=action.keys.at(-1).frame-action.keys[0].frame+1;
@@ -252,12 +252,12 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
   function drivers(){
     const tracks=s.clip.tracks,list=s.clip.drivers||[];
     if(!tracks.length){tip('先插入关键帧，再设置驱动器。');return;}
-    const options=tracks.flatMap((t,j)=>groups[t.kind].map(([label,i])=>[j+'/'+i,s.title(t)+' · '+label]));
+    const options=tracks.flatMap((t,j)=>groups[t.kind].map(([label,i])=>[j+'/'+i,s.title(t)+'　'+label]));
     const pickIndex=(kind,target,index)=>tracks.findIndex(t=>t.kind===kind&&t.target===target)+'/'+index;
     const resolve=id=>{const [j,i]=id.split('/').map(Number);return {...tracks[j],index:i};};
     currentDriver=Math.min(currentDriver,list.length);
     const item=list[currentDriver];
-    pick('驱动器',[...list.map((o,i)=>[i,(o.muted?'○ ':'')+s.title(o)+' · '+o.expression]),[list.length,'新建驱动器']],currentDriver,v=>{currentDriver=+v;show();});
+    pick('驱动器',[...list.map((o,i)=>[i,(o.muted?'○ ':'')+s.title(o)+'　'+o.expression]),[list.length,'新建驱动器']],currentDriver,v=>{currentDriver=+v;show();});
     let src=item?pickIndex(item.sourceKind,item.source,item.sourceIndex):options[0][0];
     let dst=item?pickIndex(item.kind,item.target,item.index):Math.max(0,tracks.indexOf(s.track()))+'/0';
     let expr=item?.expression||'x';
@@ -303,9 +303,9 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     if(tracks.length){
       currentSound=Math.min(currentSound,tracks.length-1);
       const a=tracks[currentSound];
-      pick('当前音轨',tracks.map((t,i)=>[i,(i+1)+' · '+t.name]),currentSound,v=>{currentSound=+v;show();});
+      pick('当前音轨',tracks.map((t,i)=>[i,(i+1)+'　'+t.name]),currentSound,v=>{currentSound=+v;show();});
       const patch=p=>update(tracks.map(t=>t===a?{...a,...p}:t));
-      heading(a.name+' · '+a.duration.toFixed(2)+' s');
+      heading(a.name+'　'+a.duration.toFixed(2)+' s');
       scalar('音频起点',a.start,-100000,100000,1,start=>patch({start}));
       scalar('音量',a.volume,0,1,.01,volume=>patch({volume}));
       row(act(a.muted?'取消静音':'静音',()=>patch({muted:!a.muted})),act('移除音频',()=>update(tracks.filter(t=>t!==a))));

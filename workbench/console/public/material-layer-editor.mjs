@@ -292,7 +292,7 @@ export function createMaterialLayerEditor(ctx,bridge){
   });
   sync();
   return {
-    kind:'layers',sync,placementView,isEditing:()=>!!rename,
+    kind:'layers',sync,placementView,beginRename,isEditing:()=>!!rename,
     getState:()=>({projectId:activeProject,query:search.value,revealedDrop,scroll:body.scrollTop,collapsedByProject:Object.fromEntries(
       [...collapsedByProject].filter(([,ids])=>ids.size).slice(-12).map(([id,ids])=>[id,[...ids]])
     )}),

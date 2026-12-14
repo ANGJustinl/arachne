@@ -28,7 +28,7 @@ export function texturePanel(root,project,bridge){
   const find=q=>panel.querySelector(q),size=find('select'),expand=find('[aria-expanded]'),body=find('.texture-config');
   const grid=find('.texture-grid'),number=find('[type=number]'),color=find('[type=color]'),files=find('[type=file]');
   const channel=find('[aria-label="贴图导出通道"]'),status=find('output'),output=find('[data-export]');
-  for(const n of sizes)size.add(new Option(n===512?'512 px':sizeLabel(n)+' · '+n,n));
+  for(const n of sizes)size.add(new Option(n===512?'512 px':sizeLabel(n)+' ('+n+')',n));
   for(const [id,[label]] of Object.entries(channels))channel.add(new Option(label,id));
   [size,channel].forEach(n=>enhanceSelectMenu(n));
   for(const [key,control] of Object.entries({size,channel,expand,number,color,
@@ -66,7 +66,7 @@ export function texturePanel(root,project,bridge){
     if(abort)output.disabled=false;
     syncSelectMenu(size);syncSelectMenu(channel);
     const items=tiles.some(t=>t.number===1001)?tiles:[{number:1001},...tiles];
-    expand.textContent='UDIM · '+items.length+(body.hidden?' ▸':' ▾');
+    expand.textContent='UDIM '+items.length+(body.hidden?' ▸':' ▾');
     find('[data-import]').textContent='导入 UDIM '+channels[channel.value][0];
     find('[data-add]').textContent=channel.value==='color'?'设置底色':'设置值';
     find('[data-remove]').title='清除本瓦片当前通道的覆盖';
@@ -124,7 +124,7 @@ export function texturePanel(root,project,bridge){
     if(layout().tiles.length>=100&&!layout().tiles.some(t=>t.number===n))throw Error('最多 100 个瓦片');
     const doc=read(),target=slot,origin=project.origin();
     abort=new AbortController();output.disabled=false;output.textContent='取消';
-    status.textContent='正在准备 '+n+' · '+channels[channel.value][0];
+    status.textContent='正在准备 '+n+'，'+channels[channel.value][0];
     const file=await paintTile(doc,target,n,channel.value,color.value,abort.signal);
     status.textContent='';
     if(!file)return;

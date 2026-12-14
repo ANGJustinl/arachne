@@ -70,13 +70,13 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
     delete host.dataset.renderResolution;
     delete host.dataset.renderDenoised;
     delete host.dataset.renderConverged;
-    publish('error','路径追踪不可用 · '+error.message);
+    publish('error','路径追踪不可用，'+error.message);
   }
 
   function prepare(){
     if(loading||failed)return;
     loading=true;
-    publish('loading','路径追踪 · 正在准备');
+    publish('loading','路径追踪，正在准备');
     return createPathTracingEngine(renderer).then(({engine:prepared,library:backend})=>{
       if(disposed||!options.enabled){prepared.dispose();return;}
       engine=prepared;
@@ -336,7 +336,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
           restoreTraceAlpha(output.data,pixels,true);
           filtered=new THREE.DataTexture(output.data,width,height,THREE.RGBAFormat,THREE.FloatType);
           filtered.needsUpdate=true;
-        }catch(e){throw Error('OIDN 降噪不可用，请检查 WebGPU 或关闭降噪 · '+e.message);}
+        }catch(e){throw Error('OIDN 降噪不可用，请检查 WebGPU 或关闭降噪，'+e.message);}
       }
       const {toneMapping,toneMappingExposure}=renderer,quad=engine._quad;
       try{
@@ -365,7 +365,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
     render(root,camera,bounds,settings,sourceLights,sceneChanged=true,animating=false,automaticClipping=true,lighting=null){
       if(!options.enabled||!root||failed)return false;
       if(options.paused&&!options.suspended){
-        publish('paused','路径追踪 · 已暂停',presented?.samples||0);
+        publish('paused','路径追踪 已暂停',presented?.samples||0);
         if(!presented)return false;
         host.dataset.renderResolution=presented.resolution;
         // A window resize must not discard the frozen sample buffer.
@@ -378,7 +378,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
         ai?.clear();
         delete host.dataset.renderDenoised;
         delete host.dataset.renderConverged;
-        publish('waiting','路径追踪 · 编辑中');
+        publish('waiting','路径追踪 编辑中');
         return false;
       }
       if(!engine){prepare();return false;}
@@ -396,7 +396,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
             delete host.dataset.renderResolution;
             delete host.dataset.renderDenoised;
             delete host.dataset.renderConverged;
-            publish('waiting','路径追踪 · 没有可见物体');
+            publish('waiting','路径追踪 没有可见物体');
             return false;
           }
           sceneRoot=root;
@@ -420,7 +420,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
           delete host.dataset.renderResolution;
           delete host.dataset.renderDenoised;
           delete host.dataset.renderConverged;
-          publish('loading','路径追踪 · 正在编译着色器');
+          publish('loading','路径追踪 正在编译着色器');
           accumulate();
           return false;
         }
@@ -428,7 +428,7 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
         host.dataset.renderResolution=resolution;
         host.dataset.renderConverged=String(converged);
         host.dataset.renderDenoised=String(denoised);
-        if(phase==='navigating')publish(phase,`路径追踪 · ${resolution} · ${draft?'快速预览':'移动视角'}`,samples);
+        if(phase==='navigating')publish(phase,`路径追踪 ${resolution}　${draft?'快速预览':'移动视角'}`,samples);
         else{
           let filter=denoised?'降噪':'';
           if(denoised&&!draft){
@@ -437,8 +437,8 @@ export function createViewportPathTracer({renderer,host,request,accumulate=reque
               filter=ai.update(adaptiveSampler?.image()||completedPathTraceTarget(engine),engine.samples,phase==='ready');
             }else filter='普通降噪';
           }
-          const progress=draft?'正在细化':`${samples}${maxSamples?' / '+maxSamples:''} 采样${converged?' · 已收敛':''}${filter?' · '+filter:''}`;
-          publish(phase,`路径追踪 · ${resolution} · ${progress}`,samples);
+          const progress=draft?'正在细化':`${samples}${maxSamples?' / '+maxSamples:''} 采样${converged?'　已收敛':''}${filter?'　'+filter:''}`;
+          publish(phase,`路径追踪 ${resolution}　${progress}`,samples);
           if(phase==='sampling')accumulate();
         }
         return true;

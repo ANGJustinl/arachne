@@ -10,6 +10,61 @@ const showDividerRatio=(element,handle,ratio)=>{
   element.style.setProperty('--area-ratio',ratio);
   handle.setAttribute('aria-valuenow',String(Math.round(ratio*100)));
 };
+function panelPeers(panel){
+  return [...panel.parentElement.children].filter(item=>
+    item.matches('details')&&item.firstElementChild?.matches(panelSummary)&&item.getClientRects().length);
+}
+
+// Record the title positions before opening a disclosure moves its neighbours.
+// A normal press/release remains a native summary click, including keyboard use.
+function enablePanelSweep(host,signal){
+  let sweep=null;
+  host.addEventListener('pointerdown',event=>{
+    if(sweep||event.button!==0||event.altKey||event.metaKey||event.ctrlKey||event.shiftKey||
+       event.target.closest('button,input,select,a,label'))return;
+    const title=event.target.closest(panelSummary);
+    if(!title)return;
+    const panel=title.parentElement,open=!panel.open;
+    const rows=panelPeers(panel).map(item=>({
+      item,initial:item.open,rect:item.firstElementChild.getBoundingClientRect()
+    }));
+    if(rows.length<2)return;
+    const events=new AbortController(),options={capture:true,signal:events.signal};
+    const start=event.clientY;
+    let dragging=false;
+    sweep=events;
+    function end(cancel){
+      events.abort();sweep=null;
+      if(cancel&&dragging)for(const row of rows)row.item.open=row.initial;
+      if(title.hasPointerCapture(event.pointerId))title.releasePointerCapture(event.pointerId);
+    }
+    title.addEventListener('pointermove',move=>{
+      if(move.pointerId!==event.pointerId||Math.abs(move.clientY-start)<5)return;
+      const low=Math.min(start,move.clientY),high=Math.max(start,move.clientY);
+      if(!dragging&&!rows.some(r=>r.item!==panel&&r.rect.top<=high&&r.rect.bottom>=low))return;
+      dragging=true;
+      for(const {item,rect} of rows)if(rect.top<=high&&rect.bottom>=low)item.open=open;
+    },options);
+    title.addEventListener('pointerup',up=>{
+      if(up.pointerId!==event.pointerId)return;
+      if(dragging){
+        const suppress=click=>click.preventDefault();
+        title.addEventListener('click',suppress,{once:true});
+        setTimeout(()=>title.removeEventListener('click',suppress),0);
+      }
+      end(false);
+    },options);
+    title.addEventListener('pointercancel',()=>end(true),options);
+    title.addEventListener('lostpointercapture',()=>end(true),options);
+    window.addEventListener('blur',()=>end(true),options);
+    window.addEventListener('keydown',key=>{
+      if(key.key==='Escape'){key.preventDefault();key.stopPropagation();end(true);}
+    },options);
+    title.setPointerCapture(event.pointerId);
+  },{signal});
+  signal.addEventListener('abort',()=>sweep?.abort(),{once:true});
+}
+
 function enableHeaderScrolling(tools){
   const pageButton=(direction,label)=>{
     const button=el('button','area-header-page',direction<0?'‹':'›');
@@ -179,7 +234,7 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
       for(const neighbor of neighbors){
         const direction=directions[neighbor.direction],type=editorNames[views.get(neighbor.id)?.type];
         const multiple=neighbors.some(other=>other!==neighbor&&other.direction===neighbor.direction);
-        neighborItem(`与${direction}交换编辑器${multiple?' · '+type:''}`,neighbor,()=>moveEditor(id,neighbor.id),'swap',swaps);
+        neighborItem(`与${direction}交换编辑器${multiple?'　'+type:''}`,neighbor,()=>moveEditor(id,neighbor.id),'swap',swaps);
       }
     });
     const maximizeItem=item('最大化区域',()=>maximize(id),'maximize'),shortcut=el('kbd','','Ctrl Space');shortcut.setAttribute('aria-hidden','true');maximizeItem.append(shortcut);
@@ -387,13 +442,13 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     if(g.owner.hasPointerCapture(g.pointer))g.owner.releasePointerCapture(g.pointer);
   }
   const abort=new AbortController(),signal=abort.signal;
+  enablePanelSweep(host,signal);
   host.addEventListener('click',event=>{
     if(event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey||event.shiftKey))return;
     const summary=event.target.closest(panelSummary);
     if(!summary||event.target.closest('button,input,select,a,label'))return;
     const panel=summary.parentElement;
-    const peers=[...panel.parentElement.children].filter(item=>
-      item.matches('details')&&item.firstElementChild?.matches(panelSummary)&&item.getClientRects().length);
+    const peers=panelPeers(panel);
     const solo=event.ctrlKey||event.metaKey,open=!panel.open;
     event.preventDefault();
     for(const item of peers)item.open=solo?item===panel:open;

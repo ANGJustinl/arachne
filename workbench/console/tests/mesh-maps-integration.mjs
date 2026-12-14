@@ -99,7 +99,7 @@ try{
   }
   console.log(execFileSync(python,[panel,'check',folder],{encoding:'utf8'}).trim());
   await dialog.getByText('三张贴图已保存到当前工程').waitFor();
-  await choose('提取范围','分色 · 颜色 ID');
+  await choose('提取范围','分色（颜色 ID）');
   assert.equal(await dialog.getByRole('button',{name:'来源贴图'}).innerText(),'顶点色 ID.png');
   const preview=dialog.locator('img');
   await page.waitForFunction(()=>{const im=document.querySelector('#mesh-map-dialog img');return im.complete&&im.naturalWidth===512;});

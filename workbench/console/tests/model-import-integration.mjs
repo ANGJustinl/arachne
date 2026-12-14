@@ -1652,7 +1652,7 @@ async function verifyModelWorkflows(){
   await page.getByText('渲染',{exact:true}).filter({visible:true}).first().click();
   await page.locator('#open-paint-render').click();
   await page.getByRole('button',{name:'出图格式',exact:true}).click();
-  await page.getByRole('option',{name:'PNG · 16 位',exact:true}).click();
+  await page.getByRole('option',{name:'PNG 16 位',exact:true}).click();
   await page.getByRole('button',{name:'出图 PNG 颜色空间',exact:true}).click();
   await page.getByRole('option',{name:'Display P3',exact:true}).click();
   await page.locator('#start-paint-render').click();
@@ -1701,7 +1701,7 @@ assert im.getextrema()[3]==(0,255)`,pngPath]);
   await page.locator('#delivery-preview-button').click();
   await page.locator('#approved').check({timeout:120000});
   await page.getByRole('button',{name:'交付渲染格式',exact:true}).click();
-  await page.getByRole('option',{name:'OpenEXR · 32 位浮点',exact:true}).click();
+  await page.getByRole('option',{name:'OpenEXR 32 位浮点',exact:true}).click();
   await page.getByRole('button',{name:'交付 EXR 颜色空间',exact:true}).click();
   await page.getByRole('option',{name:'ACEScg（AP1）',exact:true}).click();
   assert.equal(await page.locator('#approved').isChecked(),false);

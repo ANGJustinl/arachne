@@ -52,8 +52,25 @@ export function flattenCommands(groups){
 export function currentEditorCommands(){
   const root=document.querySelector('.editor-area:hover')??document.activeElement?.closest('.editor-area')??
     document.querySelector('.editor-area[data-active-area]');
+  // Include one live layer stack and timeline in the workspace, preferring the
+  // hovered instance when the user has split an editor. Never use suspended tabs.
+  const roots=[root];
+  for(const kind of ['layers','timeline']){
+    if(root?.dataset.editor===kind)continue;
+    const peer=document.querySelector('.editor-area[data-editor="'+kind+'"]:not([inert] *)');
+    if(peer)roots.push(peer);
+  }
+  const unique=new Map();
+  for(const area of roots)for(const command of commandsForArea(area)){
+    const id=JSON.stringify([command.group,command.name]);
+    if(!unique.has(id))unique.set(id,{...command,id});
+  }
+  return [...unique.values()];
+}
+
+function commandsForArea(root){
   const provider=providers.get(root);
-  if(!provider||!root.getClientRects().length)return [];
+  if(!provider||!root.getClientRects().length||root.closest('[inert]'))return [];
   const {project,read,focus,error}=provider,doc=project.document;
   if(!doc)return [];
   const valid=()=>providers.get(root)===provider&&root.isConnected&&doc.id===project.document?.id&&doc.revision===project.document?.revision;

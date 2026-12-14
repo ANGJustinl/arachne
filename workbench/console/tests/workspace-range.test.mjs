@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {scrubRangeValue} from '../public/workspace-range-input.mjs';
+import {scrubRangeValue,snapFieldValue,fieldDefault} from '../public/workspace-range-input.mjs';
 import {numericReadout,rangePercent} from '../public/workspace-range.mjs';
 import {scrubRangeStep} from '../public/uv-selection-geometry.mjs';
 
@@ -41,4 +41,19 @@ test('numeric labels are compact and retain the sign of small nonzero values',()
   for(const [value,label] of [[NaN,''],[-0,'0'],[.7287683823529412,'0.7288'],[1.2,'1.2'],[-.000005,'-5e-6'],[123456789,'1.2346e+8']]){
     assert.equal(numericReadout(value),label);
   }
+});
+
+test('Ctrl snapping respects bounds, fine steps and declared defaults',()=>{
+  const input={min:'0',max:'100',type:'range',defaultValue:'',dataset:{scrubDefault:'100'},step:'1'};
+  assert.equal(snapFieldValue(input,76),80);
+  assert.equal(snapFieldValue(input,76,true),76);
+  assert.equal(fieldDefault(input),100);
+  const axis={min:'',max:'',type:'number',defaultValue:'',dataset:{scrubSnap:'5'},step:'any'};
+  assert.equal(snapFieldValue(axis,-18.21),-20);
+  assert.equal(snapFieldValue(axis,-18.21,true),-18);
+  assert.equal(fieldDefault(axis),null);
+  axis.dataset.scrubDefault='0';
+  assert.equal(fieldDefault(axis),0);
+  assert.equal(fieldDefault({...axis,min:'1'}),null);
+  assert.equal(snapFieldValue({...input,min:'1',max:'12'},11.9),12);
 });

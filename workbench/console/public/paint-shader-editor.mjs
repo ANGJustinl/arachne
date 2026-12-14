@@ -186,7 +186,7 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
     actions.options[1].disabled=!graph?.nodes.some(node=>selection.has(node.id)&&node.type!=='output');
     actions.options[2].disabled=!canRemove();
     focus.disabled||=!selection.size;maximize.disabled=!read();
-    summary.textContent=target?.source?'原模型材质 · 可编辑参数':graph?(selection.size?`已选择 ${selection.size} 个节点`:`${graph.nodes.length} 个节点 · ${graph.links.length} 条连线`):'';
+    summary.textContent=target?.source?'原模型材质，可编辑参数':graph?(selection.size?`已选择 ${selection.size} 个节点`:`${graph.nodes.length} 个节点，${graph.links.length} 条连线`):'';
     sourceFields?.sync();
     material.title=material.textContent;syncSelectMenu(actions);
   }
@@ -281,7 +281,7 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
         sourceFields=mountSource(params,target.name);
         for(const [channel,name] of Object.entries(target.source.maps)){
           if(name&&!['color','metallic','roughness','transmission'].includes(channel))
-            params.append(el('small','source-texture-channel',`${labels[channel]}贴图 · ${name}`));
+            params.append(el('small','source-texture-channel',`${labels[channel]}贴图　${name}`));
         }
         box.append(params);world.append(box);continue;
       }
@@ -326,6 +326,7 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
           input=el('input');input.type=typeof value==='boolean'?'checkbox':typeof value==='string'?'color':'number';
           if(input.type==='number'){
             input.step='any';
+            if(Number.isFinite(spec.defaults?.[param]))input.dataset.scrubDefault=String(spec.defaults[param]);
             input.dataset.scrubSpeed=['uvRadius','smoothing','tipAngle','roundness','scatter','grain'].includes(param)?'1':param==='rotation'?'.5':'.01';
             const limits=node.type==='brush'?brushParamRanges[param]:
               ['noise','noise3d'].includes(node.type)&&param==='detail'?[0,15]:['factor','metallic','roughness','height','alpha','ao','red','green','blue'].includes(param)?[0,1]:null;
@@ -561,7 +562,7 @@ export function createShaderEditor({host,read,save,draft:onDraft,busy,importImag
   function armWire(kind){
     armedWire=kind;
     stage.toggleAttribute('data-cutting',!!kind);
-    help.textContent=kind?(kind==='mute'?'屏蔽或恢复连接':'切断连接')+' · 左键拖过连线，Esc 取消':navigationHint;
+    help.textContent=kind?(kind==='mute'?'屏蔽或恢复连接':'切断连接')+'，左键拖过连线，Esc 取消':navigationHint;
     if(kind)stage.focus();
   }
   stage.addEventListener('contextmenu',e=>{

@@ -184,7 +184,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     }
     host.dataset.cameraView=view;
     host.dataset.projection=camera.isOrthographicCamera?'orthographic':'perspective';
-    label.textContent=text+' · '+(camera.isOrthographicCamera?'正交':'透视')+(selected?' · '+selected:'');
+    label.textContent=text+' '+(camera.isOrthographicCamera?'正交':'透视')+(selected?'　'+selected:'');
     (localUI?host:document).querySelectorAll('[data-camera]').forEach(button=>
       button.setAttribute('aria-pressed',String(button.dataset.camera===view)));
   }
@@ -754,7 +754,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
           renderCanvas:false,viewport:{showLivePaint(){}},context:()=>entry.context,
           onStatus:(message,failed)=>{
             if(!failed)return;
-            state(name+' · '+message,'error');
+            state(name+'　'+message,'error');
             if(observedMaterial?.slot===name&&observedMaterial.revision===entry.context?.revision)
               reportMaterialFrame('视口预览失败');
           },
@@ -869,7 +869,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     }
     request();
   }
-  function textureStatus(){if(!manifest)return;if(['image_generation','pbr_paint'].includes(doc?.workflowType)){host.dataset.textureKind=manifest.textureRevision===null?'original':'baked';host.dataset.textureRevision=String(manifest.textureRevision);state(manifest.textureLabel,'ready');return;}host.dataset.textureKind=manifest.textureRevision===null?'original':'baked';host.dataset.textureRevision=String(manifest.textureRevision);const current=manifest.textureRevision===doc?.revision;state(manifest.textureLabel+(current?' · 与当前版本一致':' · 画板修改尚未烘焙到此贴图'),current?'ready':'notice');}
+  function textureStatus(){if(!manifest)return;if(['image_generation','pbr_paint'].includes(doc?.workflowType)){host.dataset.textureKind=manifest.textureRevision===null?'original':'baked';host.dataset.textureRevision=String(manifest.textureRevision);state(manifest.textureLabel,'ready');return;}host.dataset.textureKind=manifest.textureRevision===null?'original':'baked';host.dataset.textureRevision=String(manifest.textureRevision);const current=manifest.textureRevision===doc?.revision;state(manifest.textureLabel+(current?'　与当前版本一致':'　画板修改尚未烘焙到此贴图'),current?'ready':'notice');}
   function resolvedTexture(next){return textureOverride?{...next,...textureOverride}:next;}
   async function applyTexture(next,token,textureToken=++textureSequence){
     const slots=[...(next.textureUrl?[['color',next.textureUrl]]:[]),...Object.entries(next.materialUrls||{})];

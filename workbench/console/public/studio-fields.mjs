@@ -1,8 +1,10 @@
+import {snapFieldValue} from './workspace-range-input.mjs';
+
 // Commit one undoable command after a numeric label drag.
 export function scrubNumber(label,input,{key='',speed=key==='opacity'?.005:key.startsWith('scale')?.01:key==='rotation'?.5:1,
   canStart=()=>true,onDraft=()=>{}}){
   label.classList.add('studio-scrub-label');
-  label.title='左右拖动调整 · Shift 精调 · Esc 取消';
+  label.title='左右拖动调整，Shift 精调，Ctrl 吸附，Esc 取消';
   let drag=null;
 
   function finish(commit){
@@ -41,11 +43,12 @@ export function scrubNumber(label,input,{key='',speed=key==='opacity'?.005:key.s
 
   label.addEventListener('pointermove',event=>{
     if(drag?.pointerId!==event.pointerId||event.clientX===drag.x)return;
-    const delta=(event.clientX-drag.x)*speed*(event.shiftKey?.1:1)*(event.ctrlKey?10:1);
+    const delta=(event.clientX-drag.x)*speed*(event.shiftKey?.1:1);
     const min=input.min===''?-Infinity:Number(input.min),max=input.max===''?Infinity:Number(input.max);
     drag.x=event.clientX;
     drag.value=Math.max(min,Math.min(max,drag.value+delta));
-    input.value=String(Number(drag.value.toFixed(5)));
+    const value=event.ctrlKey?snapFieldValue(input,drag.value,event.shiftKey):drag.value;
+    input.value=String(Number(value.toFixed(5)));
     onDraft(input.value);
   });
   label.addEventListener('pointerup',event=>{

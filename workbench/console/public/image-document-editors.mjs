@@ -268,7 +268,7 @@ export function createDocumentEditor(ctx,bridge){
   header.append(backToParent,picker,create,dimensions,channel,destination,bind,copy,paste,importButton,exportGroup);headerControls(ctx,header);
   const options=el('div','document-tool-options'),toolName=el('strong','document-current-tool','抓手');
   const editTarget=el('span','document-edit-target'),targetLayerName=el('span'),targetKind=el('span');
-  editTarget.append(targetLayerName,' · ',targetKind);
+  editTarget.append(targetLayerName,'　',targetKind);
   const parameters=el('div','document-tool-parameters'),viewOptions=el('div','document-view-options');
   const parameterStrip=el('div','document-parameter-strip');
   const scrollBack=chromeButton(button('上一组工具参数',()=>scrollParameters(-1)),'chevron','上一组工具参数');
@@ -445,7 +445,7 @@ export function createDocumentEditor(ctx,bridge){
       painter.setSettings({...painter.getSettings(),tipAsset:asset.id});
       syncBrushImages();
       if(mode==='paint')brushOptions.open=true;
-      status.textContent='已从选区生成笔尖 · 可在笔尖参数中保存预设';
+      status.textContent='已从选区生成笔尖，可在笔尖参数中保存预设';
     }).finally(()=>{brushImageBusy=false;if(!disposed){syncBrushImages();selectionBrush.disabled=false;}});
   }
   const presetForm=el('form','document-brush-preset-form'),presetName=el('input');
@@ -517,9 +517,9 @@ export function createDocumentEditor(ctx,bridge){
   }
   function updateViewStatus(){
     if(previewCaption){
-      const pending=strokeQueue?.failure||strokeQueue?.size>1?` · ${strokeQueue.failure?'待恢复':'保存中'} ${strokeQueue.size} 笔`:'';
+      const pending=strokeQueue?.failure||strokeQueue?.size>1?`　${strokeQueue.failure?'待恢复':'保存中'} ${strokeQueue.size} 笔`:'';
       const doc=currentDocument(project);
-      const label=`${(fitScale()*zoom*100).toFixed(1)}%　文档 ${doc?.width??4096} × ${doc?.height??4096}　${project.imageContext?.inspectMask?'蒙版 · ':''}${previewCaption}${gamutWarning&&canWarnGamut()?' · sRGB 色域警告':''}${pending}`;
+      const label=`${(fitScale()*zoom*100).toFixed(1)}%　文档 ${doc?.width??4096} × ${doc?.height??4096}　${project.imageContext?.inspectMask?'蒙版　':''}${previewCaption}${gamutWarning&&canWarnGamut()?'　sRGB 色域警告':''}${pending}`;
       if(status.textContent!==label)status.textContent=label;
     }
   }
@@ -739,10 +739,10 @@ export function createDocumentEditor(ctx,bridge){
     onStatus:(text,error,detail)=>{if(disposed)return;if(!detail){previewCaption='';status.title=status.textContent=text;return;}const {size=0,revision,phase,message,failedSize}=detail;stage.dataset.previewSize=String(size);stage.dataset.previewRevision=String(revision??'');stage.dataset.previewPhase=phase||'';status.title=message||text;
       if(sampleNotice.dataset.pending&&sampleFrame(imageOrigin()))showSampleNotice();
       const [pw,ph]=previewDimensions(currentDocument(project),size);
-      const actual=size?`实际预览 ${pw} × ${ph}${size===4096&&pw===4096&&ph===4096?' · 4K':''}`:phase==='error'||phase==='retrying'?'':phase==='ready'?'画布就绪':'正在渲染画布…';
+      const actual=size?`实际预览 ${pw} × ${ph}${size===4096&&pw===4096&&ph===4096?' 4K':''}`:phase==='error'||phase==='retrying'?'':phase==='ready'?'画布就绪':'正在渲染画布…';
       const suffix=phase==='refining'&&size>0&&size!==editingSide?'正在更新图像…':phase==='retrying'?'预览暂不可用，正在重试…':phase==='error'?`${failedSize===4096?'全尺寸更新失败':'预览更新失败'} · 点击重试`:'';
       const target=detail.displaySpace==='display-p3'?'Display P3':detail.displaySpace==='srgb'?'sRGB':'';
-      previewCaption=[actual,target&&target+' 预览',suffix].filter(Boolean).join(' · ');status.tabIndex=phase==='error'?0:-1;if(phase==='error')status.setAttribute('role','button');else status.removeAttribute('role');updateViewStatus();}});
+      previewCaption=[actual,target&&target+' 预览',suffix].filter(Boolean).join('　');status.tabIndex=phase==='error'?0:-1;if(phase==='error')status.setAttribute('role','button');else status.removeAttribute('role');updateViewStatus();}});
   let brushPreview=[],brushPreviewRevision=null;
   function syncStrokePreview(){
     if(disposed||!shown)return;
@@ -785,7 +785,7 @@ export function createDocumentEditor(ctx,bridge){
     if(failure){
       const [,docId,layerId,target]=strokeQueue.target;
       const layer=project.document?.paint.imageDocuments?.[docId]?.layers.find(item=>item.id===layerId);
-      saveMessage.textContent=`${layer?.name??layerId} · ${target==='mask'?'蒙版':'内容'}，${strokeQueue.size} 笔待保存。 ${failure.message}${journal.unavailable?' '+unavailableStrokeJournal:''}`;
+      saveMessage.textContent=`${layer?.name??layerId}　${target==='mask'?'蒙版':'内容'}，${strokeQueue.size} 笔待保存。 ${failure.message}${journal.unavailable?' '+unavailableStrokeJournal:''}`;
     }
     rebaseStroke.hidden=!strokeQueue.canRebase;
     retryStroke.disabled=rebaseStroke.disabled=discardStroke.disabled=drawingGesture();
@@ -847,7 +847,7 @@ export function createDocumentEditor(ctx,bridge){
         const hue=await response.json();
         if(adjustmentPick!==pick||!currentAdjustmentPick(pick))return;
         if(hue===null){
-          showSampleNotice('此处没有可用色相 · 请选择有颜色的区域');
+          showSampleNotice('此处没有可用色相　请选择有颜色的区域');
           return;
         }
         stopAdjustmentPick();
@@ -2023,7 +2023,7 @@ export function createDocumentEditor(ctx,bridge){
     const geometry=image?[image.width,image.height,...documentFrame(image)].join(','):'';
     if(geometry!==geometryKey){geometryKey=geometry;layout();}
     if(!image){live.clear();previewCaption='';status.textContent='';delete stage.dataset.previewSize;delete stage.dataset.previewRevision;}
-    ctx.title.textContent=image?image.name+' · '+(plane()==='color'?'RGBA':plane().toUpperCase()):'';syncToolName();painter.render();selection.sync();renderSelectionLibrary();syncColors();syncClipboard();syncStrokePreview();
+    ctx.title.textContent=image?image.name+'　'+(plane()==='color'?'RGBA':plane().toUpperCase()):'';syncToolName();painter.render();selection.sync();renderSelectionLibrary();syncColors();syncClipboard();syncStrokePreview();
     if(!matchesMoveRun(moveRun)){moveRun=null;if(!pendingMoveWindow)live.refresh();}
     brushTiles.prepare();uvGuide.sync();rulers.sync();
   }
@@ -2057,7 +2057,7 @@ export function createDocumentEditor(ctx,bridge){
       adjustmentPick={origin,apply,controller:new AbortController(),sampling:false};
       stage.setAttribute('data-adjustment-pick','');
       stage.focus({preventScroll:true});
-      showSampleNotice('在画布点击取色 · Esc 取消');
+      showSampleNotice('在画布点击取色，Esc 取消');
       return true;
     },
     previewAdjustment(origin,operation){
@@ -2232,7 +2232,7 @@ export function createImagePanel(type,ctx){
     if(!feedback)return;
     const visible=new Set(renderedRows.map(row=>row.layer.id)),hidden=[...selectedRows].filter(id=>!visible.has(id)).length;
     feedback.textContent=completedAction||(selectedRows.size>1||hidden?
-      selectedRows.size+' 个图层已选'+(hidden?' · '+hidden+' 个未在列表中显示':''):'');
+      selectedRows.size+' 个图层已选'+(hidden?'，'+hidden+' 个未在列表中显示':''):'');
     feedback.hidden=!feedback.textContent;
   }
   function noteBatch(text){
@@ -2412,7 +2412,7 @@ export function createImagePanel(type,ctx){
   function reportDrop(target){
     if(!dropNote||reorder?.kind!=='layer')return;
     const {count}=reorder,description=target?.note;
-    dropNote.textContent='移动 '+count+' 项'+(description?' · '+description:'');
+    dropNote.textContent='移动 '+count+' 项'+(description?'，'+description:'');
     dropNote.toggleAttribute('data-blocked',!!target?.blocked);
     dropNote.hidden=false;
   }
@@ -3292,7 +3292,7 @@ export function createImagePanel(type,ctx){
       const working=doc.paint.workingColorSpace;
       const profile=imageColorSpaces.find(([id])=>id===image.colorSpace)[1];
       const space=image.colorSpace==='linear'?'通道数据（线性）':
-        (working?'工程工作空间':'文档色彩空间')+' · '+profile;
+        (working?'工程工作空间':'文档色彩空间')+'　'+profile;
       body.append(el('div','document-muted',space));
       const refs=doc.paint.layers.flatMap(layer=>Object.entries(layer.documentMaps??{}).filter(([,id])=>id===c.documentId).map(([channel])=>({layer,channel})));
       const documentActions=el('div','document-property-actions');
@@ -3312,9 +3312,9 @@ export function createImagePanel(type,ctx){
       const embeddedUsers=Object.values(doc.paint.imageDocuments).some(source=>source.layers.some(l=>l.embedded?.documentId===c.documentId));
       remove.disabled=!!refs.length||embeddedUsers;remove.title=embeddedUsers?'源稿仍被内嵌实例引用':refs.length?'请先解除材质通道引用':'删除图像文档';
       documentActions.append(duplicate,remove);
-      body.append(el('div','document-muted',`${image.width} × ${image.height} · RGBA`),documentActions);
+      body.append(el('div','document-muted',`${image.width} × ${image.height}　RGBA`),documentActions);
       body.append(el('strong','document-properties-heading','材质引用'));for(const {layer,channel} of refs){
-        const reference=el('div','document-reference');reference.append(el('span','',layer.name+' · '+channelSpecs[channel].name));
+        const reference=el('div','document-reference');reference.append(el('span','',layer.name+'　'+channelSpecs[channel].name));
         reference.append(button('定位',()=>ctx.openMaterial?.(layer.id),'定位材质图层 '+layer.name));
         const unlink=button('解除',()=>void run(()=>{const documentMaps={...layer.documentMaps};delete documentMaps[channel];return project.commands([{op:'update',id:layer.id,patch:{documentMaps}}]);}),'解除材质引用 '+layer.name+' · '+channelSpecs[channel].name);unlink.disabled=!!layerLockOwner(doc.paint.layers,layer);reference.append(unlink);body.append(reference);
       }if(!refs.length)body.append(el('div','document-muted','尚未绑定材质通道'));

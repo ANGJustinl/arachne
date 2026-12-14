@@ -8,7 +8,7 @@ import {canvasDragPan,canvasWheelFactor,fitCanvasScale,renderCanvasPose,zoomCanv
 const el=(tag,cls,text)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(text)node.textContent=text;return node;};
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 const kind=job=>job.type==='paint-export'?'交付':'出图';
-const resultLabel=item=>`${item.renderBookmark?.name||kind(item)} · r${item.revision} · ${new Date(item.created).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`;
+const resultLabel=item=>`${item.renderBookmark?.name||kind(item)}　r${item.revision}　${new Date(item.created).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}`;
 
 export function createRenderResultEditor(ctx,source){
   const {host,state,onChange}=ctx,lifecycle=new AbortController(),{signal}=lifecycle;
@@ -158,7 +158,7 @@ export function createRenderResultEditor(ctx,source){
       select.value=selected?.id||'';select.disabled=!recent.length;syncSelectMenu(select);
     }
     const running=jobs[plan.pending];
-    const status=running?`r${running.revision} · ${renderProgressLabel(running.progress)||running.stage}`:'';
+    const status=running?`r${running.revision}　${renderProgressLabel(running.progress)||running.stage}`:'';
     if(message.textContent!==status)message.textContent=status;
     if(current?.id!==job?.id||current&&image.getAttribute('src')!==current.renderUrl){
       if(job&&current&&job.id!==current.id&&!selected){zoom=null;pan=[0,0];}
@@ -192,9 +192,9 @@ export function createRenderResultEditor(ctx,source){
     if(job){
       const [width,height]=dimensions;
       showRenderDownload(download,job,doc.name);
-      meta.textContent=[`r${job.revision}`,`${width} × ${height}`,renderFormatLabel(job.render?.fileFormat||job.cycles?.render_effective?.fileFormat),job.render?'路径追踪':job.cycles?.device||job.progress?.device].filter(Boolean).join(' · ');
+      meta.textContent=[`r${job.revision}`,`${width} × ${height}`,renderFormatLabel(job.render?.fileFormat||job.cycles?.render_effective?.fileFormat),job.render?'路径追踪':job.cycles?.device||job.progress?.device].filter(Boolean).join('　');
     }else meta.textContent='';
-    ctx.title.textContent=job?`${job.renderBookmark?.name||'r'+job.revision} · ${job.render?'路径追踪':'Cycles'}`:'';
+    ctx.title.textContent=job?`${job.renderBookmark?.name||'r'+job.revision}　${job.render?'路径追踪':'Cycles'}`:'';
     setImagePose();
   }
   const observer=new ResizeObserver(setImagePose);observer.observe(stage);

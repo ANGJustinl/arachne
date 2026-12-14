@@ -117,7 +117,7 @@ export function setupWorkbenchStatus(workspace,project){
     const key=[editor,tool,large,onPanel].join('/');
     if(key===last)return;
     last=key;
-    const items=onPanel?[['左键','展开 / 折叠'],[/Mac/.test(navigator.platform)?'⌘+左键':'Ctrl+左键','单独展开'],['Shift+左键','同组展开 / 折叠']]:editor?contextHints(editor,tool):[];
+    const items=onPanel?[['左键','展开 / 折叠'],['拖动','连续开合'],[/Mac/.test(navigator.platform)?'⌘+左键':'Ctrl+左键','单独展开'],['Shift+左键','同组展开 / 折叠']]:editor?contextHints(editor,tool):[];
     nodes.hints.replaceChildren(...items.map(([k,v])=>hint(k,v)),hint('Ctrl+空格',large?'还原区域':'最大化区域'));
   }
   const observer=new MutationObserver(refresh);

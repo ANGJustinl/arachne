@@ -92,6 +92,7 @@
       <button id="copy-merged-image" type="button" hidden>合并复制 <kbd data-shortcut="Mod+Shift+C" aria-hidden="true">⇧⌘C</kbd></button>
       <button id="paste-image-in-place" type="button" hidden>原位粘贴 <kbd data-shortcut="Mod+Shift+V" aria-hidden="true">⌘ / Ctrl + Shift + V</kbd></button>
       <hr>
+      <button id="open-command-favorites" type="button" aria-haspopup="dialog">快速收藏 <kbd aria-hidden="true">Q</kbd></button>
       <button id="open-command-picker" type="button" aria-haspopup="dialog">搜索命令 <kbd aria-hidden="true">F3</kbd></button>
     </div></details>
     <details class="paint-menu" name="paint-menubar-menu"><summary>渲染</summary><div class="paint-menu-content">
@@ -279,7 +280,7 @@
           <label><input id="brush-ao" type="checkbox" checked>AO</label>
           <label data-material-only><input id="brush-erase" type="checkbox" title="橡皮擦 · E">擦除</label>
         </span>
-        <label id="surface-mask-ink" hidden>蒙版 <select id="brush-ink"><option value="0">黑色 · 遮盖</option><option value="1">白色 · 恢复</option><option value="custom" hidden>当前灰度</option></select></label>
+        <label id="surface-mask-ink" hidden>蒙版 <select id="brush-ink"><option value="0">黑色（遮盖）</option><option value="1">白色（恢复）</option><option value="custom" hidden>当前灰度</option></select></label>
         <label id="surface-fill-region" data-material-only hidden>范围 <select id="fill-region" aria-label="蒙版填充范围"><option value="polygon">多边形</option><option value="triangle">三角面</option><option value="mesh">连通网格</option><option value="island">UV 岛</option></select></label>
         <span id="surface-hint" role="status"></span>
       </div>
@@ -346,7 +347,7 @@
         <button data-transform="scale" aria-pressed="false">缩放</button>
         <button data-transform="rotate" aria-pressed="false">旋转</button>
         <select id="projection-guide" aria-label="投影参考"><option value="silhouette">机体轮廓</option><option value="receiver">接收范围</option><option value="protected">保护区</option><option value="">无参考</option></select>
-      </div><div id="projection-frame"><img id="projection-reference" alt="" draggable="false"><img id="projection-art" alt="当前贴花" draggable="false" hidden></div><p>拖入素材创建贴花 · 拖动贴花调整投影</p></div>
+      </div><div id="projection-frame"><img id="projection-reference" alt="" draggable="false"><img id="projection-art" alt="当前贴花" draggable="false" hidden></div><p>拖入素材创建贴花，拖动贴花调整投影</p></div>
     </div>
     <div class="view-status"><div id="canvas-status" data-drawing-only><label title="按 4096px 原 UV 计算比例；绘制时快速预览，停笔后自动合成 4K"><input id="canvas-zoom-percent" type="number" aria-label="画布缩放比例" min="1" max="1600" step="any" value="100"> %</label><span title="工程贴图规格">文档 4096 × 4096 px</span><output id="canvas-pointer" aria-label="画布像素坐标"></output></div><p id="viewport-status"></p><output id="live-resolution" aria-label="实际预览分辨率" hidden></output><button id="retry-live-detail" type="button" hidden>重试 4K</button><output id="model-status" title="建模修改随工程自动保存，可在材质区继续涂装">点击模型选择物体</output><button id="exit-mask-inspection" type="button" hidden>退出蒙版检查</button><button id="exit-layer-isolation" type="button" hidden>退出独显</button><output id="preview-state"></output><output id="model-geometry-status" role="status" hidden></output><button id="model-geometry-retry" type="button" hidden>重试表面准备</button><a id="model-geometry-log" target="_blank" hidden>建模日志</a></div>
   </section>
@@ -390,7 +391,7 @@
       </div>
       <div id="drawing-layer-settings" data-drawing-only>
         <select id="drawing-layer-blend" aria-label="图层混合模式"><option value="normal">正常</option><option value="multiply">正片叠底</option><option value="screen">滤色</option><option value="overlay">叠加</option></select>
-        <label><span id="drawing-opacity-label">不透明度</span> <input id="drawing-layer-opacity" type="number" aria-label="图层不透明度" min="0" max="100" step="1" value="100"> %</label>
+        <label><span id="drawing-opacity-label">不透明度</span> <input id="drawing-layer-opacity" data-scrub-default="100" type="number" aria-label="图层不透明度" min="0" max="100" step="1" value="100"> %</label>
       </div>
       <input id="layer-search" class="editor-search-field" type="search" aria-label="图层名称" placeholder="图层名称" autocomplete="off" hidden>
       <p id="layer-search-empty" role="status" hidden>没有匹配图层</p>
@@ -427,7 +428,7 @@
     <div class="welcome-cover">
       <h1 id="welcome-title" aria-label="阿拉克涅 · Arachne"><img src="/arachne-menubar.svg" alt="" draggable="false">Arachne</h1>
       <span id="welcome-version"></span>
-      <span class="welcome-caption">M-01 · 逐野号</span>
+      <span class="welcome-caption">M-01 逐野号</span>
     </div>
     <div class="welcome-body">
       <div class="welcome-columns">
@@ -529,7 +530,7 @@
       </section>
       <section id="settings-shortcuts" role="tabpanel" aria-labelledby="settings-tab-shortcuts" data-settings-section="shortcuts" hidden>
         <h2>快捷键</h2><p class="settings-hint">可按命令名称或按键搜索。</p>
-        <dl class="settings-shortcuts"><dt>打开设置</dt><dd>Mod+,</dd><dt>搜索命令</dt><dd>F3 / Mod+K</dd><dt>打开工程</dt><dd>Mod+O</dd><dt>矩形选区／套索</dt><dd>M / L</dd><dt>自由变换</dt><dd>Mod+T</dd><dt>交换颜色／恢复黑白</dt><dd>X / D</dd><dt>取样／缩放</dt><dd>I / Z</dd><dt>调整笔刷大小</dt><dd>[ / ]</dd><dt>临时抓手</dt><dd>空格 + 拖动</dd><dt>适应画布／实际大小</dt><dd>Mod+0 / Mod+1</dd><dt>撤销／重做</dt><dd>Mod+Z / Mod+Shift+Z</dd><dt>物体／编辑模式</dt><dd>Tab</dd><dt>点／边／面</dt><dd>1 / 2 / 3</dd><dt>移动／旋转／缩放</dt><dd>G / R / S</dd><dt>约束轴／切换坐标</dt><dd>X / Y / Z；重复按同一轴</dd><dt>平面约束</dt><dd>Shift + X / Y / Z</dd><dt>确认／取消变换</dt><dd>Enter / Esc；左键 / 右键</dd><dt>精调／增量吸附</dt><dd>Shift / Ctrl</dd><dt>输入下一数值分量</dt><dd>Tab</dd><dt>前／右／顶视</dt><dd>小键盘 1 / 3 / 7</dd><dt>建模视口侧栏</dt><dd>N</dd></dl>
+        <dl class="settings-shortcuts"><dt>打开设置</dt><dd>Mod+,</dd><dt>搜索命令</dt><dd>F3 / Mod+K</dd><dt>快速收藏</dt><dd>Q</dd><dt>切换工作区</dt><dd>Ctrl+PageUp / PageDown</dd><dt>重置参数</dt><dd>悬停后按 Backspace</dd><dt>打开工程</dt><dd>Mod+O</dd><dt>矩形选区／套索</dt><dd>M / L</dd><dt>自由变换</dt><dd>Mod+T</dd><dt>交换颜色／恢复黑白</dt><dd>X / D</dd><dt>取样／缩放</dt><dd>I / Z</dd><dt>调整笔刷大小</dt><dd>[ / ]</dd><dt>临时抓手</dt><dd>空格 + 拖动</dd><dt>适应画布／实际大小</dt><dd>Mod+0 / Mod+1</dd><dt>撤销／重做</dt><dd>Mod+Z / Mod+Shift+Z</dd><dt>物体／编辑模式</dt><dd>Tab</dd><dt>点／边／面</dt><dd>1 / 2 / 3</dd><dt>移动／旋转／缩放</dt><dd>G / R / S</dd><dt>约束轴／切换坐标</dt><dd>X / Y / Z；重复按同一轴</dd><dt>平面约束</dt><dd>Shift + X / Y / Z</dd><dt>确认／取消变换</dt><dd>Enter / Esc；左键 / 右键</dd><dt>精调／增量吸附</dt><dd>Shift / Ctrl</dd><dt>输入下一数值分量</dt><dd>Tab</dd><dt>前／右／顶视</dt><dd>小键盘 1 / 3 / 7</dd><dt>建模视口侧栏</dt><dd>N</dd></dl>
       </section>
     </form>
   </div>
@@ -585,6 +586,7 @@
   </div>
   <div id="command-results" class="picker-results" role="listbox" aria-label="可用命令" hidden></div>
   <p class="picker-message" id="command-results-message" role="status"></p>
+  <small id="command-hint"></small>
 </dialog>
 <dialog id="open-project-dialog" class="workbench-picker" aria-labelledby="open-project-title">
   <header><strong id="open-project-title">打开工程</strong><button id="cancel-open-project" type="button">关闭</button></header>
@@ -635,9 +637,9 @@
   <footer>
     <div>
       <label>输出 <select id="paint-render-format" aria-label="出图格式">
-        <option value="png">PNG · 8 位</option><option value="png16">PNG · 16 位</option>
-        <option value="exr16">OpenEXR · 16 位浮点</option>
-        <option value="exr32">OpenEXR · 32 位浮点</option>
+        <option value="png">PNG 8 位</option><option value="png16">PNG 16 位</option>
+        <option value="exr16">OpenEXR 16 位浮点</option>
+        <option value="exr32">OpenEXR 32 位浮点</option>
       </select></label>
       <label>颜色空间<select id="paint-render-png-space" aria-label="出图 PNG 颜色空间"></select></label>
       <label hidden>颜色空间 <select id="paint-render-space" aria-label="出图 EXR 颜色空间"></select></label>
@@ -671,9 +673,9 @@
     <fieldset class="delivery-render-options">
       <legend>成品预览</legend>
       <label>构图<select id="delivery-framing" aria-label="交付构图"><option value="auto">完整模型</option><option value="viewport">当前三维视角</option><option value="saved" disabled>工程渲染相机</option></select></label>
-      <label>尺寸<select id="delivery-size" aria-label="交付尺寸"><option value="960x720">960 × 720</option><option value="1440x1080">1440 × 1080</option><option value="1920x1080">1920 × 1080</option><option value="1080x1440">1080 × 1440</option><option value="3840x2160">3840 × 2160 · 4K</option><option value="2160x3840">2160 × 3840 · 4K</option><option value="custom" hidden>自定义尺寸</option></select></label>
+      <label>尺寸<select id="delivery-size" aria-label="交付尺寸"><option value="960x720">960 × 720</option><option value="1440x1080">1440 × 1080</option><option value="1920x1080">1920 × 1080</option><option value="1080x1440">1080 × 1440</option><option value="3840x2160">3840 × 2160 (4K)</option><option value="2160x3840">2160 × 3840 (4K)</option><option value="custom" hidden>自定义尺寸</option></select></label>
       <label>质量<select id="delivery-quality" aria-label="交付质量"><option value="fast">快速</option><option value="standard" selected>标准</option><option value="high">精细</option><option value="custom" hidden>自定义采样</option></select></label>
-      <label>格式<select id="delivery-format" aria-label="交付渲染格式"><option value="png">PNG · 8 位</option><option value="png16">PNG · 16 位</option><option value="exr16">OpenEXR · 16 位浮点</option><option value="exr32">OpenEXR · 32 位浮点</option></select></label>
+      <label>格式<select id="delivery-format" aria-label="交付渲染格式"><option value="png">PNG 8 位</option><option value="png16">PNG 16 位</option><option value="exr16">OpenEXR 16 位浮点</option><option value="exr32">OpenEXR 32 位浮点</option></select></label>
       <label>颜色空间<select id="delivery-png-space" aria-label="交付 PNG 颜色空间"></select></label>
       <label hidden>颜色空间<select id="delivery-exr-space" aria-label="交付 EXR 颜色空间"></select></label>
       <small id="delivery-render-hint"></small>
@@ -735,7 +737,7 @@
       <label data-replace-map hidden>替换引用（当前纹理集）<select name="replaceImage"></select></label>
       <label>ID 来源<select name="idSource"><option value="material">材质槽</option><option value="object">物体</option><option value="vertex">顶点色 COLOR_0</option></select></label>
       <button type="button" data-bake>烘焙 AO、曲率和 ID</button>
-      <label>提取范围<select name="mode"><option value="cavity">积灰 · AO 暗部</option><option value="convex">露漆 · 凸边</option><option value="concave">凹槽 · 凹边</option><option value="id">分色 · 颜色 ID</option><option value="texture">纹理填充 · 灰度</option></select></label>
+      <label>提取范围<select name="mode"><option value="cavity">积灰（AO 暗部）</option><option value="convex">露漆（凸边）</option><option value="concave">凹槽（凹边）</option><option value="id">分色（颜色 ID）</option><option value="texture">纹理填充（灰度）</option></select></label>
       <label>来源贴图<select name="image"></select></label>
       <div class="mesh-id-images">
         <img data-preview alt="网格贴图预览" hidden>
@@ -788,7 +790,7 @@
       <fieldset id="new-profile-options" hidden><legend>轮廓建模</legend>
         <label>部件<select id="new-profile-part" aria-label="挤出部件"></select></label>
         <canvas id="profile-preview" aria-label="轮廓试装预览"></canvas>
-        <div class="profile-source"><label><input id="profile-isolate" type="checkbox">仅看当前部件</label><small>拖动旋转 · 滚轮缩放</small></div>
+        <div class="profile-source"><label><input id="profile-isolate" type="checkbox">仅看当前部件</label><small>拖动旋转，滚轮缩放</small></div>
         <div class="profile-values">
           <label>造型<select id="new-profile-form" aria-label="轮廓造型"><option value="extrude">平顶挤出</option><option value="dome">圆壳</option></select></label>
           <label>俯仰角 °<input type="number" data-profile="pitch" step="any" aria-label="俯仰角"></label>

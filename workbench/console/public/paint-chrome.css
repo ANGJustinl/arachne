@@ -947,7 +947,7 @@ input[type=checkbox]:not(#project-autosave):disabled{opacity:.4;cursor:default}
   position:fixed;inset:auto;margin:0;max-width:min(330px,calc(100vw - 12px));
   max-height:calc(100dvh - 12px);overflow:hidden;padding:6px 9px;border:1px solid transparent;border-radius:3px;background:#252525;
   color:#d4d4d4;box-shadow:0 3px 9px #0005;font:12px/1.5 var(--ui-font);
-  white-space:normal;overflow-wrap:anywhere;pointer-events:none;user-select:none;
+  white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;user-select:none;
 }
 .paint-tooltip:not(:popover-open){display:none}
 .paint-tooltip:popover-open{display:block}

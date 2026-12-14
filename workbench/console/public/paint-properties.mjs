@@ -8,7 +8,7 @@ export function propertyHeading(form,{name,type,icon='fillLayer',scope}){
   symbol.innerHTML=workspaceIcons[icon];
   const text=el('div','property-target-text');
   const title=el('strong','property-target-name',name);title.title=name;
-  text.append(el('span','property-target-type','属性 · '+type),title);
+  text.append(el('span','property-target-type',type),title);
   header.append(symbol,text);
   if(scope){const badge=el('span','property-target-scope',scope);header.append(badge);}
   form.append(header);

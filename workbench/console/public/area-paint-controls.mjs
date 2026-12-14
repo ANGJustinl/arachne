@@ -4,7 +4,7 @@ function button(label,action){const b=el('button','',label);b.type='button';b.on
 function choice(label,values,value,change){const s=el('select');s.setAttribute('aria-label',label);for(const [id,name] of values)s.append(new Option(name,id));s.value=value;s.onchange=()=>change(s.value);return s;}
 export function surfaceControls(host,{drawing=false}={}){
   const elements={},bar=el('div','editor-toolbar'),dummy=el('div');
-  const number=(id,label,value,min,max,step='any')=>{const l=el('label','',label),i=el('input');Object.assign(i,{type:'number',value,min,max,step});i.setAttribute('aria-label',label);elements[id]=i;i.dataset.brushSetting=id;l.append(i);bar.append(l);};
+  const number=(id,label,value,min,max,step='any')=>{const l=el('label','',label),i=el('input');Object.assign(i,{type:'number',value,min,max,step});i.setAttribute('aria-label',label);elements[id]=i;i.dataset.brushSetting=id;i.dataset.scrubDefault=String(value);l.append(i);bar.append(l);};
   const checkbox=(id,label,value)=>{const l=el('label','',label),i=el('input');i.type='checkbox';i.checked=value;elements[id]=i;i.dataset.brushSetting=id;l.append(i);bar.append(l);};
   number('brush-radius','半径',.14,.02,.65);
   number('brush-uv-radius','像素半径',32,2,256);

@@ -41,7 +41,7 @@ export function createPaintRenderResults({read,run,post,settings,camera,openSett
     const text=percent!==null?title+' '+percent+'%':job.status==='queued'?title+'排队中':title+'中';
     if(backgroundText.textContent!==text)backgroundText.textContent=text;
     background.title=[title+' r'+job.revision,renderProgressLabel(progress)||job.stage||statusLabels[job.status],
-      others>0?'另外 '+others+' 个任务等待':null].filter(Boolean).join(' · ');
+      others>0?'另外 '+others+' 个任务等待':null].filter(Boolean).join('，');
     background.setAttribute('aria-label',text+' · 查看任务');
     background.toggleAttribute('data-sampling',percent!==null);
     if(percent!==null)background.style.setProperty('--render-progress',String(percent/100));
@@ -65,8 +65,8 @@ export function createPaintRenderResults({read,run,post,settings,camera,openSett
     const values=settings(),blocked=busy||pending;
     const framing=framingLabel[values.framing];
     const region=renderRegionPixels(doc?.paint.renderRegion,values.width,values.height);
-    $('paint-render-summary').textContent=`${values.width} × ${values.height} · ${values.samples} 次采样 · ${framing}`+
-      (region?` · ${region.crop?'裁切':'区域渲染'} ${region.output.join(' × ')}`:'');
+    $('paint-render-summary').textContent=`${values.width} × ${values.height}　${values.samples} 次采样　${framing}`+
+      (region?`　${region.crop?'裁切':'区域渲染'} ${region.output.join(' × ')}`:'');
     pngSpace.closest('label').hidden=!format.value.startsWith('png');
     start.disabled=format.disabled=pngSpace.disabled=space.disabled=!doc||blocked;space.closest('label').hidden=format.value.startsWith('png');
     start.textContent=plan.pending?'加入渲染队列':'渲染当前修订';
@@ -78,17 +78,17 @@ export function createPaintRenderResults({read,run,post,settings,camera,openSett
     const detail=selected?[
       selected.renderBookmark?.name,
       plan.retryNotice,
-      `r${selected.revision} · ${renderProgressLabel(progress)||selected.stage||statusLabels[selected.status]}`,
-      selected.render?`路径追踪 · ${selected.render.resolution.join(' × ')} · ${selected.render.samples} 次采样`:selected.cycles?`${selected.cycles.device} · ${selected.cycles.resolution.join(' × ')} · ${selected.cycles.samples} 次采样`:selected.error,
-      selected.render?`${renderFormatLabel(selected.render.fileFormat)} · ${selected.render.bitDepth} 位${selected.render.fileFormat==='OPEN_EXR'?'浮点':''}`:
-        selected.cycles?.render_effective?.bitDepth?`${renderFormatLabel(selected.cycles.render_effective.fileFormat)} · ${selected.cycles.render_effective.bitDepth} 位`:'',
+      `r${selected.revision}　${renderProgressLabel(progress)||selected.stage||statusLabels[selected.status]}`,
+      selected.render?`路径追踪　${selected.render.resolution.join(' × ')}　${selected.render.samples} 次采样`:selected.cycles?`${selected.cycles.device}　${selected.cycles.resolution.join(' × ')}　${selected.cycles.samples} 次采样`:selected.error,
+      selected.render?`${renderFormatLabel(selected.render.fileFormat)}　${selected.render.bitDepth} 位${selected.render.fileFormat==='OPEN_EXR'?'浮点':''}`:
+        selected.cycles?.render_effective?.bitDepth?`${renderFormatLabel(selected.cycles.render_effective.fileFormat)}　${selected.cycles.render_effective.bitDepth} 位`:'',
       selected.render?.pngSpace?renderPngSpaces[selected.render.pngSpace]:'',
       selected.render?.colorInteropID?exrSpaces[selected.render.colorInteropID]?.label:'',
       selected.cycles?.gpu_fallback?'已从 GPU 切换至 CPU':'',
       selected.render?.oidn?'已使用 OIDN 降噪':'',
       selected.render?.textureSampling?.reduced
         ?'受设备或内存预算限制，实际贴图最大尺寸 '+selected.render.textureSampling.atlas.join(' × '):'',
-      result&&result.id!==selected.id?`画面显示最近成功的结果 · r${result.revision}`:'',
+      result&&result.id!==selected.id?`画面显示最近成功的结果　r${result.revision}`:'',
     ].filter(Boolean).join('\n'):'渲染会使用工程当前的模型、材质和 4K 贴图。';
     if(info.textContent!==detail)info.textContent=detail;
     log.hidden=!selected;
@@ -112,7 +112,7 @@ export function createPaintRenderResults({read,run,post,settings,camera,openSett
         button.type='button';button.dataset.job=job.id;
         button.setAttribute('aria-pressed',String(job.id===selected?.id));
         const label=document.createElement('span'),when=document.createElement('small');
-        label.textContent=[job.renderBookmark?.name,`r${job.revision}`,statusLabels[job.status]||job.status].filter(Boolean).join(' · ');
+        label.textContent=[job.renderBookmark?.name,`r${job.revision}`,statusLabels[job.status]||job.status].filter(Boolean).join('　');
         when.textContent=new Date(job.created).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
         button.append(label,when);
         button.onclick=()=>{selectedId=job.id;error.textContent='';sync();};

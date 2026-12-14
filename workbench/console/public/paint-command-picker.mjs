@@ -5,11 +5,11 @@ import {projectTemplates} from './project-templates.mjs';
 
 const commands=[
   ...Object.entries(projectTemplates).map(([key,{label}])=>({
-    target:'file-new-'+key,name:'新建工程 · '+label,group:'文件',keys:'create project '+key
+    target:'file-new-'+key,name:'新建工程（'+label+'）',group:'文件',keys:'create project '+key
   })),
-  {target:'new',name:'新建工程 · 自定义',group:'文件',keys:'create project custom'},
+  {target:'new',name:'新建工程（自定义）',group:'文件',keys:'create project custom'},
   ...[['glb','GLB'],['gltf','glTF'],['obj','OBJ'],['svg','SVG 轮廓']].map(([id,label])=>({
-    target:'import-model-'+id,name:'导入模型 · '+label,group:'文件',keys:'import model'
+    target:'import-model-'+id,name:'导入 '+label+' 模型',group:'文件',keys:'导入模型 import model'
   })),
   {target:'open-image-file',name:'导入图像',group:'文件',keys:'导入图片 打开图像 文档 ICC open image'},
   {target:'open-projects',name:'打开工程',group:'文件',keys:'切换项目 open project'},
@@ -32,6 +32,7 @@ const commands=[
   {area:'modeling',name:'切换到建模',group:'工作区',keys:'modeling'},
   {area:'material',name:'切换到材质',group:'工作区',keys:'涂装 material'},
   {area:'drawing',name:'切换到绘制',group:'工作区',keys:'绘图画布 drawing paint'},
+  {area:'animation',name:'切换到动画',group:'工作区',keys:'animation timeline'},
   {target:'open-workspace-layouts',name:'工作区布局',group:'窗口',keys:'布局导入导出 workspace layout'},
   {target:'open-settings',name:'设置',group:'应用',keys:'偏好 preferences settings'},
 ];
@@ -43,11 +44,48 @@ export function setupCommandPicker({canOpen}){
   const list=document.getElementById('command-results');
   const general=commands.map((command,index)=>({
     ...command,
+    id:command.target||'workspace/'+command.area,
     index,
     control:command.area?document.querySelector('[data-area-mode="'+command.area+'"]'):document.getElementById(command.target),
     search:[command.name,command.group,command.keys].join(' ')
   }));
-  let entries=general;
+  const title=dialog.querySelector('strong'),hint=document.getElementById('command-hint');
+  const storageKey='arachne-command-favorites-v1';
+  let entries=general,quick=false;
+  const favorites=new Set();
+  try{
+    const saved=JSON.parse(localStorage.getItem(storageKey));
+    if(Array.isArray(saved))for(const key of saved)if(typeof key==='string')favorites.add(key);
+  }catch{}
+  function toggleFavorite(row){
+    const entry=entries[Number(row.dataset.value)];
+    if(!entry)return;
+    const add=!favorites.has(entry.id);
+    if(add)favorites.add(entry.id);else favorites.delete(entry.id);
+    try{localStorage.setItem(storageKey,JSON.stringify([...favorites]));}
+    catch{hint.textContent='偏好存储不可用，收藏仅在当前页面生效';}
+    if(quick)render();
+    else{
+      mark(row.querySelector('.command-star'),entry);
+      row.setAttribute('aria-label',entry.name+(add?'，已收藏':''));
+    }
+  }
+  function mark(star,entry){
+    const pinned=favorites.has(entry.id);
+    star.textContent=pinned?'★':'☆';star.classList.toggle('pinned',pinned);
+    star.title=pinned?'取消收藏':'加入快速收藏';
+  }
+  for(const type of ['contextmenu','click'])list.addEventListener(type,event=>{
+    const row=event.target.closest('.picker-row');
+    if(!row||type==='click'&&!event.target.closest('.command-star'))return;
+    event.preventDefault();event.stopImmediatePropagation();toggleFavorite(row);
+  },true);
+  input.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'||!event.altKey||compositionKey(event)||event.repeat)return;
+    const row=list.querySelector('[aria-selected=true]');
+    if(row){event.preventDefault();toggleFavorite(row);}
+  });
+  const pickerHint='右键或 Alt+Enter 收藏命令，按 Q 打开收藏';
   const picker=createSearchPicker({
     input,list,message:document.getElementById('command-results-message'),onSelect:invoke
   });
@@ -62,7 +100,7 @@ export function setupCommandPicker({canOpen}){
 
   function render(){
     const terms=searchTerms(input.value);
-    const matches=filterSearch(entries.filter(enabled),terms,entry=>entry.search);
+    const matches=filterSearch(entries.filter(entry=>enabled(entry)&&(!quick||favorites.has(entry.id))),terms,entry=>entry.search);
     if(terms.length){
       const rank=entry=>{
         const name=entry.name.replace(/…$/,'').toLocaleLowerCase();
@@ -74,14 +112,20 @@ export function setupCommandPicker({canOpen}){
     }
     picker.setItems(matches.map(entry=>{
       const name=document.createElement('span'),group=document.createElement('span');
+      const star=document.createElement('span');star.className='command-star';
+      star.setAttribute('aria-hidden','true');mark(star,entry);
       name.className='picker-row-name';name.textContent=entry.name;
-      group.className='picker-row-detail';group.textContent=[entry.group,entry.shortcut].filter(Boolean).join('  ·  ');
-      return {value:String(entry.index),content:[name,group]};
-    }),'没有匹配的命令');
+      group.className='picker-row-detail';group.textContent=[entry.group,entry.shortcut].filter(Boolean).join('　');
+      return {value:String(entry.index),content:[star,name,group],label:entry.name+(favorites.has(entry.id)?'，已收藏':'')};
+    }),quick&&!terms.length?'当前没有可用的收藏。按 F3 搜索命令，右键即可收藏。':'没有匹配的命令');
   }
 
-  function show(){
+  function show(favoritesOnly=false){
     if(!canOpen())return false;
+    quick=favoritesOnly;
+    title.textContent=quick?'快速收藏':'搜索命令';
+    hint.textContent=quick?'右键或 Alt+Enter 取消收藏':pickerHint;
+    dialog.toggleAttribute('data-quick',quick);
     const menu=document.querySelector('.paint-menu[open]');
     if(menu){menu.open=false;menu.querySelector('summary')?.focus();}
     const local=currentEditorCommands().map((item,i)=>({...item,index:general.length+i}));
@@ -90,14 +134,27 @@ export function setupCommandPicker({canOpen}){
     return true;
   }
 
-  trigger.onclick=show;
+  trigger.onclick=()=>show();
+  document.getElementById('open-command-favorites').onclick=()=>show(true);
   dialog.addEventListener('close',()=>{if(!dialog.open)entries=general;});
   input.oninput=render;
   document.getElementById('close-command-picker').onclick=()=>dialog.close();
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented||compositionKey(event)||event.repeat||event.altKey||event.shiftKey)return;
     const primary=event.metaKey||event.ctrlKey;
-    if(((primary&&event.key.toLowerCase()==='k')||(!primary&&event.key==='F3'))&&show()){
+    const typing=event.target.closest?.('input,textarea,select,[contenteditable],[role=textbox]');
+    const quickKey=!primary&&event.key.toLowerCase()==='q';
+    const cycle=event.ctrlKey&&!event.metaKey&&['PageUp','PageDown'].includes(event.key);
+    if((quickKey||cycle)&&(typing||document.querySelector('dialog[open],.custom-select-menu,:popover-open:not(.paint-tooltip)')))return;
+    if(cycle&&canOpen()){
+      const tabs=[...document.querySelectorAll('[data-area-mode]:enabled')];
+      const i=tabs.findIndex(tab=>tab.getAttribute('aria-pressed')==='true');
+      if(i<0)return;
+      event.preventDefault();event.stopPropagation();
+      tabs[(i+(event.key==='PageUp'?-1:1)+tabs.length)%tabs.length].click();
+      return;
+    }
+    if(((primary&&event.key.toLowerCase()==='k')||(!primary&&event.key==='F3')||quickKey)&&show(quickKey)){
       event.preventDefault();event.stopPropagation();
     }
   },true);

@@ -38,6 +38,7 @@ export function createModelViewportSidebar({stage,areaId,state,read,readItem,beg
     const inputs=['X','Y','Z'].map((axis,index)=>{
       const input=element('input');input.type='number';input.step='any';
       input.dataset.scrubNumber='';input.dataset.scrubSpeed=kind==='rotation'?'.5':'.01';
+      if(kind!=='dimensions')input.dataset.scrubDefault=kind==='scale'?'1':'0';
       input.dataset.scrubSnap=kind==='rotation'?'5':'.1';
       if(kind==='scale')input.dataset.scrubDecimals='3';
       if(kind==='rotation')input.dataset.scrubSuffix='°';

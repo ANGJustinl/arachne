@@ -312,7 +312,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     const edit=uvTransform(mesh,vertices),pivot=options.cursorPivot?cursor:edit.center;
     const start=point??[pivot[0]+.15,pivot[1]];
     transform={kind,edit,pivot,start,valid:true,origin:project.origin(),axis:'',entry:'',pixels:!!options.pixelUnits};
-    message='移动鼠标或输入数值 · '+(kind==='rotate'?'角度':kind==='move'?'X / Y 限轴 · P 切换像素':'X / Y 限轴')+' · Enter 确认 · Esc 取消';refresh();
+    message='移动鼠标或输入数值，'+(kind==='rotate'?'角度':kind==='move'?'X / Y 限轴，P 切换像素':'X / Y 限轴')+'，Enter 确认，Esc 取消';refresh();
   }
   function preview(point,event){
     const {kind,start,pivot,edit,axis,entry,pixels}=transform;
@@ -321,13 +321,13 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       const amount=Number(entry),label=axis==='y'?'V':axis==='x'||kind==='move'?'U':'UV';
       if(!Number.isFinite(amount)||kind==='scale'&&!amount){
         edit.restore();transform.valid=false;
-        message=entry+' · '+(!Number.isFinite(amount)?'继续输入数值':'缩放不能为零');refresh();return;
+        message=entry+'　'+(!Number.isFinite(amount)?'继续输入数值':'缩放不能为零');refresh();return;
       }
       dx=dy=0;
       if(kind==='move'){
         const distance=pixels?amount/resolution():amount;
         if(axis==='y')dy=-distance;else dx=distance;
-        message='移动 '+label+'  '+entry+(pixels?' px':' UV')+' · P 切换单位';
+        message='移动 '+label+'  '+entry+(pixels?' px':' UV')+'　P 切换单位';
       }else if(kind==='rotate'){
         a=-amount*Math.PI/180;
         message='旋转 '+entry+'°';
@@ -359,14 +359,14 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
       dx=dy=0;
     }
     transform.valid=edit.preview([dx,dy],a,sx,sy,pivot);
-    if(!transform.valid)message=(entry?message+' · ':'')+'超出贴图范围 · 调整数值或 Esc 取消';
+    if(!transform.valid)message=(entry?message+'，':'')+'超出贴图范围，调整数值或 Esc 取消';
     refresh();
   }
   async function commit(rethrow=false){
     if(!transform)return;
     const {edit,origin,valid}=transform;
     if(!valid&&transform.entry)return;
-    if(!valid){cancel();message='已取消 · UV 超出 0–1 贴图范围';refresh();return;}
+    if(!valid){cancel();message='已取消，UV 超出 0–1 贴图范围';refresh();return;}
     transform=null;drag=null;message='';
     const changes=edit.changes();
     if(!changes.length){edit.restore();refresh();return;}
@@ -493,7 +493,7 @@ export function createUVEditor({ctx,bridge,stage,canvas,toolbar,footer,hints,sig
     if(transform){cancel();return;}
     const id=pick(uv(local(e)));
     if(id>=0&&!selected.has(id))setSelection([id]);
-    context.open(e,'UV · '+selected.size+' 已选',[...editItems(),null,...selectionItems()]);
+    context.open(e,'UV　'+selected.size+' 已选',[...editItems(),null,...selectionItems()]);
   },{signal});
   function keydown(event){
     const key=event.key.toLowerCase(),mod=event.ctrlKey||event.metaKey;

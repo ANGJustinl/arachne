@@ -125,6 +125,15 @@ async function verify(){
     })),'editing a slider keeps both the field and its wrapper borderless');
     await editor.press('Escape');
     assert.equal(await opacity.inputValue(),original);
+    await page.keyboard.press('F3');
+    const query=page.locator('#command-search');
+    for(const name of ['切换到动画','新建填充层']){
+      await query.fill(name);
+      assert.ok((await page.locator('#command-results .picker-row-name').allTextContents()).includes(name));
+    }
+    await query.fill('q');
+    assert.equal(await query.inputValue(),'q');
+    await page.keyboard.press('Escape');
     await show('modeling');
   }
   {
@@ -484,6 +493,29 @@ async function verify(){
       await tab.click();await tab.press('End');
       await page.locator('[data-area-mode=animation][aria-pressed=true]').waitFor();
       const tabs=page.locator('.motion-tabs');
+      const actions=page.locator('.motion-key-actions');
+      const inspector=page.locator('[data-editor=motion] .motion-inspector:visible');
+      const box=await inspector.boundingBox();
+      assert.ok(box.y+box.height<=(await actions.boundingBox()).y+.5,'key buttons never cover parameters');
+      await tabs.locator('[data-tab=rig]').click();
+      assert.equal(await actions.isVisible(),false);
+      await tabs.locator('[data-tab=keys]').click();
+      await page.keyboard.press('Control+PageDown');
+      assert.equal(await tab.getAttribute('aria-pressed'),'true');
+      await page.keyboard.press('Control+PageUp');
+      await tabs.waitFor();
+      const picker=page.locator('#command-picker'),query=picker.locator('#command-search');
+      await page.keyboard.press('F3');await query.fill('导出动画');
+      const result=picker.locator('.picker-row-name');
+      assert.equal(await result.innerText(),'导出动画');
+      await result.click({button:'right'});
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('q');
+      assert.equal(await picker.locator('strong').innerText(),'快速收藏');
+      assert.equal(await result.innerText(),'导出动画');
+      await page.keyboard.press('Alt+Enter');
+      assert.equal(await result.count(),0);
+      await page.keyboard.press('Escape');
       assert.ok(await tabs.evaluate(el=>el.scrollWidth<=el.clientWidth));
       const header=page.locator('[data-editor=viewport]>.area-header').first();
       const offset=()=>header.locator('.area-header-tools').evaluate(el=>el.scrollLeft);
@@ -545,6 +577,14 @@ async function verify(){
           assert.deepEqual(await panels.evaluateAll(items=>items.filter(e=>e.open).map(e=>items.indexOf(e))),[0]);
           await first.click({modifiers:['Shift']});
           assert.ok(await panels.evaluateAll(items=>items.every(e=>!e.open)));
+          const [start,end]=await panels.evaluateAll(items=>items.slice(0,2).map(p=>{
+            const rect=p.firstElementChild.getBoundingClientRect();
+            return [rect.x+20,rect.y+10];
+          }));
+          await page.mouse.move(...start);await page.mouse.down();
+          await page.mouse.move(...end,{steps:5});await page.mouse.up();
+          assert.deepEqual(await panels.evaluateAll(items=>items.map(e=>e.open)),await panels.evaluateAll(items=>items.map((_,i)=>i<2)));
+          await first.click({modifiers:['Shift']});
           await first.click({modifiers:['Shift']});
           assert.ok(await panels.evaluateAll(items=>items.every(e=>e.open)));
         }

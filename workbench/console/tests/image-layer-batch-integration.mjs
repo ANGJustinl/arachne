@@ -79,7 +79,7 @@ try{
     ['base','child','clip','source']);
   await row('source').getByRole('button',{name:'收起 原图层组'}).click();
   await select('child').waitFor({state:'hidden'});
-  await panel.getByRole('status').filter({hasText:'4 个图层已选 · 1 个未在列表中显示'}).waitFor();
+  await panel.getByRole('status').filter({hasText:'4 个图层已选，1 个未在列表中显示'}).waitFor();
   assert.equal((await api(route)).revision,initial.revision);
   assert.equal(await row('child').getAttribute('data-selected'),'');
   await row('source').getByRole('button',{name:'展开 原图层组'}).click();
@@ -98,7 +98,7 @@ try{
     tx=destination.x+destination.width/2,ty=destination.y+destination.height/2;
   await mouse.move(sx,sy);await mouse.down();await mouse.move(sx,sy-8,{steps:4});
   await mouse.move(tx,ty,{steps:12});await mouse.move(tx+1,ty);
-  await panel.getByRole('status').filter({hasText:'移动 5 项 · 放入「目标图层组」'}).waitFor();
+  await panel.getByRole('status').filter({hasText:'移动 5 项，放入「目标图层组」'}).waitFor();
   assert.equal(await row('target').getAttribute('data-drop-edge'),'inside');
   await page.screenshot({path:path.join(data,'batch-drop.png')});
   await mouse.up();
@@ -206,7 +206,7 @@ try{
     },'拖动多选时滚动到列表底部',9000);
     const folder=await row('destination').boundingBox();
     await mouse.move(folder.x+folder.width/2,folder.y+folder.height/2,{steps:6});
-    await panel.getByRole('status').filter({hasText:'移动 2 项 · 放入「目标文件夹」'}).waitFor();
+    await panel.getByRole('status').filter({hasText:'移动 2 项，放入「目标文件夹」'}).waitFor();
     await page.screenshot({path:path.join(data,'batch-long-list.png')});
   }finally{await mouse.up();}
   const scrolled=await atRevision(seeded.revision+1,'跨长列表移动多选');

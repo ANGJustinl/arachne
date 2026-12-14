@@ -50,7 +50,7 @@ export function monitorTextures(node){
     }
     const {ram,gpu}=textureUsage();
     const mb=n=>Math.ceil(n/1048576);
-    const value='贴图内存 '+mb(ram+cache.ram)+' · 显存 ≈'+mb(gpu)+' · 磁盘 '+mb(cache.disk)+' MiB';
+    const value='贴图内存 '+mb(ram+cache.ram)+'　显存 ≈'+mb(gpu)+'　磁盘 '+mb(cache.disk)+' MiB';
     if(node.textContent!==value)node.textContent=value;
   }
   node.title='仅统计实时材质像素、已跟踪贴图和预览缓存。显存按贴图格式和 mip 层估算，不含场景与渲染器。实时材质预览按 256 MiB 软预算调整清晰度。';
