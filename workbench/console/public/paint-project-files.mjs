@@ -327,6 +327,12 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
       if(files.length!==1)throw Error('一次请选择一个工程文件');
       const [file]=files;
       await checkArchive(file);
+      const {isComposition,openComposition}=await import('./composition-project.mjs');
+      if(await isComposition(file)){
+        const {unzipSync}=await import('three/addons/libs/fflate.module.js');
+        const composition=await openComposition(file,unzipSync);
+        return {file,size:file.size,composition,preview:{name:composition.project.name,supported:true}};
+      }
       const response=await fetch('/api/archive-inspect',{method:'POST',headers:{'Content-Type':'application/zip'},body:file});
       const preview=await response.json();
       if(!response.ok)throw Error(preview.error||'无法检查工程');
@@ -338,11 +344,24 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
       if(!p)return;
       img.hidden=!p.thumbnail;if(p.thumbnail)img.src='data:image/png;base64,'+p.thumbnail;
       area.querySelector('strong').textContent='只读预览 · '+p.name;
+      if(archive.composition){
+        const {width,height,fps,shots,layers}=archive.composition.project;
+        area.querySelector('p').textContent=width+' × '+height+'　'+fps+' fps　'+shots.length+' 个镜头　'+layers.length+' 个叠加层';
+        area.querySelector('small').textContent='动画合成将在独立编辑区打开。保存时下载新副本。';
+        return;
+      }
       area.querySelector('p').textContent='格式 v'+p.version+' · '+(p.environment?.application?'Arachne '+p.environment.application:'未记录环境')+
         ' · '+p.layers+' 个主材质图层 · '+p.cameras+' 个机位';
       area.querySelector('small').textContent=p.supported?'打开时创建独立副本，原文件保持不变。':'仅可查看摘要，请使用匹配的版本打开。';
     },
-    defaultLabel:'拖入 .arcd 或 .zip 文件',defaultHint:'工程副本或交付包',commit:(archive,error)=>restore(archive.file,error)
+    defaultLabel:'拖入 .arcd 或 .zip 文件',defaultHint:'工程副本或交付包',async commit(archive,error){
+      if(!archive.composition)return restore(archive.file,error);
+      try{
+        const {openStudio}=await import('./composition-studio.mjs');
+        await openStudio(archive.composition);
+        return true;
+      }catch(e){error.textContent=e.message;return false;}
+    }
   });
 
   function show(which,files,format,initialTemplate='general'){
@@ -386,6 +405,12 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
   byId('new').onclick=()=>show('model');
   for(const button of byId('file-import-options').querySelectorAll('[data-model-format]'))
     button.onclick=()=>show('model',undefined,button.dataset.modelFormat);
+  byId('new-composition').onclick=async()=>{
+    if(!canOpen())return;
+    document.querySelectorAll('.paint-menu[open]').forEach(menu=>menu.open=false);
+    try{await (await import('./composition-studio.mjs')).openStudio();}
+    catch(e){notice?.(e.message);}
+  };
   byId('open-paint-import').onclick=()=>show('zip');
   const welcome=byId('empty'),error=byId('welcome-error'),workspace=byId('workspace');
   const importType=files=>files.some(file=>modelExtension.test(file.name))?'model':

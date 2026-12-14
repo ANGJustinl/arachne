@@ -4759,6 +4759,18 @@ const launchParams=new URLSearchParams(location.search);
 const agentTicket=/^#agent=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
 if(agentTicket)history.replaceState(null,'',location.pathname+location.search);
 await run(async()=>{
+  if(launchParams.get('composition')==='startup'&&!launchParams.has('project')){
+    render();
+    try{
+      const response=await fetch('/api/startup-composition',{headers:{'X-Arachne-Composition':'1'}});
+      if(!response.ok)throw Error('请从开始界面打开动画合成工程');
+      const [{openComposition},{openStudio},{unzipSync}]=await Promise.all([
+        import('./composition-project.mjs'),import('./composition-studio.mjs'),import('three/addons/libs/fflate.module.js')
+      ]);
+      await openStudio(await openComposition(await response.blob(),unzipSync));
+      return;
+    }catch(error){await welcome.refresh(error.message);return;}
+  }
   const id=launchParams.has('project')?launchParams.get('project'):rememberedWorkbench.projectId||launchParams.get('starter');
   let problem='';
   if(id){

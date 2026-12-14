@@ -68,6 +68,23 @@ const personalLibrary=createPersonalLibrary({root:path.join(DATA,'personal-libra
 const portArg=process.argv.indexOf('--port');const PORT=portArg<0?8766:Number(process.argv[portArg+1]);
 if(!Number.isInteger(PORT)||PORT<1024||PORT>65535)throw Error('端口无效');
 const local=`http://127.0.0.1:${PORT}`;setBaseUrl(local);
+// Optional local startup document. Hold only the explicitly selected file
+// open, and never accept a filesystem path from the web client.
+const compositionArg=process.argv.indexOf('--composition');
+let startupComposition;
+if(compositionArg!==-1){
+  const source=process.argv[compositionArg+1];
+  if(!source||path.extname(source).toLowerCase()!=='.arcd')throw Error('请选择 .arcd 动画合成文件');
+  const input=await fs.promises.open(source,'r');
+  const stat=await input.stat();
+  if(!stat.isFile()||stat.size>512*1024*1024)throw Error('请使用不超过 512 MiB 的合成文件');
+  const {isComposition}=await import('./public/composition-project.mjs');
+  const header=Buffer.alloc(64);
+  await input.read(header,0,header.length,0);
+  if(!await isComposition(new Blob([header])))throw Error('需要动画合成工程');
+  startupComposition={input,size:stat.size};
+  console.log('打开动画合成 '+local+'/paint.html?composition=startup');
+}
 const releaseProfile=await acquireServiceProfile(DATA,local,()=>{
   console.error('数据目录锁意外退出，停止工作台');
   void shutdown(1);
@@ -213,6 +230,15 @@ const server=http.createServer(async(req,res)=>{
     if(![`127.0.0.1:${PORT}`,`localhost:${PORT}`].includes(req.headers.host)){send(res,403,{error:'仅限本地访问'});return;}
     if(req.headers.origin&&![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'拒绝跨来源访问'});return;}
     const url=new URL(req.url,local);
+    if(req.method==='GET'&&url.pathname==='/api/startup-composition'){
+      if(!startupComposition||req.headers['x-arachne-composition']!=='1'){
+        send(res,404,{error:'本次启动未指定动画合成'});return;
+      }
+      const {input,size}=startupComposition;
+      res.writeHead(200,{'Content-Type':'application/zip','Content-Length':size,'Cache-Control':'no-store'});
+      await pipeline(input.createReadStream({start:0,end:size-1,autoClose:false}),res);
+      return;
+    }
     if(url.pathname==='/api/updates'){
       if(req.method==='POST'){
         if(![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'请在本机工作台管理更新'});return;}
@@ -795,6 +821,7 @@ let stopping=false;
 async function shutdown(code=0){
   if(stopping)return;
   stopping=true;clearInterval(updateTimer);updates.stop?.();
+  await startupComposition?.input.close().catch(()=>{});
   server.close();meshMapQueue.close();meshMapShutdown.abort();
   stopLivePaint();stopViewport();stopModelGeometry();stopMeshWorker();
   try{flushAllProjects();}

@@ -29,15 +29,20 @@ export function soundtrack(){
   let ctx,token=0;
   const nodes=[],decoded=new Map();
   function context(){return ctx??=new AudioContext({sampleRate:rate});}
-  async function load(file,start){
+  async function load(file,start,{embedded=false}={}){
     if(file.size>64*1024*1024)throw Error('音频超过 64 MiB，请先裁剪');
     const bytes=await file.arrayBuffer();
     const digest=await crypto.subtle.digest('SHA-256',bytes);
     const id=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');
     const audio=await context().decodeAudioData(bytes);
     const peaks=waveform(Array.from({length:audio.numberOfChannels},(_,i)=>audio.getChannelData(i)),audio.length);
-    const store=await caches.open('arachne-soundtrack-v1');
-    await store.put(url(id),new Response(file));
+    if(embedded){
+      decoded.clear();
+      decoded.set(id,audio);
+    }else{
+      const store=await caches.open('arachne-soundtrack-v1');
+      await store.put(url(id),new Response(file));
+    }
     return {id,name:file.name,peaks,start,volume:.75,muted:false,duration:audio.duration};
   }
   async function mix(tracks,start,fps,samples,cancelled=()=>false){

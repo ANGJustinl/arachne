@@ -13,6 +13,8 @@ struct Movie {
     sync: Vec<u32>,
     audio: Vec<u32>,
     priming: u32,
+    #[serde(default)]
+    credits: String,
 }
 #[derive(Default)]
 struct Writer(Vec<u8>);
@@ -156,7 +158,8 @@ impl Writer {
 
 pub(crate) fn header(bytes: &[u8]) -> Option<Vec<u8>> {
     let m: Movie = serde_json::from_slice(bytes).ok()?;
-    if m.width == 0
+    if m.credits.len() > 16384
+        || m.width == 0
         || m.height == 0
         || m.avcc.len() < 7
         || m.avcc[0] != 1
@@ -192,6 +195,29 @@ pub(crate) fn header(bytes: &[u8]) -> Option<Vec<u8>> {
         if !m.audio.is_empty() {
             offsets[1] = w.track(&m, duration, true);
         }
+        // Keep attribution with the exported movie. Write it before patching
+        // both chunk offsets, as metadata is part of the fast-start header.
+        if !m.credits.is_empty() {
+            w.atom(b"udta", |w| {
+                w.atom(b"meta", |w| {
+                    w.word(0);
+                    w.atom(b"hdlr", |w| {
+                        w.words(&[0, 0]);
+                        w.raw(b"mdirappl");
+                        w.words(&[0, 0]);
+                        w.raw(&[0]);
+                    });
+                    w.atom(b"ilst", |w| {
+                        w.atom(b"\xa9cmt", |w| {
+                            w.atom(b"data", |w| {
+                                w.words(&[1, 0]); // UTF-8, default locale
+                                w.raw(m.credits.as_bytes());
+                            });
+                        });
+                    });
+                });
+            });
+        }
     });
     (w.0.len() as u32).checked_add(media)?;
     w.word(media);
@@ -218,6 +244,12 @@ mod tests {
             .collect();
         assert_eq!(offsets, [data.len() as u32, data.len() as u32 + 250]);
         assert_eq!(&data[data.len() - 4..], b"mdat");
+        spec["credits"] = serde_json::json!("配乐 credits");
+        let tagged = header(spec.to_string().as_bytes()).unwrap();
+        assert!(tagged.windows(4).any(|s| s == b"udta"));
+        assert!(tagged.windows(7).any(|s| s == b"credits"));
+        let offset = tagged.windows(16).find(|s| &s[..4] == b"stco").unwrap();
+        assert_eq!(u32::from_be_bytes(offset[12..].try_into().unwrap()), tagged.len() as u32);
         spec["sync"] = serde_json::json!([2]);
         assert!(header(spec.to_string().as_bytes()).is_none());
     }

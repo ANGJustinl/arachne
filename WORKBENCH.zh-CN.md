@@ -2,6 +2,8 @@
 
 [在线手册](https://avroracl.github.io/arachne/) · [返回项目首页](README.md) · [English overview](README.en.md)
 
+开发版 Web 工作台支持[动画合成](docs/animation-composition.zh-CN.md)，可以编辑图片、文字和镜头，配上音乐后导出视频。
+
 ## 工作台快捷入口
 
 按 `F3` 或 `⌘/Ctrl + K` 搜索命令，可用方向键选择并按 Enter 执行。「文件 → 打开工程」按最近修改时间排列，可搜索工程名或 ID。按 `⌘/Ctrl + O` 也能打开该窗口。修订号和保存时间在「文件 → 工程详情」。「文件 → 另存为工程」可将当前修订复制为独立的可编辑工程，保留模型绑定、建模修改、图层和素材。首次打开工作台或上次工程无法打开时，可从启动页选择最近的工程、新建工程或打开工程文件。从 Finder 或文件资源管理器拖入 GLB、glTF、OBJ、SVG、.arcd 或工程 ZIP，也能在启动页打开对应的导入窗口。
