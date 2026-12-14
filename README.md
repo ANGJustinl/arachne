@@ -6,7 +6,7 @@
 
 # 阿拉克涅 Arachne
 
-[![Release 0.2.0](https://img.shields.io/badge/release-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)
+[![Release 0.2.5](https://img.shields.io/badge/release-0.2.5-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#安装与更新)
 [![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#安装与更新)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-3D638C?style=flat-square)](LICENSE)
@@ -15,14 +15,14 @@
 
 可以全程手动创作，也可以接入 AI 助手，指定它只改某一层。
 
-**下载 0.2.0**　[Windows 安装版](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64-setup.exe)　[Windows 便携版](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64.zip)　[Mac 版](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-macos-arm64.zip)
+**下载 0.2.5**　[Windows 安装版](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-windows-x64-setup.exe)　[Windows 便携版](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-windows-x64.zip)　[Mac 版](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-macos-arm64.zip)
 
 [安装说明](#安装与更新)　[技术内容](#技术内容)　[English](README.en.md)
 
 </div>
 
 > [!TIP]
-> **第一次使用阿拉克涅？建议先看[在线说明书](https://avroracl.github.io/arachne/)。** 从安装、打开工程到绘制和导出，都有分步教程。想直接开始创作，可以跳过后半部分的技术内容。
+> **第一次使用阿拉克涅？建议先看[在线说明书](https://avroracl.github.io/arachne/)。** 从安装、打开工程到绘制和导出，都有分步教程。想直接开始创作，可以跳过后半部分的技术内容。 [English manual](https://avroracl.github.io/arachne/en/)
 
 ## 从海报里挑一个模型
 
@@ -59,9 +59,9 @@
 - **Windows 64 位**　运行安装程序。用便携版时先完整解压，再打开 `Arachne.exe`。两个版本均未签名。
 - **Mac**　需要 Apple 芯片和 macOS 14 或更新版本。解压后将「阿拉克涅」拖进「应用程序」。此版本使用本地签名，未经 Apple 公证。
 
-从 0.1.0 升级请手动安装一次 0.2.0。以后可在「设置 → 更新中心」管理更新和回滚。回滚软件会保留工程修改，切换版本前建议[导出工程备份](https://avroracl.github.io/arachne/install.html#s4)。
+0.1.0 用户请手动安装 0.2.5。0.2.0 用户可在「设置 → 更新中心」管理更新和回滚。回滚软件会保留工程修改，切换版本前建议[导出工程备份](https://avroracl.github.io/arachne/install.html#s4)。
 
-[发布说明](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)　[功能与快捷键](docs/features.zh-CN.md)　[反馈问题](https://github.com/AvroraCL/arachne/issues)
+[发布说明](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)　[功能与快捷键](docs/features.zh-CN.md)　[反馈问题](https://github.com/AvroraCL/arachne/issues)
 
 ---
 
@@ -102,7 +102,7 @@ arachne material set --project PROJECT_ID --layer "阿拉克涅 铜版画" --col
 arachne material preview --project PROJECT_ID --all-slots --channel all --size 256 --output vase-after
 ```
 
-**3. 核对结果。** 在 0.2.0 的工程副本上实测，回执中的 `changes` 只有 `values.color` 一项。逐文件比较两次导出的 8 张 PNG，只有 `color.png` 改变，其余 7 张完全一致。
+**3. 核对结果。** 检查回执中的 `changes`，确认只有 `values.color`。对比导出贴图，确认双弦纹和其他通道保持不变。
 
 | 原始颜色 `#0e2d62` | 修改后 `#824c32` |
 | :---: | :---: |
@@ -119,8 +119,6 @@ arachne material preview --project PROJECT_ID --all-slots --channel all --size 2
 - **结构化执行轨迹（SET）**。把操作、输入输出修订、依赖、耗时与返工原因串起来，区分工具出错和审美调整。跨入口的统一记录仍在设计中，拟由用户按工程主动开启并保存在本机。
 
 ### 怎样衡量设计生产力
-
-[查看 Arachne CLI 与 Blender MCP 的实图和逐轮数据](https://avroracl.github.io/arachne/handoff.html)。H06、H07 使用同一份简报，成品尚未盲评。现有数据能比较各轮 Token 用量，暂时无法证明同等画质下哪种方案成本更低。
 
 原研究方案把**模型**与**执行环境**作为两个独立因素。让每个模型分别使用两套工具完成配对任务，固定简报、单位、预算、灯光和机位。先在同一模型内比较两套工具的交付成本，再对比两组差值，检验模型能力是否改变了工具带来的收益。
 

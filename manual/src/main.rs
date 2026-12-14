@@ -1,12 +1,9 @@
-mod handoff;
-mod paired;
-mod study;
 mod teaching;
 use pulldown_cmark::{html, Event, Options, Parser};
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
-const STABLE: &str = "0.2.0";
+const STABLE: &str = "0.2.5";
 const CHAPTERS: &[(&str, &str, &str, &str)] = &[
     ("index", "book", "手册首页", "Overview"),
     ("install", "download", "安装与首次启动", "Installation"),
@@ -16,20 +13,19 @@ const CHAPTERS: &[(&str, &str, &str, &str)] = &[
     ("materials", "layers", "材质与图层", "Materials"),
     ("drawing", "pen", "二维绘制", "Drawing"),
     ("render", "camera", "相机、渲染与导出", "Rendering"),
+    ("sequence", "list", "动画与视频剪辑", "Animation and editing"),
     ("m01", "bot", "M-01 逐野号", "M-01 rover"),
     ("r17", "box", "R17 潮位站", "R17 tide station"),
     ("cli", "terminal", "AI 协作与 CLI", "Agents and CLI"),
     ("teaching", "terminal", "AI 教学模式", "AI teaching mode"),
-    ("benchmark", "list", "CLI 与 MCP 实验", "CLI vs MCP"),
-    ("handoff", "file", "涂装交接实验", "Livery handoff"),
     ("shortcuts", "keys", "快捷键速查", "Shortcuts"),
     ("help", "help", "常见问题", "Troubleshooting"),
 ];
 const GROUPS: &[(usize, &str, &str)] = &[
     (0, "开始使用", "Get started"),
     (3, "工作流程", "Workflow"),
-    (8, "实战教程", "Tutorials"),
-    (10, "参考资料", "Reference"),
+    (9, "实战教程", "Tutorials"),
+    (11, "参考资料", "Reference"),
 ];
 fn icon(id: &str) -> String {
     format!(r##"<svg aria-hidden="true" class="icon"><use href="assets/icons.svg#{id}"/></svg>"##)
@@ -75,20 +71,6 @@ fn main() {
             }
         }
     }
-    for file in [
-        "study-20261204.json",
-        "q4-20261213.json",
-        "handoff-v1.json",
-        "handoff-freeze-v1.json",
-        "paired-v5.json",
-        "paired-receipts.json",
-        "paired-lettering.json",
-        "uv-lettering.json",
-    ] {
-        fs::copy(file, assets.join(file)).unwrap();
-    }
-    handoff::write_sheets(&assets);
-    handoff::copy_gallery(&assets);
     for path in [
         "workbench/console/public/arachne-menubar.svg",
         "workbench/console/public/welcome-m01.jpg",
@@ -195,12 +177,6 @@ fn build(out: &Path, next: bool, en: bool) {
             );
         }
         let mut text = fs::read_to_string(format!("{lang}/{slug}.md")).unwrap();
-        let figures = (slug == "benchmark").then(|| study::figures(en));
-        if let Some(items) = &figures {
-            for f in items {
-                text = text.replace(&format!("{{{{{}}}}}", f.tag), &f.table);
-            }
-        }
         if let Some((stable, development)) = text.split_once("{{development}}") {
             text = if next {
                 format!("{stable}{development}")
@@ -218,7 +194,7 @@ fn build(out: &Path, next: bool, en: bool) {
         let note = if next {
             t("本页跟随 main 分支更新，部分功能可能尚未发布。", "This guide follows main and may include unreleased changes.")
         } else {
-            t("本手册对应桌面版 0.2.0。使用 main 分支时，可在顶部切换到开发版。", "This manual covers desktop 0.2.0. Switch to the development manual for changes on main.")
+            t("本手册对应桌面版 0.2.5。使用 main 分支时，可在顶部切换到开发版。", "This manual covers desktop 0.2.5. Switch to the development manual for changes on main.")
         };
         let uv_scope = t("选中部分 UV 后，预览会按完整岛计数。勾选「只处理选中的 … 个岛」可固定其余岛。清空选区或取消勾选可处理整个纹理集。",
               "With a partial selection, the preview counts whole islands. Leave 只处理选中的 … 个岛 on to keep the rest fixed. Deselect all or clear the option to process the full texture set.");
@@ -244,14 +220,6 @@ fn build(out: &Path, next: bool, en: bool) {
         raw = raw
             .replace(".html", ".md")
             .replace("](assets/", &format!("]({root}assets/"));
-        if slug == "handoff" {
-            let link = t("打开交互图集", "Open the interactive gallery");
-            raw = raw.replacen(
-                "\n## ",
-                &format!("\n[{link}](handoff.html#gallery)\n\n## "),
-                1,
-            );
-        }
         assert!(!raw.contains("{{"));
         write(&dir.join(format!("{slug}.md")), &raw);
         llms += &format!("- [{}]({slug}.md)\n", name(i));
@@ -263,50 +231,15 @@ fn build(out: &Path, next: bool, en: bool) {
             index.push(json!({"url":format!("{slug}.html{anchor}"),"title":title,"section":heading,"text":plain(content)}));
         };
         record("", "", lead);
-        // Results have stable links of their own. Preserve #s1–#s5 for the protocol.
-        let mut numbered = 0;
         for (k, part) in sections.enumerate() {
             let (heading, content) = part.split_once('\n').unwrap();
-            let (id, html) = match (slug, k) {
-                ("handoff", 0) => ("gallery".to_owned(), handoff::gallery(en) + &md(content)),
-                ("handoff", 1) => {
-                    let (summary, method) = content.trim().split_once("\n\n").unwrap();
-                    (
-                        "paired".to_owned(),
-                        md(summary) + &paired::chart(en) + &md(method) + &paired::lettering(en),
-                    )
-                }
-                ("handoff", 2) => (
-                    "uv-fix".to_owned(),
-                    md(content) + &paired::uv_comparison(en),
-                ),
-                ("handoff", 3) => ("usage".to_owned(), md(content) + &handoff::draft_chart(en)),
-                ("handoff", 4) => (
-                    "retest".to_owned(),
-                    md(content) + &handoff::retest_chart(en),
-                ),
-                _ => {
-                    numbered += 1;
-                    (format!("s{numbered}"), md(content))
-                }
-            };
+            let id = format!("s{}", k + 1);
+            let html = md(content);
             toc += &format!(r##"<a href="#{id}">{heading}</a>"##);
             record(&format!("#{id}"), heading, content);
             body += &format!(
                 r##"<section id="{id}"><h2><a href="#{id}">{heading}</a></h2>{html}</section>"##
             );
-        }
-        if let Some(items) = figures {
-            for f in items {
-                let table = md(&f.table);
-                assert!(body.contains(&table));
-                let label = t("查看数据表", "View data table");
-                let chart = f.chart;
-                let details = format!(
-                    r#"<details class="numbers"><summary>{label}</summary>{table}</details>"#
-                );
-                body = body.replace(&table, &format!("{chart}{details}"));
-            }
         }
         for (tag, html) in widgets(en) {
             body = body.replace(&format!("<p>{}</p>", stub(tag)), &html);
@@ -357,6 +290,8 @@ fn build(out: &Path, next: bool, en: bool) {
             ("release", STABLE),
             ("manual", t("使用手册", "Manual")),
             ("other", t("English", "简体中文")),
+            ("abbr", t("EN", "中文")),
+            ("alternate", t("en", "zh-CN")),
             (
                 "switch",
                 &format!("{root}{prefix}{}{slug}.html", t("en/", "")),

@@ -65,7 +65,7 @@
       "id": "summary",
       "command": "arachne --project PROJECT_ID material slots --brief",
       "requires": [
-        "M-01 working copy, 0.2.0 CLI"
+        "M-01 working copy, 0.2.5 CLI"
       ],
       "verify": [
         "slots[].primary",
@@ -77,7 +77,7 @@
       "id": "uvDraw",
       "command": "arachne --project PROJECT_ID draw --slot Porcelain --from shapes.json --json",
       "requires": [
-        "M-01 working copy, 0.2.0 CLI",
+        "M-01 working copy, 0.2.5 CLI",
         "shapes.json from the CLI guide"
       ],
       "verify": [
@@ -90,7 +90,7 @@
       "id": "fitText",
       "command": "arachne --project PROJECT_ID text set --text A12 --fit 0.65,0.28,0.72,0.30 --font plexMono --color \"#ffffff\" --json",
       "requires": [
-        "M-01 working copy, 0.2.0 CLI"
+        "M-01 working copy, 0.2.5 CLI"
       ],
       "verify": [
         "layerId",
@@ -101,7 +101,7 @@
       "id": "crop",
       "command": "arachne --project PROJECT_ID material preview --slot Porcelain --crop 0.625,0.25,0.75,0.375 --size 4096 --output crop.png --json",
       "requires": [
-        "M-01 working copy, 0.2.0 CLI",
+        "M-01 working copy, 0.2.5 CLI",
         "New PNG output path"
       ],
       "verify": [
@@ -114,7 +114,7 @@
       "id": "proof",
       "command": "arachne --project PROJECT_ID view --views left,right,hero --output views.png --json",
       "requires": [
-        "M-01 working copy, 0.2.0 CLI",
+        "M-01 working copy, 0.2.5 CLI",
         "New PNG output path"
       ],
       "verify": [
@@ -292,7 +292,7 @@
       "id": "uiGuide",
       "command": "arachne ui guide --json",
       "requires": [
-        "Matching 0.2.0 CLI. No live workbench required."
+        "Matching 0.2.5 CLI. No live workbench required."
       ],
       "verify": [
         "guide",
@@ -364,7 +364,6 @@
     },
     {
       "id": "imageCreate",
-      "development": true,
       "command": "arachne image create --name Canvas --width 2048 --height 2048 --json",
       "requires": [
         "Start the workbench service. No foreground tab required."
@@ -380,7 +379,6 @@
     },
     {
       "id": "imageLayers",
-      "development": true,
       "command": "arachne image layers --project PROJECT_ID --json",
       "requires": [
         "Use the registered drawing project ID."
@@ -395,7 +393,6 @@
     },
     {
       "id": "imageAdd",
-      "development": true,
       "command": "arachne image add-layer --project PROJECT_ID --name Ink --if-revision REVISION --json",
       "requires": [
         "Choose a document with --document if needed."
@@ -410,7 +407,6 @@
     },
     {
       "id": "imageStroke",
-      "development": true,
       "command": "arachne image stroke --project PROJECT_ID --layer LAYER_ID --from strokes.json --if-revision REVISION --json",
       "requires": [
         "Use a pixel layer, original revision and unchanged input on retry."
@@ -426,7 +422,6 @@
     },
     {
       "id": "imagePng",
-      "development": true,
       "command": "arachne image export --project PROJECT_ID --output canvas.png --json",
       "requires": [
         "Check the document and save edits first."
@@ -442,7 +437,6 @@
     },
     {
       "id": "glb",
-      "development": true,
       "command": "arachne export glb --project PROJECT_ID --size 2048 --output model.glb --if-revision REVISION --json",
       "requires": [
         "Use a registered 3D paint project. This confirms the frozen preview."
@@ -459,7 +453,6 @@
     },
     {
       "id": "uiStatus",
-      "development": true,
       "command": "arachne ui status --project PROJECT_ID --json",
       "requires": [
         "Run the local workbench service."

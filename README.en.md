@@ -6,7 +6,7 @@
 
 # Arachne
 
-[![Release 0.2.0](https://img.shields.io/badge/release-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)
+[![Release 0.2.5](https://img.shields.io/badge/release-0.2.5-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#installation-and-updates)
 [![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#installation-and-updates)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-3D638C?style=flat-square)](LICENSE)
@@ -15,14 +15,14 @@
 
 Work by hand or connect an AI assistant and ask it to edit just one layer.
 
-**Download 0.2.0**　[Windows installer](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64-setup.exe)　[Windows portable](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64.zip)　[Mac](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-macos-arm64.zip)
+**Download 0.2.5**　[Windows installer](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-windows-x64-setup.exe)　[Windows portable](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-windows-x64.zip)　[Mac](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-macos-arm64.zip)
 
 [Installation](#installation-and-updates)　[Technical notes](#technical-notes)　[简体中文](README.md)
 
 </div>
 
 > [!TIP]
-> **New to Arachne? Start with the [online manual](https://avroracl.github.io/arachne/en/).** It walks you through installation, your first project, painting and exporting. You can skip the technical section below.
+> **New to Arachne? Start with the [online manual](https://avroracl.github.io/arachne/en/).** It walks you through installation, your first project, painting and exporting. You can skip the technical section below. [中文说明书](https://avroracl.github.io/arachne/)
 
 ## Pick a model from the posters
 
@@ -59,9 +59,9 @@ Press `Ctrl + S` (`⌘ + S` on Mac) to save your local copy. Opening a project c
 - **Windows x64** — Run the installer or extract the entire portable ZIP and launch `Arachne.exe`. Both builds are unsigned.
 - **Mac** — Requires Apple Silicon and macOS 14 or later. Extract the ZIP and drag 阿拉克涅 to Applications. The app is ad hoc signed and has not been notarized by Apple.
 
-If you use 0.1.0, install 0.2.0 manually once. Manage future updates and rollbacks in Settings → Update Center. App rollbacks preserve project edits. [Export a backup](https://avroracl.github.io/arachne/en/install.html#s4) before switching versions.
+From 0.1.0, install 0.2.5 manually. From 0.2.0, use Settings → Update Center to update or roll back. App rollbacks preserve project edits. [Export a backup](https://avroracl.github.io/arachne/en/install.html#s4) before switching versions.
 
-[Release notes](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)　[Features and shortcuts](docs/features.en.md)　[Report an issue](https://github.com/AvroraCL/arachne/issues)
+[Release notes](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)　[Features and shortcuts](docs/features.en.md)　[Report an issue](https://github.com/AvroraCL/arachne/issues)
 
 ---
 
@@ -102,7 +102,7 @@ arachne material set --project PROJECT_ID --layer "阿拉克涅 铜版画" --col
 arachne material preview --project PROJECT_ID --all-slots --channel all --size 256 --output vase-after
 ```
 
-**3. Check the result.** In our 0.2.0 test, the receipt listed only `values.color` under `changes`. Of the eight PNG previews, only `color.png` changed. The other seven files were byte-for-byte identical.
+**3. Check the result.** Look for `values.color` as the only entry in `changes`. Compare the exports to verify that the two bands and the other channels stayed intact.
 
 | Original `#0e2d62` | Edited `#824c32` |
 | :---: | :---: |
@@ -119,8 +119,6 @@ Arachne already supports layer and channel references, revision checks, edit his
 - **Structured execution traces (SET).** Connect actions to their input and output revisions, dependencies, elapsed time and reasons for rework. This could help distinguish tool failures from aesthetic choices. The proposed cross-interface trace would stay local and require explicit opt-in for each project.
 
 ### Measuring design productivity
-
-[Compare Arachne CLI and Blender MCP renders and per-run measurements](https://avroracl.github.io/arachne/en/handoff.html). The H06 and H07 trials used the same brief. The work has yet to undergo blind review, so the token counts alone cannot establish which approach costs less at equal visual quality.
 
 The proposed experiment varies two factors, **model** and **execution environment**. Each model uses both toolsets for paired tasks with fixed briefs, units, budgets, lighting and camera positions. Compare delivery costs between tools within each model, then compare those differences to estimate how model choice affects the benefit of each toolset.
 

@@ -35,11 +35,9 @@ Undo and redo update the working copy. Review the result in the app before savin
 
 The [operation reference](operations.json) lists arguments, preconditions, commands, checks and failure handling. The [plain-text index](llms.txt) links to Markdown for the selected version. See the [modeling CLI reference](https://github.com/AvroraCL/arachne/blob/main/docs/cli-modeling.md) for more examples.
 
-[Compare Arachne CLI and Blender MCP efficiency](benchmark.html)
-
 ## Offline drawing and inspection
 
-Use the 0.2.0 CLI for these commands. Open a working copy of M-01 and replace `PROJECT_ID` with its ID. Use `--brief` for short receipts or `--json` for full results.
+Use the 0.2.5 CLI for these commands. Open a working copy of M-01 and replace `PROJECT_ID` with its ID. Use `--brief` for short receipts or `--json` for full results.
 
 {{summary}}
 
@@ -196,10 +194,9 @@ Check the result and disconnect.
 
 {{uiDisconnect}}
 
-{{development}}
 ## Unattended drawing and delivery
 
-Use the matching development CLI and local workbench service. No foreground tab or UI ticket is required. Create a canvas or inspect an existing project.
+Use the matching CLI and local workbench service. No foreground tab or UI ticket is required. Create a canvas or inspect an existing project.
 
 {{imageCreate}}
 

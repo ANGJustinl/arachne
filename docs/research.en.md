@@ -27,7 +27,6 @@ A **design primitive** is an operation with an explicit target, parameters, and 
 
 Every material write resolves target and input revision, validates and commits atomically, and reads back saved state—rejecting stale revisions while keeping committed changes undoable in the workbench. Receipts confirm what was checked programmatically; visual review confirms whether the result meets the brief. External interchange stays on standard GLB, PNG, and OpenEXR formats while reusing proven open-source viewport, Boolean, codec, and path-tracing components. [Third-party components and licenses](../THIRD_PARTY.md)
 
-
 ## Reproducible edits
 
 ### R17 enclosure · Repaint the topcoat
@@ -98,8 +97,6 @@ A **minimum description length (MDL)** criterion compares the description length
 When traces repeatedly show authors reconstructing the same local frame by hand, a candidate primitive can be evaluated on isolated projects for pixel/geometric error, speed, and memory, then reviewed by artists for behavior and undo boundaries—closing the loop from production back into tooling.
 
 ## Measuring design productivity
-
-[Explore the M-01 livery handoff study](https://avroracl.github.io/arachne/en/handoff.html). Switch views to compare Arachne CLI and Blender MCP renders, inspect token use per run and [see the lettering before and after UV correction](https://avroracl.github.io/arachne/en/handoff.html#uv-fix). The H06 and H07 retest used one brief. Visual quality has yet to undergo blind review, so these runs cannot establish cost at equal quality.
 
 ### A model-by-harness experiment
 

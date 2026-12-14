@@ -35,11 +35,9 @@
 
 [结构化操作说明](operations.json) 提供参数、前置条件、命令、验证字段和失败处理。[纯文本目录](llms.txt) 指向当前版本的 Markdown 原文。更多示例见[建模 CLI 参考](https://github.com/AvroraCL/arachne/blob/main/docs/cli-modeling.md)。
 
-[查看 Arachne CLI 与 Blender MCP 的效率实验](benchmark.html)
-
 ## 离线绘制与检查
 
-以下命令适用于 0.2.0。打开一份 M-01 副本，将下文的 `PROJECT_ID` 换成副本 ID。用 `--brief` 获取精简回执，用 `--json` 查看完整信息。
+以下命令适用于 0.2.5。打开一份 M-01 副本，将下文的 `PROJECT_ID` 换成副本 ID。用 `--brief` 获取精简回执，用 `--json` 查看完整信息。
 
 {{summary}}
 
@@ -196,10 +194,9 @@
 
 {{uiDisconnect}}
 
-{{development}}
 ## 无人值守绘制和交付
 
-使用配套的开发版 CLI 和本机工作台服务。无需打开协作页，也无需保持窗口在前台。先新建画布，或对已有工程查询文档和图层。
+使用配套的 CLI 和本机工作台服务。无需打开协作页，也无需保持窗口在前台。先新建画布，或对已有工程查询文档和图层。
 
 {{imageCreate}}
 

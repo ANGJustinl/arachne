@@ -1,6 +1,6 @@
 # AI 教学模式
 
-供智能体执行工作台演示、制作视频和复现操作。请配套使用 0.2.0 工作台和 CLI。0.1.0 不支持这组命令。[Markdown](https://avroracl.github.io/arachne/teaching.md) · [给 AI 的 JSON](https://avroracl.github.io/arachne/teaching.json)
+供智能体执行工作台演示、制作视频和复现操作。请配套使用 0.2.5 工作台和 CLI。0.1.0 不支持这组命令。[Markdown](https://avroracl.github.io/arachne/teaching.md) · [给 AI 的 JSON](https://avroracl.github.io/arachne/teaching.json)
 
 ## 先选执行方式
 
@@ -77,8 +77,8 @@ Esc 或 `arachne ui cancel --project PROJECT_ID --json` 可中止回放。已提
 
 ## 批量笔触与协作恢复
 
-开发版先用 `arachne image --help` 检查功能。无人值守绘制用 `image layers`、`image stroke` 和 `image export`，见[绘制与交付](https://avroracl.github.io/arachne/next/cli.md)。仅当需要展示真实界面时才使用 UI 回放。
+先用 `arachne image --help` 检查功能。无人值守绘制用 `image layers`、`image stroke` 和 `image export`，见[绘制与交付](https://avroracl.github.io/arachne/cli.md)。仅当需要展示真实界面时才使用 UI 回放。
 
 回放二维笔触用 `op:stroke`、`target:image.brush`、`writes:1`。保留录制的 `value.document`、`layer`、`plane`（material 或 mask）、`duration`（毫秒）和 `brush`。画笔包含 `uv:true`、`radius`、`opacity`、`hardness`、`stamps` 和原有的断笔位置。录制坐标属于内部 4096 网格，不能直接套用画布相对坐标或像素半径。
 
-开发版可用 `arachne ui status --project PROJECT_ID --json` 查看连接状态。取消后 5 秒未获确认会断开连接。主动断开也会请求中止，重新连接前先检查工程修订。
+可用 `arachne ui status --project PROJECT_ID --json` 查看连接状态。取消后 5 秒未获确认会断开连接。主动断开也会请求中止，重新连接前先检查工程修订。

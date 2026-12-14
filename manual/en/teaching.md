@@ -1,6 +1,6 @@
 # AI teaching mode
 
-An agent guide for live demonstrations, video production and reproduction of UI actions. Use the matching 0.2.0 workbench and CLI. Release 0.1.0 lacks these commands. [Markdown](https://avroracl.github.io/arachne/en/teaching.md) · [Agent JSON](https://avroracl.github.io/arachne/en/teaching.json)
+An agent guide for live demonstrations, video production and reproduction of UI actions. Use the matching 0.2.5 workbench and CLI. Release 0.1.0 lacks these commands. [Markdown](https://avroracl.github.io/arachne/en/teaching.md) · [Agent JSON](https://avroracl.github.io/arachne/en/teaching.json)
 
 ## Choose an execution mode
 
@@ -77,7 +77,7 @@ Esc or `arachne ui cancel --project PROJECT_ID --json` stops playback. Committed
 
 ## Batch strokes and session recovery
 
-Check availability with `arachne image --help` on development builds. For unattended drawing use `image layers`, `image stroke` and `image export` as described in [drawing and delivery](https://avroracl.github.io/arachne/next/en/cli.md). Use UI playback to show the actual interface.
+Check availability with `arachne image --help`. For unattended drawing use `image layers`, `image stroke` and `image export` as described in [drawing and delivery](https://avroracl.github.io/arachne/en/cli.md). Use UI playback to show the actual interface.
 
 A recorded 2D stroke uses `op:stroke`, `target:image.brush` and `writes:1`. Keep the recorded value fields document, layer, plane (material or mask), duration in milliseconds and brush. Keep uv true, radius, opacity, hardness, stamps and breaks. Recorded coordinates use the internal 4096 grid. Canvas-relative points and pixel radii require conversion.
 

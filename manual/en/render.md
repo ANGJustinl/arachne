@@ -24,3 +24,7 @@ Where supported, OIDN starts denoising previews at that threshold while sampling
 | Editable original | 文件 → 导出工程文件 | .arcd |
 
 Texture output offers separate channels, Unreal ORM or Unity HDRP. Unreal uses DirectX normals and Unity uses OpenGL normals. Find packed textures under `presets/` and the eight source channels under `textures/`. Verify normal direction in the destination software.
+
+## Export a painted model
+
+To deliver a GLB without opening the editor, use [the GLB command](cli.html#s13). Start at 1024 for a preview. Increase the size if fine lettering looks soft. A uniform color can be stored directly in the material. A stripe covering only part of a surface still needs a map. Reopen the exported file to check both sides of the model.

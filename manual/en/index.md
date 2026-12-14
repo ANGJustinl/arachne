@@ -16,14 +16,20 @@ Geometry forms the loom. Images supply the thread. Teach the machine to weave.
 - [Drive color and roughness with noise](materials.html#s3)
 - [Export a render or a set of game textures](render.html#s3)
 - [Limit an agent’s edit to one layer](cli.html#s2)
-- [Compare Arachne CLI and Blender MCP efficiency](benchmark.html)
 
 ## Manual versions
 
 {{version}}
 
+## New in 0.2.5
 
-## New in 0.2.0
+- [Animate a shot, edit a sequence and choose a cover](sequence.html)
+- [Bind a part and inspect its weights](sequence.html#s4)
+- [Draw from the command line](cli.html#s12)
+- [Export a GLB with materials](cli.html#s13)
+- [Check an agent connection](cli.html#s14)
+
+## More workflows
 
 - [Duplicate objects, enter measurements and set spacing](model.html#s6)
 - [Fill a hole or bridge two boundary loops](model.html#s8)
