@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {editSkin,skinOf} from './skin-weights.mjs';
 import {brushRing} from './character-sculpt.mjs';
 
 // Bind coordinates use the same Z-up space as the object animation tracks.
@@ -84,6 +85,10 @@ export function withSkin(root,pose,draw){
     const name=p.binding.object;
     if(!byName.has(name))byName.set(name,[]);
     byName.get(name).push(p);
+    for(const [target,binding] of Object.entries(p.binding.bindings||{})){
+      if(!byName.has(target))byName.set(target,[]);
+      byName.get(target).push({...p,binding});
+    }
   }
   root.updateMatrixWorld(true);
   try{
@@ -171,20 +176,21 @@ export function vertexBrush({root,canvas,getCamera,overlay,posed,update},item,sh
   let pointer=null,mirrorMap,mirrorKey;
   function weights(bones,other){
     const changes={},mirror={};
+    if(other&&!skinOf(other,item.object))other=null;
     if(other&&mirrorKey!==other.id+':'+settings.axis){
       mirrorKey=other.id+':'+settings.axis;
-      mirrorMap=mirrorIndices(root,other.object,points,settings.axis);
+      mirrorMap=mirrorIndices(root,item.object,points,settings.axis);
     }
     for(const i of touched){
       changes[i]=edits[i];
       if(other)for(const j of mirrorMap[i]||[])mirror[j]=edits[i];
     }
     if(other&&touched.size&&!Object.keys(mirror).length)throw Error('找不到对称顶点，请检查镜像轴或关闭镜像');
-    return weightStroke(bones,item,changes,settings.normalize,other&&{bone:other,edits:mirror});
+    return editSkin(bones,item.object,subset=>weightStroke(subset,item,changes,settings.normalize,other&&{bone:other,edits:mirror}));
   }
   function redraw(){
     const result=shape?null:settings.preview(weights);
-    const group=result?.find(b=>b.id===item.id);
+    const group=result&&skinOf(result.find(b=>b.id===item.id),item.object);
     if(result)update(result);
     for(const [j,{mesh,i}] of points.entries()){
       const w=shape?(edits[j]?1:0):group?.weights?.[j]??edits[j]??item.weight;

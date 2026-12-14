@@ -2,6 +2,7 @@ import {proxyBudget} from './texture-resources.mjs';
 import {materialPager} from './texture-pager.mjs';
 import {proxySize,textureLayout} from './texture-layout.mjs';
 import {reduceMaterial} from './uv-selection-geometry.mjs';
+import {manageWeights} from './skin-weights.mjs';
 import {automaticWeights} from './character-rig.mjs';
 import {bindingBounds,vertexBrush,attachBindings,bindMeshes} from './animation-skin.mjs';
 import {motionTools,aimPoint} from './animation-tools.mjs';
@@ -1394,6 +1395,10 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
       return bindData(previewModel||model,clip);
     },
     animationBounds:target=>bindingBounds(previewModel||model,target),
+    manageWeights:(bones,object,options)=>{
+      const meshes=name=>bindMeshes(previewModel||model,name);
+      return manageWeights(bones,object,meshes(object),options,options.action==='transfer'?meshes(options.target):null);
+    },
     automaticWeights:(bones,target,blend)=>automaticWeights(bindMeshes(previewModel||model,target),bones,target,blend),
     animationBrush:(item,shape,settings)=>vertexBrush({root:previewModel||model,canvas:renderer.domElement,getCamera:()=>camera,overlay,
       posed:draw=>drawPose(previewModel||model,materials,modelBounds,pose,draw),

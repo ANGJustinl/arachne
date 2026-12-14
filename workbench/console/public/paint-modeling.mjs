@@ -1441,7 +1441,9 @@ export function createPaintModeling(report, project = {}) {
     const size3=box.isEmpty()?new THREE.Vector3():box.getSize(new THREE.Vector3());
     const dimensions=[size3.x,size3.z,size3.y];
     const materials=new Map();
+    let triangleCount=0;
     function collect(part){
+      if(part.isMesh)triangleCount+=(part.geometry.index?.count??part.geometry.attributes.position.count)/3;
       for(const material of part.userData.original?.userData.viewportOriginalMaterials||[]){
         const slot=context.inspectMaterial(material);
         if(slot)materials.set(slot.name,slot);
@@ -1450,7 +1452,7 @@ export function createPaintModeling(report, project = {}) {
     }
     if(includeMaterials)collect(node);
     const chosen=materialSlots.get(node);
-    return {id,materials:[...materials.values()],materialSlot:materials.has(chosen)?chosen:null,label:node.userData.original.userData.modelingLabel||node.name||'未命名物体',position,rotation,scale,dimensions,visible:isVisible(node),binding:context.binding};
+    return {id,triangleCount,materials:[...materials.values()],materialSlot:materials.has(chosen)?chosen:null,label:node.userData.original.userData.modelingLabel||node.name||'未命名物体',position,rotation,scale,dimensions,visible:isVisible(node),binding:context.binding};
   }
 
   async function replayTransform({model,ids,path},play,signal,issue){
@@ -1800,6 +1802,7 @@ export function createPaintModeling(report, project = {}) {
       if(active&&node&&!gesture&&!saving&&!pendingOperation){materialSlots.set(node,name);notify();}
     },
     selectionCenter:()=>selectionBounds()?.getCenter(new THREE.Vector3()),
+    retopoContext:()=>({context,hitAt}),
     sculptSettings(options){
       if(!active||mode!=='sculpt')return;
       sculpt??=sculptTool({context,hitAt,partsFor(mesh){

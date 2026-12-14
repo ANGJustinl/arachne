@@ -24,6 +24,25 @@ export function aimPoint(root,bounds,pose,name){
 }
 
 // Wire octahedra in joint space. Reuse the buffer when scrubbing.
+function hiddenBone(clip,bone){
+  return clip.armatures?.find(a=>a.id===bone.armature)?.collections?.some(c=>c.id===bone.collection&&c.hidden);
+}
+
+// The renderer is Y-up. Rest poses and FK channels are stored Z-up.
+export function poseBasis(bone,pose){
+  const m=pose.find(p=>p.target===bone.parent&&p.kind==='bone')?.matrix;
+  const parent=new T.Matrix4().makeRotationX(-Math.PI/2);
+  if(m)parent.multiply(new T.Matrix4().set(...m.flat(),0,0,0,1));
+  const center=new T.Vector3(...bone.head).applyMatrix4(parent);
+  if(bone.local){
+    const y=new T.Vector3(...bone.tail).sub(new T.Vector3(...bone.head)).normalize();
+    const x=y.clone().cross(Math.abs(y.z)>.999?new T.Vector3(0,1,0):new T.Vector3(0,0,1)).normalize();
+    x.applyAxisAngle(y,(bone.roll||0)*Math.PI/180);
+    parent.multiply(new T.Matrix4().makeBasis(x,y,x.clone().cross(y)));
+  }
+  return {center,base:new T.Quaternion().setFromRotationMatrix(parent)};
+}
+
 function rigGuide(){
   const positions=new T.BufferAttribute(new Float32Array(256*12*6),3);
   const colors=new T.BufferAttribute(new Float32Array(positions.array.length),3);
@@ -40,6 +59,7 @@ function rigGuide(){
     const matrices=new Map(pose.filter(p=>p.matrix).map(p=>[p.target,new T.Matrix4().set(...p.matrix.flat(),0,0,0,1)]));
     let index=0;
     for(const b of clip.bones||[]){
+      if(hiddenBone(clip,b))continue;
       const matrix=editRest?new T.Matrix4():matrices.get(b.id);
       if(!matrix)continue;
       const point=v=>new T.Vector3(...v).applyMatrix4(matrix);
@@ -90,14 +110,14 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
   const line=new T.Line(new T.BufferGeometry(),new T.LineBasicMaterial({color:0xffb653,depthTest:false}));
   const rig=rigGuide();
   line.renderOrder=999;group.add(line,rig.lines);
-  let spec,center,prior,object,oldClip,oldRoot,oldTarget;
+  let basis,spec,center,prior,object,oldClip,oldRoot,oldTarget;
   // Pick on the stage before the viewport's capture-phase box selection.
   const stage=canvas.closest('.editor-viewport-stage')||canvas;
   let drag;
   const life=new AbortController();
   function endpoint(e){
     const b=spec.clip.bones?.find(b=>b.id===spec.current.target);
-    if(!b)return;
+    if(!b||hiddenBone(spec.clip,b))return;
     const rect=canvas.getBoundingClientRect(),camera=getCamera();
     for(const end of ['tail','head']){
       const [x,y,z]=b[end],p=new T.Vector3(x,z,-y).project(camera);
@@ -138,7 +158,16 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
   const update=done=>{
     if(!spec||!prior)return;
     const p=pivot.position.clone().sub(center),r=pivot.rotation,s=pivot.scale,k=180/Math.PI;
-    const v=[p.x,-p.z,p.y,r.x*k,-r.z*k,r.y*k,s.x,s.z,s.y];
+    let v=[p.x,-p.z,p.y,r.x*k,-r.z*k,r.y*k,s.x,s.z,s.y];
+    if(basis){
+      const inverse=basis.clone().invert();
+      const angles=new T.Euler().setFromQuaternion(inverse.clone().multiply(pivot.quaternion),'ZYX');
+      const near=(x,i)=>x+360*Math.round((prior[i+3]-x)/360);
+      const a=[angles.x*k,angles.y*k,angles.z*k].map(near);
+      const b=[a[0]+180,180-a[1],a[2]+180].map(near);
+      const dist=t=>Math.hypot(...t.map((x,i)=>x-prior[i+3]));
+      v=[...p.applyQuaternion(inverse).toArray(),...dist(a)<=dist(b)?a:b];
+    }
     const i={translate:0,rotate:3,scale:6}[spec.tool];
     const next=prior.slice(),indices=[];
     for(let j=i;j<i+3;j++){
@@ -160,7 +189,7 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
       if(controls.dragging&&next)return;
       if(controls.dragging&&!next){prior=null;controls.dragging=false;navigate(true);}
       if(drag&&(!next?.editRest||next.clip!==drag.base.clip))endDrag(false);
-      spec=next;
+      spec=next;basis=null;
       const {current,clip,values,tool,trail}=spec||{};
       const isObject=current?.kind==='object';
       const isJoint=current?.kind==='bone'||current?.kind==='ik';
@@ -171,7 +200,16 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
       rig.lines.visible=isJoint;
       if(isJoint){
         line.visible=false;oldClip=null;rig.draw(spec);
-        if(current.kind==='ik'&&tool==='translate'){
+        const bone=clip.bones?.find(b=>b.id===current.target);
+        if(current.kind==='bone'&&!spec.editRest&&bone&&!hiddenBone(clip,bone)&&['translate','rotate'].includes(tool)){
+          const frame=poseBasis(bone,spec.pose),d=Math.PI/180;
+          basis=frame.base;center=frame.center;
+          pivot.position.fromArray(values).applyQuaternion(basis).add(center);
+          pivot.quaternion.copy(basis).multiply(new T.Quaternion().setFromEuler(new T.Euler(values[3]*d,values[4]*d,values[5]*d,'ZYX')));
+          pivot.scale.setScalar(1);
+          controls.camera=getCamera();controls.setMode(tool);controls.setSpace('local');
+          controls.enabled=true;controls.getHelper().visible=true;
+        }else if(current.kind==='ik'&&tool==='translate'){
           controls.camera=getCamera();controls.setMode('translate');controls.setSpace('world');
           center=new T.Vector3();pivot.position.set(values[0],values[2],-values[1]);
           pivot.rotation.set(0,0,0);pivot.scale.setScalar(1);

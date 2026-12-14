@@ -2711,3 +2711,22 @@ export function segmentWeights(points,bones,radius){
   kernel.character_weights(at,n,at+points.length*8,m,at+offset*8,radius);
   return data.slice(offset);
 }
+
+export function subdivideCage(data,corners,stride,levels){
+  const count=corners*6*4**(levels-1);
+  if(!Number.isInteger(levels)||levels<1||levels>3||stride<3||stride>32||
+    data.length!==corners*(stride+1)||count>1500000||count*stride>16000000)throw Error('细分超出预览预算，请降低级别');
+  coordinates(count*stride).set(data);
+  const n=kernel.subdivide_cage(coordinatePointer,corners,stride,levels);
+  if(!n)throw Error('细分网格无效');
+  return new Float32Array(new Float64Array(kernel.memory.buffer,coordinatePointer,n*stride));
+}
+
+export function weightNeighbors(source,target){
+  if(!source.length||source.length%3||target.length%3)throw Error('传递网格无效');
+  const data=coordinates(source.length+target.length);
+  data.set(source);data.set(target,source.length);
+  kernel.weight_neighbors(coordinatePointer,source.length/3,target.length/3);
+  const result=new Float64Array(kernel.memory.buffer,coordinatePointer+source.length*8,target.length);
+  return Uint32Array.from({length:target.length/3},(_,i)=>result[3*i]);
+}

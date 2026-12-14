@@ -21,6 +21,8 @@ pub struct Clip {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     bones: Vec<motion::Bone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    armatures: Vec<motion::Armature>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     shapes: Vec<motion::Shape>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     strips: Vec<motion::Strip>,
@@ -266,7 +268,7 @@ impl Clip {
                     .as_ref()
                     .is_some_and(|s| !name(s) || t.kind != "camera")
                 || t.limits.is_some_and(|l| {
-                    t.kind != "object"
+                    !matches!(t.kind.as_str(), "object" | "bone")
                         || l.iter()
                             .any(|[lo, hi]| lo > hi || lo.abs() > 1e6 || hi.abs() > 1e6)
                 })

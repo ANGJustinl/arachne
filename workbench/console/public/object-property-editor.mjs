@@ -145,12 +145,17 @@ export function createObjectPropertyEditor({host,project,state={},onChange,error
   Object.assign(angle,{type:'number',min:'0',max:'180',step:'any',value:'30'});
   angle.setAttribute('aria-label','自动平滑角度');
   enhanceSelectMenu(shading);
+  const levels=row(infoBody,'细分曲面',el('select'));
+  levels.setAttribute('aria-label','细分曲面');
+  for(let i=0;i<=3;i++)levels.add(new Option(i?i+' 级':'关闭',i));
+  enhanceSelectMenu(levels);
+  levels.addEventListener('change',saveShading);
   async function saveShading(){
     const target=getTarget(),origin=project.origin();
     if(!target||target.projectId!==origin?.id||target.binding!==project.scene?.binding||pending)return;
     pending=true;
     try{
-      await project.commands([{op:'shadeObjects',objects:[target.id],mode:shading.value,angle:angle.valueAsNumber}],origin);
+      await project.commands([{op:'shadeObjects',objects:[target.id],subdivision:+levels.value,mode:shading.value,angle:angle.valueAsNumber}],origin);
     }catch(failure){error(failure);}finally{pending=false;refresh();}
   }
   shading.addEventListener('change',saveShading);
@@ -248,6 +253,13 @@ export function createObjectPropertyEditor({host,project,state={},onChange,error
     const current=lastStatus?.info||null;name.textContent=current?.label||'—';
     const disabled=!current||pending||scene?.dragging||scene?.mode!=='object';
     const spec=project.document?.paint.objectShading?.[target?.id];
+    // Bound the worst case (a cage consisting entirely of triangles).
+    for(const option of levels.options){
+      const level=Number(option.value);
+      option.disabled=level>0&&current?.triangleCount*18*4**(level-1)>1500000;
+      option.textContent=level?level+' 级'+(option.disabled?'（超出预算）':''):'关闭';
+    }
+    levels.value=spec?.subdivision??0;levels.disabled=!!disabled;syncSelectMenu(levels);
     shading.value=spec?.mode??'original';shading.disabled=!!disabled;syncSelectMenu(shading);
     angle.closest('label').hidden=spec?.mode!=='auto';angle.disabled=!!disabled;
     if(targetChanged||document.activeElement!==angle&&!angle.closest('.workspace-range-field[data-dragging]')){

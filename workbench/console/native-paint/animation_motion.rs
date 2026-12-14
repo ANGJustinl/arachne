@@ -1,6 +1,6 @@
 //! Deterministic clip layers, scalar drivers and skeleton evaluation.
-use crate::numeric_expression::Program;
 use super::{name, valid, Clip, Track};
+use crate::numeric_expression::Program;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -8,7 +8,39 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 type V = [f64; 3];
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct Armature {
+    id: String,
+    name: String,
+    #[serde(default)]
+    collections: Vec<Collection>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Collection {
+    id: String,
+    name: String,
+    #[serde(default)]
+    hidden: bool,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Skin {
+    weight: f64,
+    weights: BTreeMap<usize, f64>,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Bone {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    armature: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    collection: String,
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    local: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    roll: Option<f64>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    bindings: BTreeMap<String, Skin>,
     id: String,
     name: String,
     object: String,
@@ -140,14 +172,58 @@ impl Clip {
                 .chain(self.actions.iter().map(|a| a.track.keys.len()))
                 .sum::<usize>()
                 > 16384
-            || self.bones.iter().map(|b| b.weights.len()).sum::<usize>()
+            || self
+                .bones
+                .iter()
+                .map(|b| {
+                    b.weights.len() + b.bindings.values().map(|v| v.weights.len()).sum::<usize>()
+                })
+                .sum::<usize>()
                 + self.shapes.iter().map(|s| s.deltas.len()).sum::<usize>()
                 > 500000
         {
             return Err("动画扩展数据过大".into());
         }
+        let mut rigs = HashMap::new();
+        if self.armatures.len() > 256 {
+            return Err("骨架过多".into());
+        }
+        for a in &self.armatures {
+            let mut groups = HashSet::new();
+            if !name(&a.id)
+                || !name(&a.name)
+                || a.collections.len() > 256
+                || a.collections
+                    .iter()
+                    .any(|g| !name(&g.id) || !name(&g.name) || !groups.insert(&g.id))
+                || rigs.insert(&a.id, groups).is_some()
+            {
+                return Err("骨架或骨骼集合无效".into());
+            }
+        }
         let mut ids = HashSet::new();
+        let mut owners = HashMap::new();
         for b in &self.bones {
+            if (!b.armature.is_empty() && !rigs.contains_key(&b.armature))
+                || (!b.collection.is_empty()
+                    && !rigs
+                        .get(&b.armature)
+                        .is_some_and(|g| g.contains(&b.collection)))
+                || (!b.parent.is_empty() && owners.get(&b.parent) != Some(&&b.armature))
+                || b.roll.is_some_and(|r| r.abs() > 360.)
+                || b.bindings.len() > 256
+                || b.bindings.iter().any(|(k, s)| {
+                    !name(k)
+                        || k == &b.object
+                        || !(0.0..=1.).contains(&s.weight)
+                        || s.weights
+                            .iter()
+                            .any(|(i, w)| *i >= 10000000 || !(0.0..=1.).contains(w))
+                })
+            {
+                return Err("骨架归属、父级或附加蒙皮无效".into());
+            }
+            owners.insert(&b.id, &b.armature);
             if !name(&b.id)
                 || !name(&b.name)
                 || !name(&b.object)
@@ -342,6 +418,23 @@ impl Clip {
             }
         }
         if !self.bones.is_empty() {
+            // Drivers and action layers run after individual track evaluation.
+            for t in self
+                .tracks
+                .iter()
+                .filter(|t| t.kind == "bone" && t.limits.is_some())
+            {
+                if let Some(p) = pose
+                    .iter_mut()
+                    .find(|p| p["kind"] == "bone" && p["target"] == t.target)
+                {
+                    for (j, [lo, hi]) in t.limits.unwrap().into_iter().enumerate() {
+                        if let Some(v) = p["values"][j + 3].as_f64() {
+                            p["values"][j + 3] = json!(v.clamp(lo, hi));
+                        }
+                    }
+                }
+            }
             self.solve(pose, frame)
         }
     }
@@ -485,14 +578,27 @@ impl Clip {
             if let Some(slot) = fk[i] {
                 let p = &pose[slot];
                 let v = |i: usize| p["values"][i].as_f64().unwrap();
-                for (i, axis) in [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
-                    .into_iter()
-                    .enumerate()
-                {
+                let axes = if b.local {
+                    let unit = |p: V| p.map(|v| v / len(p));
+                    let y = unit(sub(b.tail, b.head));
+                    let x = unit(cross(
+                        y,
+                        if y[2].abs() > 0.999 {
+                            [0., 1., 0.]
+                        } else {
+                            [0., 0., 1.]
+                        },
+                    ));
+                    let x = point(rotation(y, b.roll.unwrap_or(0.).to_radians(), [0.; 3]), x);
+                    [x, y, cross(x, y)]
+                } else {
+                    [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+                };
+                for (i, axis) in axes.into_iter().enumerate() {
                     local = mul(rotation(axis, v(3 + i).to_radians(), b.head), local);
                 }
                 for (i, r) in local.iter_mut().enumerate() {
-                    r[3] += v(i)
+                    r[3] += (0..3).map(|j| v(j) * axes[j][i]).sum::<f64>()
                 }
             }
             matrices.push(mul(parent.map_or(ID, |j| matrices[j]), local));

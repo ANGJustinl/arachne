@@ -7,20 +7,26 @@ function shadingSpec(mode,angle){
   if(mode==='auto'&&Number.isFinite(angle)&&angle>=0&&angle<=180)return {mode,angle};
   throw Error('请选择有效的着色方式，自动平滑角度应为 0–180°');
 }
+function checkedLevel(value=0){
+  if(!Number.isInteger(value)||value<0||value>3)throw Error('细分级别应为 0–3');
+  return value;
+}
 export function validateObjectShading(value){
   if(value===undefined)return;
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('物体着色格式错误');
   for(const [key,spec] of Object.entries(value)){
     if(!Number.isSafeInteger(Number(key))||String(Number(key))!==key||!spec)throw Error('物体着色目标无效');
+    if(checkedLevel(spec.subdivision)&&spec.mode==='original')continue;
     shadingSpec(spec.mode,spec.angle);
   }
 }
-export function changeObjectShading(paint,{objects,mode,angle=30}){
+export function changeObjectShading(paint,{objects,mode,angle=30,subdivision}){
   if(!Array.isArray(objects)||!objects.length||!objects.every(Number.isSafeInteger))throw Error('请选择物体');
   const values=new Map(Object.entries(paint.objectShading??{}));
   for(const id of objects){
-    if(mode==='original')values.delete(String(id));
-    else values.set(String(id),shadingSpec(mode,angle));
+    const level=checkedLevel(subdivision===undefined?values.get(String(id))?.subdivision:subdivision);
+    if(mode==='original'&&!level)values.delete(String(id));
+    else values.set(String(id),{...(mode==='original'?{mode}:shadingSpec(mode,angle)),...level&&{subdivision:level}});
   }
   if(values.size)paint.objectShading=Object.fromEntries(values);
   else delete paint.objectShading;

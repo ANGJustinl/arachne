@@ -47,14 +47,15 @@ const groups={
 
 function constraints(body,s){
   const t=s.track(),{kind}=s.current;
-  if(!['object','camera'].includes(kind))return;
+  if(!['object','camera','bone'].includes(kind))return;
   const section=el('details','motion-section');
-  section.append(el('summary','','运动路径与约束'));
+  section.append(el('summary','',kind==='bone'?'关节限制':'运动路径与约束'));
   const key='motion-'+kind;
   section.open=body.dataset.open===key;
   section.ontoggle=()=>{if(section.isConnected)body.dataset.open=section.open?key:'';};
   body.append(section);
   if(!t){section.append(el('p','motion-tip','先插入一个关键帧'));return;}
+  if(kind!=='bone'){
   const path=button('沿位置关键帧平滑行进',()=>s.patchTrack(t,{path:!t.path}),'motion-wide');
   path.setAttribute('aria-pressed',!!t.path);section.append(path);
   if(t.route){
@@ -69,6 +70,7 @@ function constraints(body,s){
         .map(p=>p[0].values.slice(0,3));
       s.patchTrack(t,{route:{start,end,points}});
     }));
+  }
   }
   if(kind==='camera'){
     field(section,'跟踪物体',select('跟踪物体',[['','无'],...s.entries('object')],t.aim||'',v=>s.patchTrack(t,{aim:v||undefined})));
@@ -125,9 +127,10 @@ function inspector(ctx,s){
       if(kind==='object'&&target!=='*'){
         field(body,'跟随父物体',select('跟随父物体',[['','无'],...s.entries('object').filter(([k])=>k!=='*'&&k!==target)],s.parent,v=>s.setParent(v)));
       }
-      if(kind==='object'){
+      if(kind==='object'||kind==='bone'){
         const tools=el('div','motion-actions');
         for(const [tool,name] of [['translate','移动 G'],['rotate','旋转 R'],['scale','缩放 S']]){
+          if(kind==='bone'&&tool==='scale')continue;
           const b=button(name,()=>s.transform(tool));b.dataset.transform=tool;
           b.disabled=!!s.track()?.locked||!!s.track()?.route&&tool==='translate';tools.append(b);
         }
@@ -386,13 +389,27 @@ function timeline(ctx,s){
 
 export function registerAnimation(registry,bridge){
   let session;
+  const watchers=new Set();
+  let activeJoint;
+  function updateJoint(){
+    const current=session?.disposed?null:session?.current;
+    const id=['bone','ik'].includes(current?.kind)?current.target:null;
+    if(id===activeJoint)return;
+    activeJoint=id;
+    for(const notify of watchers)notify();
+  }
   for(const [name,mount] of [['timeline',timeline],['motion',inspector]])registry.register(name,ctx=>{
     if(name==='motion'&&ctx.workspaceName==='animation'&&bridge.film?.active)
       return bridge.film.mount(ctx,name);
     if(!session||session.disposed)session=createSession(ctx.project,bridge.animationViewport,ctx.error);
-    const s=session,update=mount(ctx,s),detach=s.attach(update);
+    const s=session,update=mount(ctx,s),detach=s.attach(reason=>{update(reason);updateJoint();});
     update('all');
-    return {kind:name,sync:s.sync,isEditing:()=>s.exporting,dispose(){update.dispose?.();detach();}};
+    return {kind:name,sync:s.sync,isEditing:()=>s.exporting,dispose(){update.dispose?.();detach();updateJoint();}};
   });
-  return {ready(){session?.sync();}};
+  return {
+    ready(){session?.sync();},
+    observeJoint(fn){watchers.add(fn);return ()=>watchers.delete(fn);},
+    get joint(){return activeJoint;},
+    selectJoint(id,extend){if(session&&!session.disposed)session.select('bone',id,extend);}
+  };
 }

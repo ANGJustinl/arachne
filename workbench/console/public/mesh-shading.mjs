@@ -1,3 +1,4 @@
+import {subdividedGeometry} from './subdivision.mjs';
 import {BufferAttribute} from 'three';
 import {shadeMeshCorners} from './uv-selection-geometry.mjs';
 
@@ -10,12 +11,14 @@ function owner(mesh){
 
 // Only the render copy needs split corners. Keep indices and vertex IDs on
 // editable geometry intact for picking, UV painting and undo.
-function shadedGeometry(source,degrees){
-  const geometry=source.index?source.toNonIndexed():source.clone();
+function shadedGeometry(source,degrees,level){
+  const surface=level&&subdividedGeometry(source,level);
+  const geometry=surface||(source.index?source.toNonIndexed():source.clone());
+  if(level&&!surface)console.warn('网格超出细分预算，保留控制网格');
   const normals=shadeMeshCorners(geometry.attributes.position,degrees);
   geometry.setAttribute('normal',new BufferAttribute(normals,3));
   geometry.deleteAttribute('tangent');
-  geometry.setDrawRange(source.drawRange.start,source.drawRange.count);
+  if(!surface)geometry.setDrawRange(source.drawRange.start,source.drawRange.count);
   return geometry;
 }
 
@@ -50,14 +53,14 @@ export function createMeshShading(){
         if(!mesh.isMesh||mesh.userData.meshPaintPreview||!mesh.geometry.attributes.position)return;
         const id=owner(mesh);
         if(id===undefined||!Object.hasOwn(settings,id))return;
-        const {mode,angle}=settings[id],degrees=mode==='flat'?-1:mode==='smooth'?180:angle;
+        const {mode,angle,subdivision:level=0}=settings[id],degrees=mode==='flat'?-1:mode==='smooth'||mode==='original'?180:angle;
         const {geometry:source,material}=mesh,position=source.attributes.position;
         const version=position.data?.version??position.version,indexVersion=source.index?.version;
         let entry=cache.get(mesh);
         if(!entry||entry.source!==source||entry.position!==position||entry.version!==version||
-          entry.indexVersion!==indexVersion||entry.degrees!==degrees){
+          entry.indexVersion!==indexVersion||entry.level!==level||entry.uvVersion!==(source.attributes.uv?.version??source.attributes.uv?.data?.version)||entry.degrees!==degrees){
           if(entry)dispose(entry);
-          entry={source,position,version,indexVersion,degrees,geometry:shadedGeometry(source,degrees),copies:new Map()};
+          entry={source,position,version,indexVersion,degrees,level,uvVersion:source.attributes.uv?.version??source.attributes.uv?.data?.version,geometry:shadedGeometry(source,degrees,level),copies:new Map()};
           cache.set(mesh,entry);
         }
         used.add(mesh);

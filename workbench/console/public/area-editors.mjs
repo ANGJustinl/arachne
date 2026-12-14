@@ -1,3 +1,4 @@
+import {retopoTool} from './retopology.mjs';
 import {bindGesture} from './ui-gesture.mjs';
 import {registerAnimation} from './animation-editor.mjs';
 import {updateTextureUsage} from './texture-resources.mjs';
@@ -173,7 +174,7 @@ export function registerAreaEditors(registry,bridge){
         const added=doc.paint.layers.at(-1);if(!disposed&&project.document?.id===origin.id&&project.layerId===selected&&project.document.paint.layers.some(l=>l.id===added?.id))project.selectLayer(added.id);
       }).catch(ctx.error);
     },{signal});
-    const modes=choice('交互模式',[['object','物体模式'],['edit','编辑模式'],['sculpt','雕刻模式'],['paint','材质绘制'],['mask','蒙版绘制'],['fill','蒙版填充'],['place','贴花放置'],['view','查看']],mode,next=>void chooseMode(next));
+    const modes=choice('交互模式',[['object','物体模式'],['edit','编辑模式'],['sculpt','雕刻模式'],['retopo','重拓扑'],['paint','材质绘制'],['mask','蒙版绘制'],['fill','蒙版填充'],['place','贴花放置'],['view','查看']],mode,next=>void chooseMode(next));
     const elementModes=[['vertex','顶点','1'],['edge','边','2'],['face','面','3']];
     let selectedElement=state.element||'vertex';
     const component=el('div','mesh-element-modes');
@@ -611,6 +612,23 @@ export function registerAreaEditors(registry,bridge){
     }
     mirrorEditButton.hidden=mergeButton.hidden=true;
     toolbar.insertBefore(mirrorEditButton,viewButton);toolbar.insertBefore(mergeButton,viewButton);
+    let retopo,draftMesh,creatingMesh=false;
+    const retopoBar=el('div','character-sculpt-bar');
+    const cut=button('循环切割',()=>cut.setAttribute('aria-pressed',!!retopo?.toggle()));
+    const commitRetopo=button('创建网格',async()=>{
+      if(!retopo||creatingMesh)return;
+      retopo.finish();
+      const {points,quads}=draftMesh.value;
+      if(!quads.length){status.textContent='请先画出四边面';return;}
+      creatingMesh=true;
+      try{
+        await bridge.editMesh(project.origin(),{operation:{type:'retopology',points,quads}},doc=>{
+          modeler.reselectMesh(doc);draftMesh=null;setMode('object');
+        });
+      }catch(e){ctx.error(e);}finally{creatingMesh=false;}
+    });
+    retopoBar.append(button('结束条带',()=>retopo?.finish()),cut,button('撤销一步',()=>retopo?.undo()),commitRetopo);
+    retopoBar.hidden=true;toolbar.insertBefore(retopoBar,component);
     const sculptBar=el('div','character-sculpt-bar');
     const sculptOptions={tool:0,radius:55,strength:.55,symmetry:true,clip:true};
     const sculptUpdate=()=>{modeler.sculptSettings(sculptOptions);syncMerge();};
@@ -630,7 +648,7 @@ export function registerAreaEditors(registry,bridge){
     }
     sculptBar.append(button('清除遮罩',()=>modeler.clearSculptMask()));
     sculptBar.hidden=true;toolbar.insertBefore(sculptBar,component);
-    const modeIcons={sculpt:'brush',object:'objectMode',edit:'editMode',paint:'brush',mask:'mask',fill:'paintBucket',place:'image',view:'eye'};
+    const modeIcons={retopo:'editMode',sculpt:'brush',object:'objectMode',edit:'editMode',paint:'brush',mask:'mask',fill:'paintBucket',place:'image',view:'eye'};
     enhanceSelectMenu(modes,{menuClass:'viewport-mode-menu',optionIcon:option=>workspaceIcons[modeIcons[option.value]]});
     const transformIcons={translate:workspaceIcons.move,rotate:workspaceIcons.rotate,scale:workspaceIcons.scale};
     enhanceSelectMenu(orientation,{menuIcon:optionIcons({global:'world',local:'axes'})});
@@ -1502,7 +1520,7 @@ export function registerAreaEditors(registry,bridge){
       if(mode!==next)weld.close();
       modeGeneration++;mode=next;modes.value=next;picking=false;pickerMessage='';syncSelectMenu(modes);painter.setMode(['paint','mask','fill','place'].includes(mode)?mode:'orbit');
       if(view.dataset.state==='ready'){
-        if(['object','edit','sculpt'].includes(mode)){modeler.open(viewport.modelingContext(),project.document.id);modeler.setMode(mode);modeler.setElement(selectedElement);modeler.setTool(tool.value);modeler.setOrientation(orientation.value);modeler.setPivot(transformPivot.value);}
+        if(['object','edit','sculpt','retopo'].includes(mode)){modeler.open(viewport.modelingContext(),project.document.id);modeler.setMode(mode==='retopo'?'sculpt':mode);modeler.setElement(selectedElement);modeler.setTool(tool.value);modeler.setOrientation(orientation.value);modeler.setPivot(transformPivot.value);}
         else modeler.close();
       }
       foreground.hidden=mode!=='paint';visible(maskInk,['mask','fill'].includes(mode));controls.bar.hidden=!['paint','mask'].includes(mode);visible(component,mode==='edit');visible(tool,inModeling());visible(orientation,inModeling());visible(transformPivot,inModeling());snapping.sync(inModeling(),!!modelState?.dragging||!!project.sceneElement);cursorButton.hidden=selectButton.hidden=boxSelect.hidden=!inModeling();selectButton.disabled=boxSelect.disabled=!canBoxSelect();syncPicker();onChange();
@@ -1512,7 +1530,15 @@ export function registerAreaEditors(registry,bridge){
       if(mode==='sculpt'&&view.dataset.state==='ready'){
         sculptUpdate();status.textContent='拖动雕刻　Shift 平滑　Ctrl 反向　Esc 取消笔触';
       }
-      createPaintLayer.hidden=inModeling()||mode==='sculpt';
+      retopo?.dispose();retopo=null;
+      retopoBar.hidden=mode!=='retopo';
+      if(mode==='retopo'&&view.dataset.state==='ready'){
+        const context=modeler.retopoContext(),id=project.document.id+':'+context.context.modelSha256;
+        if(draftMesh?.id!==id)draftMesh={id,history:[],value:{points:[],quads:[],strip:[]}};
+        cut.setAttribute('aria-pressed','false');
+        retopo=retopoTool(context,draftMesh,message=>status.textContent=message);
+      }
+      createPaintLayer.hidden=inModeling()||mode==='sculpt'||mode==='retopo';
       display.refresh();syncToolUI();syncHandles();syncSceneCursor();syncRenderPreview();
     }
     function releaseFrame(){
@@ -1561,7 +1587,7 @@ export function registerAreaEditors(registry,bridge){
         projectCameraKey='';renderPaused=savedView?.renderPaused===true;
         marquee.cancel();regionGesture.cancel();focusGesture.cancel();placement=null;
         projectId=doc.id;lastScene=null;frame=null;revision=-1;navigating=false;delete view.dataset.materialInspection;
-        displayedChannel='';channelFrame=null;delete view.dataset.inspectedChannel;modeler.close();
+        displayedChannel='';channelFrame=null;delete view.dataset.inspectedChannel;retopo?.dispose();retopo=null;modeler.close();
         const task=loading=viewport.loadProject(doc);
         syncRenderPreview();
         try{
@@ -1737,6 +1763,9 @@ export function registerAreaEditors(registry,bridge){
         return;
       }
       if(['object','edit'].includes(mode)&&!project.sceneElement&&modeler.transformKey(event,lastPointer)){event.preventDefault();event.stopPropagation();resetNumeric();onChange();return;}
+      if(retopo&&(key==='escape'||mod&&key==='z')){
+        event.preventDefault();event.stopPropagation();if(mod)retopo.undo();else retopo.finish();return;
+      }
       if(mod&&key==='z'){event.preventDefault();if(['object','edit','sculpt'].includes(mode)){if(!modeler.cancelTransform())modeler.travel(event.shiftKey?'redo':'undo');}else if(!painter.isEditing()||event.shiftKey)void project.travel(event.shiftKey?'redo':'undo').catch(ctx.error);else painter.cancel({preserveMode:true});}
       else if(key==='tab'&&event.target.matches('canvas')&&!mod&&!event.altKey&&!event.shiftKey){event.preventDefault();setMode(mode==='edit'?'object':'edit');}
       else if(key==='escape'){modeler.cancelTransform();painter.cancel({preserveMode:true});if(placement){placement=null;setMode('view');}}
@@ -1874,7 +1903,7 @@ export function registerAreaEditors(registry,bridge){
         if(visible)void sync().catch(ctx.error);
         else{display.close();navigating=false;marquee.cancel();regionGesture.cancel();focusGesture.cancel();setPicking(false);releaseFrame();syncRenderPreview();}
       },
-      dispose(){disposed=true;clearTimeout(wheelTimer);viewportMenu.dispose();snapping.dispose();proportional.dispose();cursorMenu.dispose();selectionMenu.dispose();viewMenu.dispose();addMenu.dispose();meshMenu.dispose();meshDialog.dispose();weld.dispose();smoothing.dispose();marquee.cancel();subscription();lifecycle.abort();regionGesture.dispose();focusGesture.dispose();cameraFrameObserver.disconnect();unsubscribeRenderSettings?.();sidebar.dispose();display.dispose();painter.dispose();brushBinding.dispose();bridge.materialStrokes.release(ctx.areaId);modeler.close();viewport.dispose();viewportControllers.delete(ctx.areaId);if(project.scene?.owner===ctx.areaId){project.publishScene(null);viewportControllers.values().next().value?.();}}};
+      dispose(){disposed=true;retopo?.dispose();clearTimeout(wheelTimer);viewportMenu.dispose();snapping.dispose();proportional.dispose();cursorMenu.dispose();selectionMenu.dispose();viewMenu.dispose();addMenu.dispose();meshMenu.dispose();meshDialog.dispose();weld.dispose();smoothing.dispose();marquee.cancel();subscription();lifecycle.abort();regionGesture.dispose();focusGesture.dispose();cameraFrameObserver.disconnect();unsubscribeRenderSettings?.();sidebar.dispose();display.dispose();painter.dispose();brushBinding.dispose();bridge.materialStrokes.release(ctx.areaId);modeler.close();viewport.dispose();viewportControllers.delete(ctx.areaId);if(project.scene?.owner===ctx.areaId){project.publishScene(null);viewportControllers.values().next().value?.();}}};
   });
 
   registry.register('shader',ctx=>{
@@ -2241,7 +2270,7 @@ export function registerAreaEditors(registry,bridge){
     if(ctx.workspaceName==='animation'&&bridge.film?.active)return createLibraryEditor(ctx,bridge,true);
     return legacy('library',ctx)||createLibraryEditor(ctx,bridge);
   });
-  registry.register('scene',ctx=>createSceneEditor(ctx));
+  registry.register('scene',ctx=>createSceneEditor(ctx,animation));
   registry.register('renderResult',ctx=>createRenderResultEditor(ctx,bridge.renderResults));
   registry.register('renderSettings',ctx=>createRenderSettingsEditor(ctx,bridge.renderSettings,{
     propertyTarget:bridge.propertyTarget,pickedSurface:bridge.pickedSurface,inspectSource:bridge.inspectSource,beginSourcePreview:bridge.beginSourcePreview,viewAsset:bridge.viewAsset,busy:bridge.busy,openMaterial:bridge.openMaterial,
@@ -2609,7 +2638,9 @@ function createLibraryEditor(ctx,bridge,film=false){
   }
   const unsub=project.subscribe(event=>{if(event.kind==='resource')selectionGeneration++;sync();});sync();headerControls(ctx,toolbar);return {sync,getState:()=>({query,kind,scope,personalId:personal.selectedId,scroll:body.scrollTop}),dispose(){disposed=true;unsub();browse.remove();mapDialog.dispose();personal.dispose();}};
 }
-function createSceneEditor(ctx){
+function createSceneEditor(ctx,animation){
+  const foldedRigs=new Set();
+  const skeletons=()=>ctx.workspaceName==='animation'?ctx.project.document?.paint.animation?.armatures??[]:[];
   const {host,project,state}=ctx,toolbar=el('div','editor-toolbar editor-scene-tools'),search=el('input'),searchField=el('div','editor-search-field editor-scene-search'),list=el('div','editor-scroll editor-list editor-scene-list'),status=el('output','editor-status-text editor-scene-status');
   const closed=new Set(Array.isArray(state.collapsed)?state.collapsed.slice(0,1000):[]);
   const colClosed=new Set(Array.isArray(state.collapsedCollections)?state.collapsedCollections.slice(0,500):[]);
@@ -3186,11 +3217,16 @@ function createSceneEditor(ctx){
     const bookmarkCameras=showCamera?bookmarks.filter(entry=>passesExtraFilter(cameraSelected(entry.id))&&(cameraQuery||textMatches(entry.name,query))):[];
     const lightQuery=matchesLightType(query);
     const customLights=opts.showObjects&&opts.showLights?lights.filter(light=>passesExtraFilter(lightSelected(light.id),light)&&(lightQuery||textMatches(light.name,query))):[];
-    totalObjects=items.length+Number(standaloneCamera)+bookmarks.length+lights.length;
+    const rigs=skeletons(),bones=paint?.animation?.bones||[];
+    const selectedRig=bones.find(b=>b.id===animation.joint)?.armature;
+    const shownRigs=opts.showObjects?rigs.filter(r=>passesExtraFilter(selectedRig===r.id)&&
+      (!query||textMatches(r.name,query)||textMatches('骨架',query)||textMatches('armature',query)||
+        bones.some(b=>b.armature===r.id&&textMatches(b.name,query)))):[];
+    totalObjects=rigs.length+items.length+Number(standaloneCamera)+bookmarks.length+lights.length;
     const selectedLight=lights.find(light=>lightSelected(light.id));
     const selectedCamera=standaloneCamera&&cameraSelected('main')?{name:'摄像机'}:bookmarks.find(entry=>cameraSelected(entry.id));
     activeExtra=selectedLight?{name:selectedLight.name,light:selectedLight}:selectedCamera;
-    matches=filtered?rows.filter(row=>row.matched).length+Number(hasCamera)+bookmarkCameras.length+customLights.length:totalObjects;
+    matches=filtered?rows.filter(row=>row.matched).length+Number(hasCamera)+bookmarkCameras.length+customLights.length+shownRigs.length:totalObjects;
     const sortByName=(a,b)=>String(a).localeCompare(String(b),'zh-CN',{numeric:true});
     const sortedCols=cols=>opts.sortAlpha?[...cols].sort((a,b)=>sortByName(a.name,b.name)):cols;
     const sortedRows=entries=>opts.sortAlpha?[...entries].sort((a,b)=>sortByName(a.item.label,b.item.label)):entries;
@@ -3226,7 +3262,7 @@ function createSceneEditor(ctx){
       const sortedRootObjects=sortedRows(rootObjects);
       const sortedBookmarks=opts.sortAlpha?[...bookmarkCameras].sort((a,b)=>sortByName(a.name,b.name)):bookmarkCameras;
       const sortedLights=opts.sortAlpha?[...customLights].sort((a,b)=>sortByName(a.name,b.name)):customLights;
-      const extraSceneRows=(hasCamera?1:0)+sortedBookmarks.length+sortedLights.length;
+      const extraSceneRows=(hasCamera?1:0)+sortedBookmarks.length+sortedLights.length+shownRigs.length;
 
       function renderCollection(col,guides,hasNextSibling){
         const childCols=childColsOf(col.id);
@@ -3395,6 +3431,40 @@ function createSceneEditor(ctx){
         const holdoutSpacer=el('span','editor-visibility editor-holdout-visibility');holdoutSpacer.setAttribute('aria-hidden','true');
         row.append(nameBtn,eye,renderSpacer,holdoutSpacer);list.append(row);
       }
+      for(const rig of shownRigs){
+        const members=bones.filter(b=>b.armature===rig.id),open=filtered||!foldedRigs.has(rig.id);
+        const more=++topIndex<topTotal;
+        const toggle=()=>{
+          if(open)foldedRigs.add(rig.id);else foldedRigs.delete(rig.id);
+          structureKey='';sync();
+        };
+        const row=el('div','editor-layer-row editor-scene-extra-row');
+        const fold=button('',toggle,(open?'折叠 ':'展开 ')+rig.name);
+        fold.className='outline-disclosure';fold.innerHTML=arrow;fold.disabled=filtered;
+        fold.setAttribute('aria-expanded',String(open));
+        const label=button('',()=>members.length?animation.selectJoint(members[0].id,false):toggle(),'骨架 '+rig.name);
+        label.className='editor-layer-name';
+        const icon=el('span','editor-object-icon');icon.innerHTML=areaIcons.collection;
+        label.append(icon,el('span','editor-object-label',rig.name),el('span','outline-fold-count',members.length+' 根骨骼'));
+        row.append(makeGuideIndent([],more),fold,label);list.append(row);
+        if(!open)continue;
+        const visit=(parent,guides)=>{
+          const children=members.filter(b=>(b.parent||'')===parent);
+          children.forEach((b,i)=>{
+            const next=i+1<children.length;
+            const item=el('div','editor-layer-row editor-scene-extra-row');
+            const pick=button('',e=>animation.selectJoint(b.id,e.shiftKey),'选择骨骼 '+b.name);
+            pick.className='editor-layer-name';pick.setAttribute('aria-label','选择骨骼 '+b.name);
+            const icon=el('span','editor-object-icon');
+            icon.innerHTML='<svg viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.6"><path d="m4 16 3-8 9-4-4 9zM4 16l12-12"/></svg>';
+            pick.append(icon,el('span','editor-object-label',b.name));
+            item.toggleAttribute('data-active-object',b.id===animation.joint);
+            item.append(makeGuideIndent(guides,next),el('span','outline-disclosure-space'),pick);list.append(item);
+            visit(b.id,[...guides,next]);
+          });
+        };
+        visit('',[more]);
+      }
     }
     if(!matches&&!(filtered?collectionMatches:shownCols.length))list.append(el('p','editor-message',project.scene?'没有匹配的物体':'三维视口载入后显示场景物体'));
     list.scrollTop=scroll;ctx.title.textContent=totalObjects+' 个物体';
@@ -3417,7 +3487,9 @@ function createSceneEditor(ctx){
     const needIds=hasTypeOrStateFilter()||customSearch;
     const filterIds=!needIds?null:items.filter(item=>passesFilter(item.id,scene,selection)&&(!customSearch||matchesObjectName(item,query))).map(item=>item.id);
     const colKey=JSON.stringify(project.document?.paint.sceneCollections||null);
-    const extraKey=JSON.stringify([project.document?.paint.renderCamera||null,!!scene?.inCameraView?.(),selectedExtra()||null,project.document?.paint.renderBookmarks||[],project.document?.paint.renderLighting?.preset==='custom'?project.document.paint.renderLighting.lights:null]);
+    const rigs=skeletons();
+    const rigKey=rigs.length?[rigs.map(a=>[a.id,a.name]),animation.joint,project.document.paint.animation.bones?.map(b=>[b.id,b.armature,b.parent,b.name])]:null;
+    const extraKey=JSON.stringify([rigKey,project.document?.paint.renderCamera||null,!!scene?.inCameraView?.(),selectedExtra()||null,project.document?.paint.renderBookmarks||[],project.document?.paint.renderLighting?.preset==='custom'?project.document.paint.renderLighting.lights:null]);
     const optsKey=JSON.stringify(opts);
     const structure=JSON.stringify([scene?.projectId,scene?.binding,!!scene,itemVersion,query,rootClosed,[...closed],[...colClosed],filterIds,colKey,extraKey,optsKey]),rebuilt=structure!==structureKey;
     addCollectionBtn.disabled=!project.document||!!scene?.dragging;
@@ -3463,7 +3535,7 @@ function createSceneEditor(ctx){
       }
       render.disabled=dragging||renderPending||rendered===null;
     }
-    status.textContent=scene?(filtering()?matches+' / '+totalObjects:totalObjects)+' 个物体'+(collectionMatches?'　'+collectionMatches+' 个集合':'')+'　'+(selection.size+Number(!!activeExtra))+' 已选':'等待三维视口';
+    status.textContent=scene?(filtering()?matches+' / '+totalObjects:totalObjects)+' 个物体'+(collectionMatches?'　'+collectionMatches+' 个集合':'')+'　'+(selection.size+Number(!!activeExtra)+Number(!!rigs.length&&!!animation.joint&&project.document.paint.animation.bones?.some(b=>b.armature&&b.id===animation.joint)))+' 已选':'等待三维视口';
   }
   search.oninput=changed;
   search.onkeydown=event=>{if(event.key==='Escape'&&search.value){event.preventDefault();event.stopPropagation();clearSearch();}};
@@ -3480,8 +3552,9 @@ function createSceneEditor(ctx){
     }
     sync();
   });
+  const detachJoint=animation.observeJoint(sync);
   sync();headerControls(ctx,toolbar);
-  return {sync,getState:()=>({query:search.value,objectFilter:opts.objectFilter,outlineOptions:{...opts},scroll:list.scrollTop,rootCollapsed:rootClosed,collapsed:[...closed],collapsedCollections:[...colClosed]}),dispose(){renderDisposed=true;unsub();contextMenu.dispose();}};
+  return {sync,getState:()=>({query:search.value,objectFilter:opts.objectFilter,outlineOptions:{...opts},scroll:list.scrollTop,rootCollapsed:rootClosed,collapsed:[...closed],collapsedCollections:[...colClosed]}),dispose(){renderDisposed=true;detachJoint();unsub();contextMenu.dispose();}};
 }
 function createConsoleEditor(ctx){
   const {host,project,state}=ctx,toolbar=el('div','editor-toolbar'),input=el('textarea','editor-console-input'),log=el('div','editor-console-log');host.classList.add('editor-console');input.setAttribute('aria-label','工程命令 JSON');input.spellcheck=false;input.value=state.text||JSON.stringify([{op:'base',patch:{color:'#637e89',metallic:.15,roughness:.62}}],null,2);

@@ -13,7 +13,7 @@ export function reflectedName(value){
 
 export function reflected(bone,bones){
   const name=reflectedName(bone.name);
-  const matches=bones.filter(b=>name!==bone.name&&b.name===name);
+  const matches=bones.filter(b=>name!==bone.name&&b.name===name&&(b.armature||'')===(bone.armature||''));
   return matches.length===1?matches[0]:null;
 }
 

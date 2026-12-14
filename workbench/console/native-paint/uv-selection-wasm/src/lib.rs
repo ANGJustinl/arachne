@@ -13,6 +13,7 @@ mod adjustment_hue;
 #[path = "../../adjustment_schema.rs"]
 mod adjustment_schema;
 mod mesh_shading;
+mod subdivision;
 #[path = "../../marking.rs"]
 mod marking;
 

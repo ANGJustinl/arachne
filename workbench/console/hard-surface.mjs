@@ -1,3 +1,4 @@
+import {appendRetopology} from './mesh-retopology.mjs';
 import {Matrix3,Matrix4,Vector3} from 'three';
 import {spawnSync} from 'node:child_process';
 import {paintToolsExecutable} from './paint-tools.mjs';
@@ -48,6 +49,11 @@ function changeSteps(previous,request,nextNode){
   }
   if(['deleteObjects','deleteElements'].includes(operation?.type)){
     steps.push(deletionStep(request,nextNode));
+    return steps;
+  }
+  if(operation?.type==='retopology'){
+    if(index!=null||request.preview||request.beforeModifiers)throw Error('重拓扑只支持直接创建');
+    steps.push({type:'retopology',node:nextNode,points:operation.points,quads:operation.quads});
     return steps;
   }
   if(operation?.type==='addPrimitive'){
@@ -299,6 +305,11 @@ export async function evaluateMesh(bytes,request,bakedBytes){
         selection=result.selection;
         if(!uvEdit&&request.index==null){copies=result.copies;materialCopies=result.materialCopies;}
       }
+      continue;
+    }
+    if(op.type==='retopology'){
+      op.nodeName=appendRetopology(doc,op,changed);
+      if(step===steps.length-1)selection={node:op.node,object:true};
       continue;
     }
     if(op.type==='addPrimitive'&&op.editObject==null){

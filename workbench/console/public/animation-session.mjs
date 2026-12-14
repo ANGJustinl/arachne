@@ -108,7 +108,7 @@ export function createSession(project,getView,error){
     let next=draft&&enabled?[...pose.filter(p=>!same(p,current)),{...current,values:draft,parent:parent||null,aim:active?.aim}]:pose;
     if(draft&&enabled&&['bone','ik'].includes(current.kind)){
       const keys=[{frame,values:draft,interpolation:'linear'}];
-      const t={...current,keys,solo:active?.solo};
+      const t={...current,keys,solo:active?.solo,limits:active?.limits};
       next=sampleAnimation({...resolved,tracks:[...clip.tracks.filter(k=>!same(k,current)),t]},frame);
     }
     if(posePreview)next=sampleAnimation(applyPose(resolved,frame,posePreview),frame);
@@ -131,6 +131,9 @@ export function createSession(project,getView,error){
       if(t.kind==='opacity')operations.push({id:t.target,opacity:t.values[0]});
     }
     for(const item of [...clip.bones||[],...clip.shapes||[]])if(!available('object',item.object))absent.push(item.object);
+    for(const b of clip.bones||[])for(const target of Object.keys(b.bindings||{})){
+      if(!available('object',target)&&!absent.includes(target))absent.push(target);
+    }
     missing=absent.length?'未找到动画目标 · '+absent.join('、'):'';
     if(exporting&&missing)throw Error(missing);
     const editRest=bindingEdit&&!playing&&!exporting&&current.kind==='bone'&&!posePreview;
@@ -373,6 +376,7 @@ export function createSession(project,getView,error){
     else if(k==='escape')shortcut=()=>{selection.clear();tool='';preview();tell('tool');};
     else if(local&&k==='m')shortcut=()=>marker();
     else if(local&&k==='d'&&e.shiftKey)shortcut=()=>{api.copy();api.paste(1);};
+    else if(!local&&!bindingEdit&&current.kind==='bone'&&['g','r'].includes(k))shortcut=()=>transform(k==='g'?'translate':'rotate');
     else if(!local&&current.kind==='ik'&&k==='g')shortcut=()=>transform('translate');
     else if(!local&&current.kind==='object'&&['g','r','s'].includes(k))shortcut=()=>transform(({g:'translate',r:'rotate',s:'scale'})[k]);
     else if(local&&selection.size&&['delete','backspace'].includes(k))shortcut=()=>batchEdit({remove:true});
@@ -426,6 +430,10 @@ export function createSession(project,getView,error){
     edit(v,indices,done=true){
       if(exporting||protect())return;
       if(!draft)rest=values().slice();
+      if(current.kind==='bone'&&track()?.limits){
+        v=v.slice();
+        track().limits.forEach(([a,b],i)=>v[i+3]=Math.min(b,Math.max(a,v[i+3])));
+      }
       api.draft(v);
       if(auto&&done&&indices.length)save(indices);
     },

@@ -1,0 +1,50 @@
+import {BufferGeometry,InterleavedBuffer,InterleavedBufferAttribute} from 'three';
+import {subdivideCage} from './uv-selection-geometry.mjs';
+
+// Drop internal diagonals only for an authored, single closed boundary.
+function boundary(tris){
+  if(tris.length===1)return tris;
+  const edges=new Map();
+  for(const t of tris)for(let j=0;j<3;j++){
+    const a=t[j],b=t[(j+1)%3];
+    if(!edges.delete(b+','+a))edges.set(a+','+b,[a,b]);
+  }
+  const ring=new Map(edges.values()),face=[];
+  if(ring.size!==edges.size||ring.size<3)return tris;
+  let a=ring.keys().next().value;
+  while(ring.has(a)){face.push(a);const b=ring.get(a);ring.delete(a);a=b;}
+  return !ring.size&&a===face[0]?[face]:tris;
+}
+export function subdividedGeometry(source,level){
+  const {attributes,index,userData}=source,groups=userData.arachneFaceGroups;
+  const names=['position',...Object.keys(attributes).filter(n=>/^uv\d*$|^color$/.test(n))];
+  const stride=names.reduce((k,n)=>k+attributes[n].itemSize,0);
+  const n=index?.count??attributes.position.count;
+  // Bound peak allocation even on imported scans.
+  if(n*4**(level-1)>500000)return null;
+  const faces=new Map();
+  for(let i=0;i<n;i+=3){
+    const key=groups?.[i/3]??i/3;
+    if(!faces.has(key))faces.set(key,[]);
+    faces.get(key).push([i,i+1,i+2].map(j=>index?index.getX(j):j));
+  }
+  const data=new Float64Array(n*(stride+1));
+  let k=0;
+  for(const tris of faces.values())for(const f of boundary(tris))for(const i of f){
+    data[k++]=f.length;
+    for(const name of names){
+      const a=attributes[name];
+      for(let j=0;j<a.itemSize;j++)data[k++]=a.getComponent(i,j);
+    }
+  }
+  const corners=k/(stride+1),count=corners*6*4**(level-1);
+  if(count>1500000||count*stride>16000000)return null;
+  const values=subdivideCage(data.subarray(0,k),corners,stride,level);
+  const g=new BufferGeometry(),buf=new InterleavedBuffer(values,stride);
+  let offset=0;
+  for(const name of names){
+    g.setAttribute(name,new InterleavedBufferAttribute(buf,attributes[name].itemSize,offset));
+    offset+=attributes[name].itemSize;
+  }
+  return g;
+}

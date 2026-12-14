@@ -18,7 +18,7 @@ export function bindData(root,clip){
     while(o.parent&&owner(o.parent)===name)o=o.parent;
     pivots.set(name,o.getWorldPosition(new T.Vector3()));
     const g=m.geometry,a=g.attributes.position,offset=offsets.get(name)||0;
-    const bones=(clip.bones||[]).filter(b=>b.object===name);
+    const bones=(clip.bones||[]).flatMap(b=>b.object===name?[b]:Object.hasOwn(b.bindings??{},name)?[{id:b.id,...b.bindings[name]}]:[]);
     const shapes=(clip.shapes||[]).filter(b=>b.object===name);
     const item={name,positions:[],indices:g.index?Array.from(g.index.array):Array.from({length:a.count},(_,i)=>i),
       uv:[],normal:[],weights:[],shapes:shapes.map(b=>({name:b.name,id:b.id,delta:[]}))};
@@ -42,6 +42,9 @@ export function bindData(root,clip){
     offsets.set(name,offset+a.count);meshes.push(item);
   });
   for(const b of [...clip.bones||[],...clip.shapes||[]])if(!offsets.has(b.object))throw Error('未找到绑定物体 · '+b.object);
+  for(const b of clip.bones||[])for(const target of Object.keys(b.bindings||{})){
+    if(!offsets.has(target))throw Error('未找到权重网格 '+target);
+  }
   if(!meshes.length)throw Error('没有可交付的网格');
   return {meshes,pivots};
 }

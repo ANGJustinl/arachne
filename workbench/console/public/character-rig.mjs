@@ -45,7 +45,7 @@ export function addJoint(clip,active,operation,frame,axis=0){
     let name=base,n=1;while(bones.some(b=>b.name===name))name=base+'.'+String(n++).padStart(3,'0');
     return name;
   };
-  const bone={id,object:active.object,chain:0,weight:0,weights:{}};
+  const bone={id,object:active.object,armature:active.armature,collection:active.collection,local:active.local,roll:active.roll,chain:0,weight:0,weights:{}};
   if(operation==='extrude'){
     bone.name=unique(active.name);
     bone.parent=active.id;bone.head=active.tail.slice();
@@ -80,4 +80,16 @@ export function moveJoint(bones,id,end,point){
     if(parent&&b.parent===parent.id&&same(b.head,parent.tail)||b.id===id)return {...b,head:point};
     return b;
   });
+}
+
+export function reparent(bones,id,parent){
+  const target=bones.find(b=>b.id===id),owner=bones.find(b=>b.id===parent);
+  if(!target||parent&&(!owner||(target.armature||'')!==(owner.armature||'')))throw Error('父骨骼必须属于同一骨架');
+  const todo=bones.map(b=>b===target?{...b,parent}:b),out=[],done=new Set();
+  while(todo.length){
+    const k=todo.findIndex(b=>!b.parent||done.has(b.parent));
+    if(k<0)throw Error('不能将骨骼设为自身或其子级的子级');
+    const [b]=todo.splice(k,1);done.add(b.id);out.push(b);
+  }
+  return out;
 }
