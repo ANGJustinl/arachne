@@ -37,10 +37,9 @@ The [operation reference](operations.json) lists arguments, preconditions, comma
 
 [Compare Arachne CLI and Blender MCP efficiency](benchmark.html)
 
-{{development}}
 ## Offline drawing and inspection
 
-These commands require the development CLI on main. Open a working copy of M-01 and replace `PROJECT_ID` with its ID. Use `--brief` for short receipts or `--json` for full results.
+Use the 0.2.0 CLI for these commands. Open a working copy of M-01 and replace `PROJECT_ID` with its ID. Use `--brief` for short receipts or `--json` for full results.
 
 {{summary}}
 

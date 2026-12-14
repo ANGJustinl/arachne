@@ -1,8 +1,7 @@
 # AI teaching mode
 
-An agent guide for live demonstrations, video production and reproduction of UI actions. Use matching workbench and CLI builds from main. Release 0.1.0 lacks these commands. [Development Markdown](https://avroracl.github.io/arachne/next/en/teaching.md) · [Agent JSON](https://avroracl.github.io/arachne/next/en/teaching.json)
+An agent guide for live demonstrations, video production and reproduction of UI actions. Use the matching 0.2.0 workbench and CLI. Release 0.1.0 lacks these commands. [Markdown](https://avroracl.github.io/arachne/en/teaching.md) · [Agent JSON](https://avroracl.github.io/arachne/en/teaching.json)
 
-{{development}}
 ## Choose an execution mode
 
 - **Live collaboration.** Run `ui run --teach` in a dedicated workbench tab. The pointer, click rings, parameter transitions and captions accompany real actions. These can change the project.

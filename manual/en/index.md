@@ -22,7 +22,6 @@ Geometry forms the loom. Images supply the thread. Teach the machine to weave.
 
 {{version}}
 
-{{development}}
 
 ## New in 0.2.0
 

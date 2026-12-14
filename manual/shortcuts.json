@@ -110,30 +110,22 @@
       [
         "K",
         "切刀，按住 Shift 取边中点",
-        "Knife, hold Shift for edge midpoints",
-        null,
-        true
+        "Knife, hold Shift for edge midpoints"
       ],
       [
         "Ctrl/⌘ + X",
         "融并顶点或边，保留表面",
-        "Dissolve vertices or edges and keep the surface",
-        null,
-        true
+        "Dissolve vertices or edges and keep the surface"
       ],
       [
         "G G",
         "顶点或边滑移，F 换边",
-        "Vertex or edge slide, F to cycle directions",
-        null,
-        true
+        "Vertex or edge slide, F to cycle directions"
       ],
       [
         "O",
         "比例编辑，变换中滚轮调半径",
-        "Proportional editing, scroll during transforms to set the radius",
-        null,
-        true
+        "Proportional editing, scroll during transforms to set the radius"
       ],
       [
         "N / T",
@@ -143,128 +135,93 @@
       [
         "X",
         "打开网格删除菜单",
-        "Open mesh deletion menu",
-        null,
-        true
+        "Open mesh deletion menu"
       ],
       [
         "Delete / Backspace",
         "直接删除所选网格或元素",
-        "Delete selected meshes or elements",
-        null,
-        true
+        "Delete selected meshes or elements"
       ],
       [
         "Shift + D",
         "复制物体或所选面，移动后确认",
-        "Duplicate objects or selected faces and place them",
-        null,
-        true
+        "Duplicate objects or selected faces and place them"
       ],
       [
         "Ctrl/⌘ + J",
         "合并到活动物体",
-        "Join into the active object",
-        null,
-        true
+        "Join into the active object"
       ],
       [
         "P",
         "按选区、材质或松散部件分离",
-        "Separate selection, materials or loose parts",
-        null,
-        true
+        "Separate selection, materials or loose parts"
       ],
       [
         "Ctrl/⌘ + P / Alt + P",
         "设置或清除父级，保持变换",
-        "Parent or unparent with world transforms preserved",
-        null,
-        true
+        "Parent or unparent with world transforms preserved"
       ],
       [
         "Ctrl/⌘ + A",
         "应用变换",
-        "Apply transforms",
-        null,
-        true
+        "Apply transforms"
       ],
       [
         "Alt + G / R / S",
         "清除位置、旋转或缩放",
-        "Clear location, rotation or scale",
-        null,
-        true
+        "Clear location, rotation or scale"
       ],
       [
         "Shift + H / Alt + H",
         "隐藏未选物体或显示全部",
-        "Hide unselected objects or show all",
-        null,
-        true
+        "Hide unselected objects or show all"
       ],
       [
         "Shift + Tab",
         "开关吸附",
-        "Toggle snapping",
-        null,
-        true
+        "Toggle snapping"
       ],
       [
         "G → B",
         "移动时指定几何吸附基点",
-        "Pick a snap base during a move",
-        null,
-        true
+        "Pick a snap base during a move"
       ],
       [
         "Shift + G",
         "选择同材质物体或面",
-        "Select objects or faces by material",
-        null,
-        true
+        "Select objects or faces by material"
       ],
       [
         "Ctrl/⌘ + 加号 / 减号",
         "扩大或缩小网格选区",
         "Grow or shrink mesh selection",
-        "Ctrl/⌘ + plus / minus",
-        true
+        "Ctrl/⌘ + plus / minus"
       ],
       [
         "Ctrl/⌘ + E",
         "边菜单，可标记缝合边或桥接循环边",
-        "Open edge menu for seams and bridging",
-        null,
-        true
+        "Open edge menu for seams and bridging"
       ],
       [
         "F",
         "用边或顶点封闭一个平面开口",
-        "Cap a planar hole from a rim of edges or vertices",
-        null,
-        true
+        "Cap a planar hole from a rim of edges or vertices"
       ],
       [
         "Alt + N",
         "打开面法线菜单",
-        "Open face normals menu",
-        null,
-        true
+        "Open face normals menu"
       ],
       [
         "Shift + N / Ctrl/⌘ + Shift + N",
         "重新计算外侧或内侧",
-        "Recalculate outside or inside",
-        null,
-        true
+        "Recalculate outside or inside"
       ],
       [
         "Ctrl/⌘ + T / Alt + J",
         "面三角化或三角面转四边面",
-        "Triangulate faces or join triangles",
-        null,
-        true
+        "Triangulate faces or join triangles"
       ]
     ]
   ],
@@ -300,23 +257,18 @@
       [
         "Shift + W",
         "对齐与分布",
-        "Align and distribute",
-        null,
-        true
+        "Align and distribute"
       ],
       [
         "方向键 / Shift + 方向键",
         "微调 1 或 10 像素",
         "Nudge by 1 or 10 pixels",
-        "Arrows / Shift + arrows",
-        true
+        "Arrows / Shift + arrows"
       ],
       [
         "G → P",
         "在移动中切换 UV 和像素",
-        "Toggle UV or pixel units during a move",
-        null,
-        true
+        "Toggle UV or pixel units during a move"
       ]
     ]
   ],

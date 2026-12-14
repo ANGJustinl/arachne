@@ -42,7 +42,6 @@ Color and highlights now follow the same pattern. Edit the source map or node fo
 
 Right-click a layer folder and choose 保存为智能材质. Double-click it in the personal library to apply a copy. Wear and surface noise adapt to the target model. Check UV placement for 2D graphics.
 
-{{development}}
 
 ## Edit effects in the layer stack
 

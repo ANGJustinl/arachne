@@ -1,4 +1,4 @@
-use super::icon;
+use super::{icon, STABLE};
 pub fn widgets(en: bool) -> Vec<(&'static str, String)> {
     let t = |a: &'static str, b: &'static str| if en { b } else { a };
     let mut start = String::from("<div class=tiles>");
@@ -86,12 +86,12 @@ pub fn widgets(en: bool) -> Vec<(&'static str, String)> {
         ),
     ] {
         downloads += &format!(
-            r#"<a href="https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-{file}">{}<b>{os}</b> {label}</a>"#,
+            r#"<a href="https://github.com/AvroraCL/arachne/releases/download/v{STABLE}/Arachne-{STABLE}-{file}">{}<b>{os}</b> {label}</a>"#,
             icon("download")
         );
     }
     downloads += &format!(
-        r#"<a href="https://github.com/AvroraCL/arachne/releases/tag/v0.1.0">{} {}</a></div>"#,
+        r#"<a href="https://github.com/AvroraCL/arachne/releases/tag/v{STABLE}">{} {}</a></div>"#,
         icon("diagonal"),
         t("发布说明与校验文件", "Release notes and checksums")
     );

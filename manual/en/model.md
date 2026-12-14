@@ -28,7 +28,6 @@ Right-click a mesh in Object mode. Compare flat, smooth and auto smooth shading 
 
 Group closed solid fills under SVG groups with IDs. Convert text, strokes and instances to outlines. Choose 文件 → 导入模型 → SVG 轮廓. Set thickness and bevel for each part, orbit the preview to inspect holes, then pick a material for painting.
 
-{{development}}
 
 ## Duplicate, snap and align
 

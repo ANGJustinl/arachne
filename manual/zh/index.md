@@ -22,7 +22,6 @@
 
 {{version}}
 
-{{development}}
 
 ## 0.2.0 新功能
 

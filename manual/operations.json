@@ -63,10 +63,9 @@
     },
     {
       "id": "summary",
-      "development": true,
       "command": "arachne --project PROJECT_ID material slots --brief",
       "requires": [
-        "M-01 working copy, development CLI on main"
+        "M-01 working copy, 0.2.0 CLI"
       ],
       "verify": [
         "slots[].primary",
@@ -76,10 +75,9 @@
     },
     {
       "id": "uvDraw",
-      "development": true,
       "command": "arachne --project PROJECT_ID draw --slot Porcelain --from shapes.json --json",
       "requires": [
-        "M-01 working copy, development CLI on main",
+        "M-01 working copy, 0.2.0 CLI",
         "shapes.json from the CLI guide"
       ],
       "verify": [
@@ -90,10 +88,9 @@
     },
     {
       "id": "fitText",
-      "development": true,
       "command": "arachne --project PROJECT_ID text set --text A12 --fit 0.65,0.28,0.72,0.30 --font plexMono --color \"#ffffff\" --json",
       "requires": [
-        "M-01 working copy, development CLI on main"
+        "M-01 working copy, 0.2.0 CLI"
       ],
       "verify": [
         "layerId",
@@ -102,10 +99,9 @@
     },
     {
       "id": "crop",
-      "development": true,
       "command": "arachne --project PROJECT_ID material preview --slot Porcelain --crop 0.625,0.25,0.75,0.375 --size 4096 --output crop.png --json",
       "requires": [
-        "M-01 working copy, development CLI on main",
+        "M-01 working copy, 0.2.0 CLI",
         "New PNG output path"
       ],
       "verify": [
@@ -116,10 +112,9 @@
     },
     {
       "id": "proof",
-      "development": true,
       "command": "arachne --project PROJECT_ID view --views left,right,hero --output views.png --json",
       "requires": [
-        "M-01 working copy, development CLI on main",
+        "M-01 working copy, 0.2.0 CLI",
         "New PNG output path"
       ],
       "verify": [
@@ -130,7 +125,6 @@
     },
     {
       "id": "findText",
-      "development": true,
       "command": "arachne --project PROJECT_ID material layers --slot Porcelain --kind text --contains A12 --region 0.63,0.24,0.76,0.39 --fields id,color,bounds --brief",
       "requires": [
         "M-01 working copy after fitText"
@@ -144,7 +138,6 @@
     },
     {
       "id": "checkPaint",
-      "development": true,
       "command": "arachne --project PROJECT_ID check --baseline BASE_ID --regions regions.json --size 2048 --color \"#60D9C5\" --count panel=1 --text panel=A12 --json",
       "requires": [
         "M-01 working copy after uvDraw and fitText",
@@ -163,7 +156,6 @@
     },
     {
       "id": "regionGuide",
-      "development": true,
       "command": "arachne --project PROJECT_ID view --regions regions.json --views left,right --output axes.png --brief",
       "requires": [
         "Unpainted M-01 working copy",
@@ -178,7 +170,6 @@
     },
     {
       "id": "mixedDraw",
-      "development": true,
       "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --baseline BASE_ID --size both --color \"#60d9c5\" --count panel=1 --text panel=A12 --brief",
       "requires": [
         "Two independently opened M-01 copies",
@@ -195,7 +186,6 @@
     },
     {
       "id": "agentGuide",
-      "development": true,
       "command": "arachne guide --json",
       "requires": [],
       "verify": [
@@ -204,7 +194,6 @@
     },
     {
       "id": "trialDraw",
-      "development": true,
       "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --preview draft.png --brief",
       "requires": [
         "Fresh M-01 working project",
@@ -221,7 +210,6 @@
     },
     {
       "id": "replaceTrial",
-      "development": true,
       "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --preview draft.png --replace-preview --brief",
       "requires": [
         "Same project and adjusted drawing inputs",
@@ -235,7 +223,6 @@
     },
     {
       "id": "confirmTrial",
-      "development": true,
       "command": "arachne --project PROJECT_ID draw --regions regions.json --from layers.json --confirm TOKEN --check --size both --color \"#60d9c5\" --count panel=1 --text panel=A12 --brief",
       "requires": [
         "TOKEN from the latest matching trial",
@@ -254,7 +241,6 @@
     },
     {
       "id": "panelLayout",
-      "development": true,
       "command": "arachne --project PROJECT_ID layout --islands --limit 100 --brief",
       "requires": [
         "Fresh M-01 GLB project with the original UVs."
@@ -272,7 +258,6 @@
     },
     {
       "id": "panelPair",
-      "development": true,
       "command": "arachne --project PROJECT_ID draw --regions islands.json --from frame.json --brief",
       "requires": [
         "islands.json from the same revision, frame.json as shown, two available layers."
@@ -289,7 +274,6 @@
     },
     {
       "id": "panelRead",
-      "development": true,
       "command": "arachne --project PROJECT_ID material layers --slot Porcelain --kind mark --fields id,name,bounds --brief",
       "requires": [
         "Porcelain material slot."
@@ -306,10 +290,9 @@
     },
     {
       "id": "uiGuide",
-      "development": true,
       "command": "arachne ui guide --json",
       "requires": [
-        "Matching development CLI. No live workbench required."
+        "Matching 0.2.0 CLI. No live workbench required."
       ],
       "verify": [
         "guide",
@@ -321,7 +304,6 @@
     },
     {
       "id": "uiConnect",
-      "development": true,
       "command": "arachne ui connect --project PROJECT_ID --json",
       "requires": [
         "Running local workbench, verified project and permission for a dedicated session."
@@ -337,7 +319,6 @@
     },
     {
       "id": "uiQuery",
-      "development": true,
       "command": "arachne ui query --project PROJECT_ID --json",
       "requires": [
         "Open the single-use URL in a dedicated local tab."
@@ -354,7 +335,6 @@
     },
     {
       "id": "uiTeach",
-      "development": true,
       "command": "arachne ui run --project PROJECT_ID --from demo.json --if-revision REVISION --teach --speed 1.25 --json",
       "requires": [
         "Save only ui guide example to demo.json. Use a fresh M-01 copy and the current revision."
@@ -371,7 +351,6 @@
     },
     {
       "id": "uiDisconnect",
-      "development": true,
       "command": "arachne ui disconnect --project PROJECT_ID --json",
       "requires": [
         "Owned session only. Finish or cancel the active job first."

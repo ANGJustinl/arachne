@@ -27,27 +27,27 @@
 
 ---
 
-## 0.2.0 源码更新
+## 0.2.0 新功能
 
-**下方[桌面安装包](#下载桌面版)为 0.1.0。** 要体验以下功能，请[从源码启动](#从源码启动)，并使用与 `main` 匹配的 [0.2.0 开发版手册](https://avroracl.github.io/arachne/next/#s5)。
+**[下载 0.2.0 桌面版](#下载桌面版)**　[发布说明](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)　[使用手册](https://avroracl.github.io/arachne/#s5)
 
 | 想做什么 | 在工作台里怎么做 |
 | --- | --- |
-| 新建工程 | 从[六种模板](https://avroracl.github.io/arachne/next/workspace.html#s1)直接开始，首次手动保存时再命名。 |
+| 新建工程 | 从[六种模板](https://avroracl.github.io/arachne/workspace.html#s1)直接开始，首次手动保存时再命名。 |
 | 快速找到常用命令 | 按 `F3` 用中文或英文搜索，右键点击结果加入收藏。按 `Q` 查看当前可用的收藏。 |
 | 精确调整参数 | 双击可拖动的数值框，或聚焦后按 `F2`。输入 `x/2` 将当前值减半，输入 `(12+8)*3` 得到 60。`Enter` 确认，`Esc` 取消。 |
 | 将 UV 岛上移一格 | 选中岛，按 `N` 展开侧栏。关闭「像素坐标」和「移动 UV 时保持涂装」，在「中心 V」输入 `x+1`。例如 `0.853773+1` 得到 `1.853773`。 |
-| 制作展示动画 | 在「动画」中选择「创建 360° 转台」，或为摄像机、物体、灯光和材质[设置关键帧](https://avroracl.github.io/arachne/next/workspace.html#s6)。 |
-| 让智能体演示操作 | 运行 `arachne ui guide --json` 读取[教学模式手册](https://avroracl.github.io/arachne/next/teaching.html)和示例。用工程副本回放[笔触与拖拽](examples/ui/m01-gestures.json)，同一份脚本可用于测试或录制视频。 |
+| 制作展示动画 | 在「动画」中选择「创建 360° 转台」，或为摄像机、物体、灯光和材质[设置关键帧](https://avroracl.github.io/arachne/workspace.html#s6)。 |
+| 让智能体演示操作 | 运行 `arachne ui guide --json` 读取[教学模式手册](https://avroracl.github.io/arachne/teaching.html)和示例。用工程副本回放[笔触与拖拽](examples/ui/m01-gestures.json)，同一份脚本可用于测试或录制视频。 |
 
 跨瓦片移动只改变 UV 坐标。手动移动时，「保持涂装」仅支持 0–1 范围内的贴图转移。
 
 ## 一件作品，从造型到交付
 
-- **建模与场景。** 从基础体、SVG 轮廓或 GLB 起步。用挤出、倒角、环切、阵列和布尔工具修改网格。右键可切换平滑、平直或自动平滑渲染。按毫米移动，用顶点、边或面吸附对齐。用[切刀与融并](https://avroracl.github.io/arachne/next/model.html#s9)、[滑移与比例编辑](https://avroracl.github.io/arachne/next/model.html#s10)调整局部造型。
-- **UV 编辑。** 在模型和 UV 之间[同步选择](https://avroracl.github.io/arachne/next/uv.html#s7)，检查拉伸、重叠与纹素密度。自动展开或打包前可预览布局，也可只重排选中的岛。应用后，已有贴图、蒙版和笔触会随模型表面重新定位。[查看 M-01 校正前后实图](https://avroracl.github.io/arachne/next/uv.html#s5)
-- **材质与绘制。** 给单个面指定材质，在[不同纹理集](https://avroracl.github.io/arachne/next/materials.html#s13)独立绘制、贴花和编辑蒙版。用锚点让磨损跟随编号位置，用[参数化图形](https://avroracl.github.io/arachne/next/materials.html#s12)控制边框尺寸和线宽。二维画布支持[单独编辑 RGBA 通道](https://avroracl.github.io/arachne/next/drawing.html#s4)，也能把分层图像绑定到材质通道。
-- **多瓦片绘制与导出。** 在实时材质视口用一笔跨越多个 [UDIM 瓦片](https://avroracl.github.io/arachne/next/materials.html#s1)，整笔撤销。实时预览最高 4K，已登记的 GLB 模型可按通道烘焙最高 8K 的 PNG。多瓦片贴图可打包导出为 ZIP。路径追踪和 GLB 导出暂不包含瓦片覆盖。
+- **建模与场景。** 从基础体、SVG 轮廓或 GLB 起步。用挤出、倒角、环切、阵列和布尔工具修改网格。右键可切换平滑、平直或自动平滑渲染。按毫米移动，用顶点、边或面吸附对齐。用[切刀与融并](https://avroracl.github.io/arachne/model.html#s9)、[滑移与比例编辑](https://avroracl.github.io/arachne/model.html#s10)调整局部造型。
+- **UV 编辑。** 在模型和 UV 之间[同步选择](https://avroracl.github.io/arachne/uv.html#s7)，检查拉伸、重叠与纹素密度。自动展开或打包前可预览布局，也可只重排选中的岛。应用后，已有贴图、蒙版和笔触会随模型表面重新定位。[查看 M-01 校正前后实图](https://avroracl.github.io/arachne/uv.html#s5)
+- **材质与绘制。** 给单个面指定材质，在[不同纹理集](https://avroracl.github.io/arachne/materials.html#s13)独立绘制、贴花和编辑蒙版。用锚点让磨损跟随编号位置，用[参数化图形](https://avroracl.github.io/arachne/materials.html#s12)控制边框尺寸和线宽。二维画布支持[单独编辑 RGBA 通道](https://avroracl.github.io/arachne/drawing.html#s4)，也能把分层图像绑定到材质通道。
+- **多瓦片绘制与导出。** 在实时材质视口用一笔跨越多个 [UDIM 瓦片](https://avroracl.github.io/arachne/materials.html#s1)，整笔撤销。实时预览最高 4K，已登记的 GLB 模型可按通道烘焙最高 8K 的 PNG。多瓦片贴图可打包导出为 ZIP。路径追踪和 GLB 导出暂不包含瓦片覆盖。
 - **动画。** 在摄影表中移动关键帧，用曲线编辑器调整节奏。支持骨骼绑定、权重绘制、形态键、动作混合和多轨音频。可导出支持断点续渲的 PNG 序列，或按浏览器编码能力导出 MP4、WebM。
 - **相机与出图。** 在取景框下方切换机位、选择构图参考线、调整输出分辨率。开启视口降噪后，保持镜头静止。达到设定的起始采样数时，OIDN 就会开始降噪，采样继续进行。WebGPU 不可用时改用普通降噪。支持导出 PNG、线性 OpenEXR 和 GLB。
 - **Rust 命令行。** 查询部件、测量可印面、配对左右标识、修改材质、批量预览或另存工程。工作台关闭后也能查看历史、撤销和重做。写入时可指定工程修订号，避免覆盖别人的修改。
@@ -126,11 +126,11 @@ arachne material set --name "潮位站 R17 · 季检后的遥测接线盒" --lay
 
 ## 下载桌面版
 
-**Windows x64 0.1.0** · [安装版](https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-windows-x64-setup.exe) · [便携版 ZIP](https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-windows-x64.zip)。两种版本均未签名。使用便携版时，请完整解压后双击 `Arachne.exe`。
+**Windows x64 0.2.0** · [安装版](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64-setup.exe) · [便携版 ZIP](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64.zip)。两种版本均未签名。使用便携版时，请完整解压后双击 `Arachne.exe`。
 
-[下载 Mac 版 0.1.0](https://github.com/AvroraCL/arachne/releases/download/v0.1.0/Arachne-0.1.0-macos-arm64.zip)（Apple Silicon，macOS 14 及以上）。本版采用本地签名，未经 Apple 公证。
+[下载 Mac 版 0.2.0](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-macos-arm64.zip)（Apple Silicon，macOS 14 及以上）。本版采用本地签名，未经 Apple 公证。
 
-0.1.0 需要手动安装。后续带发布公钥的桌面版支持[增量更新、版本锁定和回滚](docs/desktop-updates.md)。切换软件版本不会撤销工程编辑。跨版本工作前请导出 `.arcd` 备份，在开发版中查看[兼容性摘要](https://avroracl.github.io/arachne/next/install.html#s6)，再选择「打开升级副本」。
+**从 0.1.0 升级需要手动安装一次 0.2.0。** 此后可在「设置 → 更新中心」管理[增量更新、版本锁定和回滚](docs/desktop-updates.md)。切换软件版本不会撤销工程编辑。跨版本工作前请导出 `.arcd` 备份，查看[兼容性摘要](https://avroracl.github.io/arachne/install.html#s6)，再选择「打开升级副本」。
 
 ## 从源码启动
 
@@ -252,7 +252,7 @@ npm --prefix workbench/console run install:oidn
 
 ## 怎样衡量设计生产力
 
-[查看 M-01 涂装交接实验](https://avroracl.github.io/arachne/next/handoff.html)。切换机位对比 Arachne CLI 与 Blender MCP 的成品，查看逐轮 Token 用量和[编号校正前后实图](https://avroracl.github.io/arachne/next/handoff.html#uv-fix)。H06、H07 复测使用同一份简报，作品质量尚未盲评，不能据此推断同等画质下的成本。
+[查看 M-01 涂装交接实验](https://avroracl.github.io/arachne/handoff.html)。切换机位对比 Arachne CLI 与 Blender MCP 的成品，查看逐轮 Token 用量和[编号校正前后实图](https://avroracl.github.io/arachne/handoff.html#uv-fix)。H06、H07 复测使用同一份简报，作品质量尚未盲评，不能据此推断同等画质下的成本。
 
 ### 模型与执行环境的双因素实验
 

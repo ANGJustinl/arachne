@@ -28,7 +28,6 @@ Press `U` to cut new islands. Set the split angle between 1° and 85°, then adj
 
 Layer maps, masks and strokes follow the surface. Compare lettering, seams and thin lines from the same camera. Resampling can change individual edge pixels. If marks shift, undo and review the set and layout.
 
-{{development}}
 
 ## Inspect and correct stretch
 

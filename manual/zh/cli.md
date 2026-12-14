@@ -37,10 +37,9 @@
 
 [查看 Arachne CLI 与 Blender MCP 的效率实验](benchmark.html)
 
-{{development}}
 ## 离线绘制与检查
 
-以下命令适用于 main 开发版。打开一份 M-01 副本，将下文的 `PROJECT_ID` 换成副本 ID。用 `--brief` 获取精简回执，用 `--json` 查看完整信息。
+以下命令适用于 0.2.0。打开一份 M-01 副本，将下文的 `PROJECT_ID` 换成副本 ID。用 `--brief` 获取精简回执，用 `--json` 查看完整信息。
 
 {{summary}}
 

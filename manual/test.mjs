@@ -32,13 +32,13 @@ try{
  await el('[data-frame]').last().click();
  assert.match(await el('.demo').getAttribute('src'),/manual-uv\.jpg$/);
  await page.goto(base+'uv.html');
- assert.equal(await el('[data-frame]').count(),0);
+ assert.equal(await el('[data-frame]').count(),3);
  await page.goto(base+'next/en/shortcuts.html');
  await el('#filter').fill('backspace');
  assert.equal(await el('tbody tr:visible').count(),1);
  await page.goto(base+'shortcuts.html');
  await el('#filter').fill('backspace');
- assert.equal(await el('tbody tr:visible').count(),0);
+ assert.equal(await el('tbody tr:visible').count(),1);
  await page.goto(base+'m01.html');
  await el('[data-frame]').nth(2).click();
  await el('.demo').click();

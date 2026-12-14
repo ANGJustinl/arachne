@@ -27,7 +27,6 @@ Apply the document to the desired material channel and check seams in 3D. Try an
 
 The download button saves a PNG. Before web delivery, enable 画布视图 → sRGB 色域警告. Orange marks colors at risk of clipping in sRGB.
 
-{{development}}
 
 ## Edit individual RGBA channels
 

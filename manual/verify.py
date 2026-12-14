@@ -48,14 +48,16 @@ for folder in [root, root/"en", root/"next", root/"next/en"]:
     commands = json.loads((folder/"operations.json").read_text())["operations"]
     for item in commands:
         assert item["command"] in (folder/"cli.md").read_text()
-    if "next" in folder.relative_to(root).parts:
-        guide = json.loads((folder/"teaching.json").read_text())
-        assert guide["lang"] == ("en" if folder.name == "en" else "zh")
-        assert guide["guide"] == (folder/"teaching.md").read_text()
-        assert guide["example"] == json.loads((folder/"demo.json").read_text())
-        assert "(teaching.json)" in (folder/"llms.txt").read_text()
-    else:
-        assert not (folder/"teaching.json").exists()
+    version = "main" if "next" in folder.relative_to(root).parts else "0.2.0"
+    assert json.loads((folder/"operations.json").read_text())["version"] == version
+    downloads = (folder/"install.html").read_text()
+    for suffix in ("macos-arm64.zip", "windows-x64-setup.exe", "windows-x64.zip"):
+        assert "/releases/download/v0.2.0/Arachne-0.2.0-" + suffix in downloads
+    guide = json.loads((folder/"teaching.json").read_text())
+    assert guide["lang"] == ("en" if folder.name == "en" else "zh")
+    assert guide["guide"] == (folder/"teaching.md").read_text()
+    assert guide["example"] == json.loads((folder/"demo.json").read_text())
+    assert "(teaching.json)" in (folder/"llms.txt").read_text()
     assert {p.stem for p in folder.glob("*.html")} == {p.stem for p in Path("zh").glob("*.md")}
 
 # Verify the published protocol against its pre-run commitment. Native files

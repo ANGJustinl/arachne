@@ -1,8 +1,7 @@
 # AI 教学模式
 
-供智能体执行工作台演示、制作视频和复现操作。需要与 main 匹配的开发版工作台和 CLI。0.1.0 不支持这组命令。[开发版 Markdown](https://avroracl.github.io/arachne/next/teaching.md) · [给 AI 的 JSON](https://avroracl.github.io/arachne/next/teaching.json)
+供智能体执行工作台演示、制作视频和复现操作。请配套使用 0.2.0 工作台和 CLI。0.1.0 不支持这组命令。[Markdown](https://avroracl.github.io/arachne/teaching.md) · [给 AI 的 JSON](https://avroracl.github.io/arachne/teaching.json)
 
-{{development}}
 ## 先选执行方式
 
 - **协作演示**。需要让人看见每一步时，在专用工作台执行 `ui run --teach`。指针、点击反馈、数值渐变和字幕跟随实际操作。它会真实修改工程。
