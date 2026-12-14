@@ -1,6 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$Installer,
-    [Parameter(Mandatory = $true)][string]$PortableExecutable
+    [Parameter(Mandatory = $true, ParameterSetName = 'Portable')][string]$PortableExecutable,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Original')][ValidatePattern('^[a-fA-F0-9]{64}$')][string]$ExecutableSha256,
+    [Parameter(Mandatory = $true, ParameterSetName = 'Original')][ValidatePattern('^[a-fA-F0-9]{40}$')][string]$SourceCommit
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,8 +70,18 @@ function Install-Arachne {
 
 try {
     Install-Arachne
-    if ((Get-FileHash -LiteralPath $executable).Hash -ne (Get-FileHash -LiteralPath $PortableExecutable).Hash) {
+    if ($PortableExecutable) {
+        $ExecutableSha256 = (Get-FileHash -LiteralPath $PortableExecutable -Algorithm SHA256).Hash
+    }
+    if ((Get-FileHash -LiteralPath $executable -Algorithm SHA256).Hash -ne $ExecutableSha256) {
         throw 'The installed executable differs from the verified portable bundle'
+    }
+    if ($SourceCommit) {
+        $build = Get-Content -LiteralPath (Join-Path $app 'resources\build-info.json') -Raw | ConvertFrom-Json
+        if ($build.platform -ne 'windows-x64' -or $build.sourceCommit -ne $SourceCommit -or $build.sourceDirty -ne $false) {
+            throw 'Unexpected installed platform or source revision'
+        }
+        Write-Host "PASS installed $($build.version) from $SourceCommit, build $($build.buildId), executable SHA256 $ExecutableSha256"
     }
     if ((Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation -ne $app) {
         throw 'The Windows uninstall entry points to a different folder'
@@ -158,8 +170,16 @@ try {
     if ($env:ARACHNE_DESKTOP_SCREENSHOTS) {
         $env:ARACHNE_PRODUCTION_SCREENSHOTS = Join-Path $env:ARACHNE_DESKTOP_SCREENSHOTS 'production'
     }
-    node tests/production-workflow-integration.mjs
-    if ($LASTEXITCODE -ne 0) { throw 'The material, drawing and portable export workflow failed' }
+    # The cross-build check has no Windows source build. Run the shared workflow
+    # against the same installed tools and browser that we just exercised.
+    $env:ARACHNE_PAINT_KERNEL = Join-Path $resources 'workspace\workbench\console\arachne_paint.dll'
+    $env:ARACHNE_BROWSER = Join-Path $resources 'runtime\browser\chrome-headless-shell.exe'
+    try {
+        node tests/production-workflow-integration.mjs
+        if ($LASTEXITCODE -ne 0) { throw 'The material, drawing and portable export workflow failed' }
+    } finally {
+        Remove-Item Env:ARACHNE_PAINT_KERNEL, Env:ARACHNE_BROWSER -ErrorAction SilentlyContinue
+    }
 
     $settings = Join-Path $profile 'desktop.json'
     $projectId = (Get-Content -LiteralPath $settings -Raw | ConvertFrom-Json).project

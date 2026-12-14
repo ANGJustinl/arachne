@@ -1,0 +1,69 @@
+name: Verify Mac-built Windows installer
+run-name: Windows installer ${{ inputs.installer_sha256 }}
+on:
+  workflow_dispatch:
+    inputs:
+      transfer:
+        description: One-time encrypted transfer ID (20 hex digits)
+        required: true
+        type: string
+      installer_sha256:
+        description: SHA-256 of the original setup.exe
+        required: true
+        type: string
+      executable_sha256:
+        description: SHA-256 of Arachne.exe inside the matching portable ZIP
+        required: true
+        type: string
+      source_commit:
+        description: Commit recorded in the Mac-built package
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  accept:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: workbench/console
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Retrieve and authenticate original installer
+        env:
+          TRANSFER_ID: ${{ inputs.transfer }}
+          TRANSFER_DATA: ${{ secrets[format('ARACHNE_WIN_QA_{0}', inputs.transfer)] }}
+          INSTALLER_HASH: ${{ inputs.installer_sha256 }}
+        run: node scripts/receive-windows-installer.mjs
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install test dependencies
+        run: |
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          python -m pip install -r requirements.txt
+      - name: Install, exercise, reinstall and remove the original package
+        env:
+          INSTALLER_HASH: ${{ inputs.installer_sha256 }}
+          EXE_HASH: ${{ inputs.executable_sha256 }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'arachne-original-setup.exe'
+          $actual = (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash
+          if ($actual -ne $env:INSTALLER_HASH) { throw 'Installer checksum mismatch' }
+          Write-Host "Original installer SHA256 $actual"
+          ./tests/windows-installer-integration.ps1 -Installer $setup -ExecutableSha256 $env:EXE_HASH -SourceCommit $env:SOURCE_COMMIT
+          if ($LASTEXITCODE -ne 0) { throw 'Windows acceptance failed' }
+          "Passed Windows installation, desktop, CLI, production workflow, reinstall and uninstall. SHA256 $actual" >> $env:GITHUB_STEP_SUMMARY
+      - name: Discard installer
+        if: always()
+        run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'arachne-original-setup.exe') -ErrorAction SilentlyContinue
