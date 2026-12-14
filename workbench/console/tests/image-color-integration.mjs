@@ -81,7 +81,7 @@ try{
   const enterNumber=async (label,value,action='Enter')=>{
     const field=properties.locator('input[aria-label="'+label+'"]').locator('..');
     await field.dblclick();
-    const entry=field.getByRole('spinbutton',{name:'输入数值'});
+    const entry=field.getByLabel('输入数值',{exact:true});
     await entry.fill(String(value));await entry.press(action);
   };
   async function exportImage(name,outputSpace){

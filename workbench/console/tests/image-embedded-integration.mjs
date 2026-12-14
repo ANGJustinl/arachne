@@ -80,7 +80,7 @@ try{
     await row(id).click();
     for(const [name,value] of [['缩放',scale],['位置 X',x],['位置 Y',y]]){
       const input=props.getByLabel(name,{exact:true});await input.dblclick();
-      const field=props.getByRole('spinbutton',{name:'输入数值',exact:true});await field.fill(String(value));await field.press('Enter');
+      const field=props.getByLabel('输入数值',{exact:true});await field.fill(String(value));await field.press('Enter');
       await saved(name+' '+value);
     }
   }

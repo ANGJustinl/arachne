@@ -388,7 +388,7 @@ assert np.count_nonzero((number[:,:,3]>0)&(number[:,:,3]<150))>500
   async function toneField(label,n,action='Enter'){
     const field=props.locator('input[aria-label="'+label+'"]').locator('..');
     await field.dblclick();
-    const editor=field.getByRole('spinbutton',{name:'输入数值'});
+    const editor=field.getByLabel('输入数值',{exact:true});
     await editor.fill(String(n));await editor.press(action);
     if(action==='Enter')await saved('设置'+label);
   }

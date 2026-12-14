@@ -125,7 +125,7 @@ try{
   async function size(value){
     const field=editor.locator('input[aria-label="像素半径"]').locator('..');
     await field.dblclick();
-    const input=field.getByRole('spinbutton',{name:'输入数值'});
+    const input=field.getByLabel('输入数值',{exact:true});
     await input.fill(String(value));await input.press('Enter');
   }
   const point=async ([x,y])=>{const box=await canvas.boundingBox();return [box.x+x*box.width,box.y+y*box.height];};
@@ -223,7 +223,7 @@ assert np.array_equal(before[:,:,3],after[:,:,3])
   await saved('选取蓝色油漆');
   const hue=props.locator('input[aria-label="色相"]').locator('..');
   await hue.dblclick();
-  const number=hue.getByRole('spinbutton',{name:'输入数值'});
+  const number=hue.getByLabel('输入数值',{exact:true});
   await number.fill('-80');await number.press('Enter');
   await saved('局部蓝色转向青绿');
   const livery=await png('livery-4k');

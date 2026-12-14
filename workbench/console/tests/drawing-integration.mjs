@@ -250,7 +250,7 @@ try{
   assert.equal(await brightness.inputValue(),'0');
   assert.equal((await api(projectRoute)).revision,adjustmentCreated.revision);
   await field.dblclick();
-  const entry=field.getByRole('spinbutton',{name:'输入数值'});
+  const entry=field.getByLabel('输入数值',{exact:true});
   await entry.fill('40');
   await entry.press('Enter');
   const adjusted=await until(async()=>{
@@ -304,7 +304,7 @@ try{
   async function setBrushOption(label,value,control=option(label)){
     const wrapper=control.locator('..');
     await wrapper.dblclick();
-    const entry=wrapper.getByRole('spinbutton',{name:'输入数值'});
+    const entry=wrapper.getByLabel('输入数值',{exact:true});
     await entry.fill(String(value));
     await entry.press('Enter');
     assert.equal(Number(await control.inputValue()),value);
@@ -575,7 +575,7 @@ try{
   await until(()=>curveOutput.isEnabled(),'重绘后仍选中红色控制点');
   const curveOutputField=curveOutput.locator('..');
   await curveOutputField.dblclick();
-  const curveEntry=curveOutputField.getByRole('spinbutton',{name:'输入数值'});
+  const curveEntry=curveOutputField.getByLabel('输入数值',{exact:true});
   await curveEntry.fill('152');
   await curveEntry.press('Enter');
   const preciseCurve=await until(async()=>{
@@ -627,7 +627,7 @@ try{
   const blurValue=blurRadius.locator('..');
   await blurRadius.waitFor();
   await blurValue.dblclick();
-  const blurEntry=blurValue.getByRole('spinbutton',{name:'输入数值'});
+  const blurEntry=blurValue.getByLabel('输入数值',{exact:true});
   await blurEntry.fill('64');
   await blurEntry.press('Enter');
   const filterLayer=current=>current.paint.imageDocuments[blurDoc].layers[1];
@@ -684,7 +684,7 @@ try{
     const control=page.locator('input.workspace-number-input[aria-label="'+label+'"]'),field=control.locator('..');
     await until(()=>control.isEnabled(),label+' 可修改');
     await field.dblclick();
-    const entry=field.getByRole('spinbutton',{name:'输入数值'});
+    const entry=field.getByLabel('输入数值',{exact:true});
     await entry.fill(String(value));
     await entry.press('Enter');
   }

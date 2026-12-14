@@ -85,7 +85,7 @@ try{
   const setTolerance=async value=>{
     const box=editor.locator('input[aria-label="魔棒容差"]').locator('..');
     await box.dblclick();
-    const input=box.getByRole('spinbutton',{name:'输入数值'});
+    const input=box.getByLabel('输入数值',{exact:true});
     await input.fill(String(value));await input.press('Enter');
   };
   await setTolerance(0);
@@ -137,7 +137,7 @@ try{
   const refine=editor.getByRole('dialog',{name:'修改选区',exact:true});
   const radius=refine.locator('input[aria-label="修改半径"]').locator('..');
   await radius.dblclick();
-  const entry=radius.getByRole('spinbutton',{name:'输入数值'});
+  const entry=radius.getByLabel('输入数值',{exact:true});
   await entry.fill('24');await entry.press('Enter');
   const expanded=await select(()=>refine.getByRole('button',{name:'扩展',exact:true}).click());
   assert.equal(Math.round((alpha.rect[0]-expanded.rect[0])*4096),24);
@@ -214,7 +214,7 @@ assert 128 in b and 255 in b
   await editor.getByRole('button',{name:'变换选区边界',exact:true}).click();
   const xField=editor.locator('input[data-transform-field="x"]').locator('..');
   await xField.dblclick();
-  const xEntry=xField.getByRole('spinbutton',{name:'输入数值'});
+  const xEntry=xField.getByLabel('输入数值',{exact:true});
   await xEntry.fill('256');await xEntry.press('Enter');
   await stage.focus();
   const reshaped=await select(()=>page.keyboard.press('Enter'));
@@ -223,7 +223,7 @@ assert 128 in b and 255 in b
   for(const [field,value] of [['sx','125'],['angle','17.3']]){
     const control=editor.locator(`input[data-transform-field="${field}"]`).locator('..');
     await control.dblclick();
-    const entry=control.getByRole('spinbutton',{name:'输入数值'});
+    const entry=control.getByLabel('输入数值',{exact:true});
     await entry.fill(value);await entry.press('Enter');
   }
   await stage.focus();
@@ -350,8 +350,8 @@ assert at(.9,.9)==(0,0,0,0),at(.9,.9)
   await page.getByRole('option',{name:'当前层',exact:true}).click();
   const fuzziness=editor.locator('input[aria-label="颜色范围模糊度"]').locator('..');
   await fuzziness.dblclick();
-  await fuzziness.getByRole('spinbutton',{name:'输入数值'}).fill('48');
-  await fuzziness.getByRole('spinbutton',{name:'输入数值'}).press('Enter');
+  await fuzziness.getByLabel('输入数值',{exact:true}).fill('48');
+  await fuzziness.getByLabel('输入数值',{exact:true}).press('Enter');
   const orange=await select(()=>click([.16,.16]));
   assert.equal(orange.rect[2],.75);
   const swatchClick=async (point,modifier)=>{

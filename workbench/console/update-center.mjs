@@ -8,12 +8,12 @@ const defaults={channel:'stable',mode:'manual',locked:false,mirror:'',backup:''}
 const empty={version:APP_VERSION,enabled:false,settings:defaults,phase:'idle',history:[]};
 const option=s=>Object.fromEntries(Object.keys(defaults).map(k=>[k,s[k]??defaults[k]]));
 export function updateCenter({host,dir,root,version=APP_VERSION,locate=discover,transfer=stage}){
-  let job=null,offer=null,progress={phase:'idle'},mutating=false;
-  const save=s=>atomic(stateFile(dir),s);
+  let job=null,offer=null,progress={phase:'idle'},mutating=false,revision=0;
+  const save=async s=>{await atomic(stateFile(dir),s);revision++;};
   const slots=path.join(dir,'slots');
 
   async function status(){
-    const s=await state(dir),history=[];
+    const snapshot=revision,s=await state(dir),history=[];
     for(const id of ['base',...await fs.readdir(slots).catch(()=>[])]){
       if(id!=='base'&&!uuid.test(id)||id===s.active)continue;
       try{const {version,notes,channel}=await slotInfo(dir,host,id);history.push({id,version,notes,channel});}catch{/* unusable; never offer untrusted slots */}
@@ -21,13 +21,16 @@ export function updateCenter({host,dir,root,version=APP_VERSION,locate=discover,
     const previous=history.find(item=>item.id===s.previous);
     const current=s.active!=='base'?await slotInfo(dir,host,s.active).catch(()=>null):null;
     const pending=history.find(item=>item.id===s.pending);
+    // A concurrent commit can finish while enumerating history. Never pair
+    // an old pending slot with the new idle state.
+    if(snapshot!==revision)return status();
     return {version,enabled:true,settings:option(s),problem:s.problem,history,previous,pending,current,
       checked:s.checked,busy:!!job,...progress,offer:offer?.summary};
   }
   function start(work){
     const controller=new AbortController();
     job=controller;progress={phase:'check'};
-    void work(controller.signal).then(()=>{progress={phase:'idle'};}).catch(e=>{
+    return work(controller.signal).then(()=>{progress={phase:'idle'};}).catch(e=>{
       progress={phase:controller.signal.aborted?'paused':'error',message:controller.signal.aborted?'下载已暂停，可继续':e.message};
     }).finally(()=>{job=null;});
   }
@@ -45,6 +48,8 @@ export function updateCenter({host,dir,root,version=APP_VERSION,locate=discover,
     signal.throwIfAborted();
     const current=await state(dir);allowed(current,m);
     ensure(current.active===s.active&&current.channel===s.channel,'版本或渠道已变化');
+    signal.throwIfAborted();
+    current.checked=s.checked;
     current.pending=m.buildId;delete current.problem;await save(current);offer=null;
   }
   async function check(s,signal,automatic){
@@ -52,9 +57,21 @@ export function updateCenter({host,dir,root,version=APP_VERSION,locate=discover,
     const found=await locate(host,option(s),signal),{m}=found;
     const newer=compare(m.version,version)>0;
     const bytes=newer?(await plan(root,m,signal)).bytes:0;
+    signal.throwIfAborted();
     offer={...found,summary:{version:m.version,notes:m.notes,bytes,total:m.length,newer}};
-    s.checked=Date.now();await save(s);
-    if(automatic&&newer&&s.mode==='auto'&&!s.locked)await prepare(s,offer,signal);
+    s.checked=Date.now();
+    if(automatic&&newer&&s.mode==='auto'&&!s.locked){
+      // Commit the daily check together with the pending slot. An interrupted
+      // download can resume on the next timer tick, except after a user pause.
+      try{await prepare(s,offer,signal);}
+      catch(error){
+        if(signal.aborted){
+          const current=await state(dir);
+          if(!current.pending)await save({...current,checked:s.checked});
+        }
+        throw error;
+      }
+    }else await save(s);
   }
   async function action(input,upload){
     if(input.action==='pause'){job?.abort();return;}
@@ -111,9 +128,10 @@ export function updateCenter({host,dir,root,version=APP_VERSION,locate=discover,
     }finally{mutating=false;}
   }
   async function auto(){
-    const s=await state(dir);
-    if(!job&&!mutating&&!s.pending&&!s.trial&&!s.locked&&['check','auto'].includes(s.mode)&&(!s.checked||Date.now()-s.checked>=86400000))
-      start(signal=>check(s,signal,true));
+    if(job||mutating)return;
+    const snapshot=revision,s=await state(dir);
+    if(snapshot===revision&&!job&&!mutating&&!s.pending&&!s.trial&&!s.locked&&['check','auto'].includes(s.mode)&&(!s.checked||Date.now()-s.checked>=86400000))
+      return start(signal=>check(s,signal,true));
   }
   return {status,action,auto,stop:()=>job?.abort()};
 }

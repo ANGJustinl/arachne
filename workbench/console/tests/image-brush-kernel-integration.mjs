@@ -203,7 +203,7 @@ async function run(){
   }
   async function numeric(scope,label,value){
     await scope.locator('input[aria-label="'+label+'"]').locator('..').dblclick();
-    const number=scope.getByRole('spinbutton',{name:'输入数值'});
+    const number=scope.getByLabel('输入数值',{exact:true});
     await number.fill(String(value));await number.press('Enter');
   }
   async function nextRevision(action,{detail=true}={}){

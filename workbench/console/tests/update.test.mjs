@@ -107,11 +107,84 @@ test('automatic policy, rollback after launch error, no unattended downgrade',as
   const service=make('0.2.0');
   await service.action({action:'configure',channel:'stable',mode:'auto',mirror:'',backup:'',locked:false});
   await service.auto();
-  while((await service.status()).busy)await delay(5);
-  assert.equal((await boot(dir,host,'select')).buildId,m.buildId);
+  const result=await service.status();
+  assert.equal(result.busy,false);
+  assert.equal(result.pending?.id,m.buildId,result.message);
+  const selected=await boot(dir,host,'select');
+  assert.equal(selected?.buildId,m.buildId,(await state(dir)).problem);
   assert.equal(await boot(dir,host,'reject'),null);
   assert.equal((await state(dir)).active,'base');
   const newer=make('0.3.0');
   await newer.action({action:'configure',channel:'stable',mode:'manual',mirror:'',backup:'',locked:false});
   await assert.rejects(newer.action({action:'offline'},f=>fs.copyFile(archive,f)),/降级/);
+});
+
+test('automatic staging survives brief locks on slot and pending state',async t=>{
+  await using tmp=await createTestRun('locks-');
+  const dir=tmp.path,{host,m,root,archive}=await fixture(dir);
+  const service=updateCenter({host,root,dir,locate:async()=>({m,offline:archive})});
+  await service.action({action:'configure',channel:'stable',mode:'auto',mirror:'',backup:'',locked:false});
+  const rename=fs.rename,locks=new Map([[path.join(dir,'slots',m.buildId),'EBUSY'],[stateFile(dir),'EPERM']]);
+  t.mock.method(fs,'rename',async(from,to)=>{
+    if(locks.has(to)&&(to!==stateFile(dir)||JSON.parse(await fs.readFile(from,'utf8')).pending)){
+      const code=locks.get(to);
+      locks.delete(to);
+      throw Object.assign(Error('temporary lock: '+code),{code});
+    }
+    return rename(from,to);
+  });
+  await service.auto();
+  const result=await service.status();
+  assert.equal(result.pending?.id,m.buildId,result.message);
+  assert.equal(locks.size,0);
+  assert.equal((await boot(dir,host,'select'))?.buildId,m.buildId);
+});
+
+test('failed automatic preparation reports the error and permits a retry',async()=>{
+  await using tmp=await createTestRun('retry-');
+  const dir=tmp.path,{host,m,root,archive}=await fixture(dir);
+  let attempts=0;
+  const service=updateCenter({host,root,dir,locate:async()=>({m,offline:archive}),
+    transfer:async args=>{if(++attempts===1)throw Error('network interrupted');await stage(args);}});
+  await service.action({action:'configure',channel:'stable',mode:'auto',mirror:'',backup:'',locked:false});
+  await service.auto();
+  const result=await service.status();
+  assert.equal(result.phase,'error');
+  assert.equal(result.message,'network interrupted');
+  assert.equal(result.pending,undefined);
+  assert.equal(await boot(dir,host,'select'),null);
+  await service.auto();
+  assert.equal((await service.status()).pending?.id,m.buildId);
+});
+
+test('status crossing a completed commit never reports idle with a stale slot',async t=>{
+  await using tmp=await createTestRun('snapshot-');
+  const dir=tmp.path,{host,m,root,archive}=await fixture(dir);
+  const service=updateCenter({host,root,dir,locate:async()=>({m,offline:archive})});
+  await service.action({action:'configure',channel:'stable',mode:'auto',mirror:'',backup:'',locked:false});
+  const reading=Promise.withResolvers(),resume=Promise.withResolvers(),readdir=fs.readdir;
+  t.mock.method(fs,'readdir',async(folder,...args)=>{
+    if(folder===path.join(dir,'slots')){
+      reading.resolve();
+      await resume.promise;
+    }
+    return readdir(folder,...args);
+  });
+  const snapshot=service.status();
+  await reading.promise;
+  try{await service.auto();}finally{resume.resolve();}
+  const result=await snapshot;
+  assert.equal(result.busy,false);
+  assert.equal(result.pending?.id,m.buildId,result.message);
+});
+
+test('a failed state replacement keeps the previous state and removes scratch files',async t=>{
+  await using tmp=await createTestRun('atomic-');
+  const dir=tmp.path,file=stateFile(dir);
+  await atomic(file,{active:'base',locked:true});
+  const rename=t.mock.method(fs,'rename',async()=>{throw Object.assign(Error('disk full'),{code:'ENOSPC'});});
+  await assert.rejects(atomic(file,{active:'base',locked:false}),{code:'ENOSPC'});
+  assert.equal(rename.mock.callCount(),1);
+  assert.equal((await state(dir)).locked,true);
+  assert.deepEqual(await fs.readdir(dir),['state.json']);
 });

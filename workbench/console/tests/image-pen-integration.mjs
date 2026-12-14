@@ -181,7 +181,7 @@ with Image.open(sys.argv[1]) as pixels:
   async function edgeAmount(value){
     const field=editor.locator('input[aria-label="边缘位移"]').locator('..');
     await field.dblclick();
-    const entry=field.getByRole('spinbutton',{name:'输入数值'});
+    const entry=field.getByLabel('输入数值',{exact:true});
     await entry.fill(String(value));await entry.press('Enter');
   }
   await edgeAmount(16);

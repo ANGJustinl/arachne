@@ -64,5 +64,6 @@ node tests/update-desktop-integration.mjs "$RESOURCES" "$NEW_PACKAGE" "$BROKEN_T
 [候选工作流](../.github/workflows/desktop-updates.yml) 在主分支及 PR 执行两平台回归。以下流程由维护者单独批准。
 
 1. 配置 desktop-signing 环境并设置必需审核人。将 Ed25519 公钥 PEM 放入变量 ARACHNE_UPDATE_PUBLIC_KEY，PKCS#8 PEM 私钥放入秘密 ARACHNE_UPDATE_PRIVATE_KEY。私钥不入仓库、不进入构建步骤。密钥泄露需停止发布并通过可信渠道重新安装换钥的宿主。
-2. 审核 main 的提交、版本和日志，手动启动工作流并勾选 prepare。构建、签名后产生仅供审核的 Actions 附件，保留 7 天。工作流无发布写权限。
-3. 核对构建提交、公钥、两个平台的启动、离线包、增量请求、回滚、系统签名和工程回归。正式发布另行人工确认后才可建 v<版本> 标签并附上安装包、校验文件、索引和更新包。预览版必须标记为预发布。若未批准，停止在候选阶段。
+2. 将独立的 RSA 审核证书（X.509 PEM）存入环境变量 ARACHNE_REVIEW_CERT。解密私钥仅由审核人在本机保管。审核 main 的提交、版本和日志，手动启动工作流并勾选 prepare。双平台验证通过后在 GitHub 审批签名任务。公开仓库的 Actions 附件仅含加密的 .cms 文件，保留 7 天。工作流无发布写权限。
+3. 先用工作流加密步骤日志中的 SHA-256 核对每个 .cms 文件，再用 OpenSSL CMS 解密。命令示例为 `openssl cms -decrypt -binary -inform DER -in 文件.zip.cms -inkey /dev/stdin -out 文件.zip`，从钥匙串通过标准输入提供审核私钥。解密后仍须核对压缩包和安装程序的 .sha256。
+4. 核对构建提交、公钥、两个平台的启动、离线包、增量请求、回滚、系统签名和工程回归。正式发布另行人工确认后才可建 v<版本> 标签并附上安装包、校验文件、索引和更新包。预览版必须标记为预发布。若未批准，停止在候选阶段。

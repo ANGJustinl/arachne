@@ -296,7 +296,7 @@ try{
   await ink(page,editor(),'#f36c28');
   const radius=editor().locator('input.workspace-number-input[aria-label="像素半径"]').locator('..');
   await radius.dblclick();
-  const entry=radius.getByRole('spinbutton',{name:'输入数值'});
+  const entry=radius.getByLabel('输入数值',{exact:true});
   await entry.fill('180');await entry.press('Enter');
   const addMask=panel().getByRole('button',{name:'添加蒙版',exact:true});
   const writes=[];
@@ -422,7 +422,7 @@ try{
   await page.locator('#delivery-preview-button').click();
   await page.locator('#approved').check({timeout:120000});
   await page.locator('#export-textures').click();
-  const archiveLink=page.getByRole('link',{name:new RegExp('工程与贴图 ZIP · r'+linked.revision)});
+  const archiveLink=page.locator('#downloads a[download="Arachne-r'+linked.revision+'-textures.zip"]');
   await archiveLink.waitFor({timeout:120000});
   const zip=path.join(data,'青灰合金 - 工程与贴图.zip');
   const [download]=await Promise.all([page.waitForEvent('download'),archiveLink.click()]);await download.saveAs(zip);

@@ -70,6 +70,23 @@ jobs:
           ARACHNE_UPDATE_PUBLIC_KEY: ${{ vars.ARACHNE_UPDATE_PUBLIC_KEY }}
           ARACHNE_PACKAGE_OUTPUT_DIR: ${{ runner.temp }}/candidate
         run: node scripts/package-candidate.mjs build
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ARACHNE_PACKAGE_OUTPUT_DIR: ${{ runner.temp }}/candidate
+        run: |
+          $compiler = Get-Command makensis -ErrorAction SilentlyContinue
+          if ($compiler) { $env:ARACHNE_MAKENSIS = $compiler.Source }
+          else {
+            $env:ARACHNE_MAKENSIS = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+            if (!(Test-Path -LiteralPath $env:ARACHNE_MAKENSIS)) {
+              choco install nsis --no-progress -y
+              if ($LASTEXITCODE -ne 0) { throw 'Unable to install NSIS' }
+            }
+          }
+          npm run package:win:installer
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to build the Windows installer' }
       - name: Sign seekable package and file index
         env:
           ARACHNE_UPDATE_PRIVATE_KEY: ${{ secrets.ARACHNE_UPDATE_PRIVATE_KEY }}
@@ -77,13 +94,14 @@ jobs:
           UPDATE_CHANNEL: ${{ inputs.channel }}
           UPDATE_NOTES: ${{ inputs.notes }}
         run: node scripts/package-candidate.mjs sign
+      - name: Encrypt review files for the maintainer
+        env:
+          ARACHNE_REVIEW_CERT: ${{ vars.ARACHNE_REVIEW_CERT }}
+          ARACHNE_PACKAGE_OUTPUT_DIR: ${{ runner.temp }}/candidate
+        run: node scripts/package-candidate.mjs seal
       - uses: actions/upload-artifact@v6
         with:
           name: review-${{ matrix.os }}-${{ inputs.channel }}
           retention-days: 7
           if-no-files-found: error
-          path: |
-            ${{ runner.temp }}/candidate/*.zip
-            ${{ runner.temp }}/candidate/*.sha256
-            ${{ runner.temp }}/candidate/*.arcupdate
-            ${{ runner.temp }}/candidate/*.json
+          path: ${{ runner.temp }}/candidate/*.cms

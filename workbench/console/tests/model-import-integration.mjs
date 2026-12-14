@@ -1719,7 +1719,7 @@ assert im.getextrema()[3]==(0,255)`,pngPath]);
   assert.equal(delivery.blendUrl,undefined);
   assert.equal(delivery.texturePreset,'unreal-orm');
   const zip=path.join(data,'delivery.zip');
-  const [archive]=await Promise.all([page.waitForEvent('download'),page.getByRole('link',{name:'交付 ZIP · r'+doc.revision}).click()]);
+  const [archive]=await Promise.all([page.waitForEvent('download'),page.locator('#downloads a[download="Arachne-r'+doc.revision+'.zip"]').click()]);
   await archive.saveAs(zip);
   execFileSync(pythonExecutable(),['-c',[
     'import hashlib, io, json, sys, zipfile',

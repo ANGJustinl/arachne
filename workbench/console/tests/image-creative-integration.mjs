@@ -184,7 +184,7 @@ tip.filter(ImageFilter.GaussianBlur(3)).save(sys.argv[2])`,markFile,path.join(da
   await properties.locator('summary').filter({hasText:/^边缘去杂色$/}).click();
   const strength=properties.locator('input[aria-label="去杂色强度"]').locator('..');
   await strength.dblclick();
-  const value=strength.getByRole('spinbutton',{name:'输入数值'});
+  const value=strength.getByLabel('输入数值',{exact:true});
   await value.fill('80');await value.press('Enter');await saved('保存边缘去杂色');
   assert.equal(layer(logo).edgeDecontaminate.amount,.8);
   const cleanedEdge=await exportPng('cleaned-edge');

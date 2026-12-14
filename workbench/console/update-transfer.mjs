@@ -5,7 +5,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {promisify} from 'node:util';
 import {gunzip} from 'node:zlib';
-import {asset,decode,maxIndex,ensure,verified,checkTree,sha,atomic,state,readJson} from './update-format.mjs';
+import {asset,decode,maxIndex,ensure,verified,checkTree,sha,atomic,renameUpdate,state,readJson} from './update-format.mjs';
 
 const unzip=promisify(gunzip);
 const github='https://github.com/AvroraCL/arachne/releases';
@@ -181,11 +181,11 @@ export async function stage({dir,root,m,urls,offline,signal,progress,fetcher=req
       const s=await state(dir);
       ensure(![s.active,s.previous,s.pending,s.trial,process.env.ARACHNE_BUILD_ID].includes(m.buildId),'不能覆盖受保护的版本');
       const quarantine=path.join(slots,'.stage-'+randomUUID());
-      await fs.rename(slot,quarantine);
-      try{await fs.rename(temp,slot);}
-      catch(error){await fs.rename(quarantine,slot);throw error;}
+      await renameUpdate(slot,quarantine);
+      try{await renameUpdate(temp,slot);}
+      catch(error){await renameUpdate(quarantine,slot);throw error;}
       await fs.rm(quarantine,{recursive:true,force:true}).catch(()=>{});
-    }else await fs.rename(temp,slot);
+    }else await renameUpdate(temp,slot);
     await fs.rm(cache,{recursive:true,force:true}).catch(()=>{});
   }finally{await fs.rm(temp,{recursive:true,force:true});}
 }

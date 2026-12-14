@@ -1171,7 +1171,7 @@ image.save(sys.stdout.buffer,format='PNG')
   for(const [control,value] of [[angle,'30'],[scale,'125']]){
     const field=control.locator('..');
     await field.dblclick();
-    const entry=field.getByRole('spinbutton',{name:'输入数值'});
+    const entry=field.getByLabel('输入数值',{exact:true});
     await entry.fill(value);await entry.press('Enter');
   }
   await transformOptions.getByRole('button',{name:'应用',exact:true}).click();
@@ -1227,7 +1227,7 @@ image.save(sys.stdout.buffer,format='PNG')
   await canvas.focus();await page.keyboard.press('v');
   await editor.getByRole('button',{name:'联合变换',exact:true}).click();
   await angle.locator('..').dblclick();
-  const angleEntry=angle.locator('..').getByRole('spinbutton',{name:'输入数值'});
+  const angleEntry=angle.locator('..').getByLabel('输入数值',{exact:true});
   await angleEntry.fill('60');await angleEntry.press('Enter');
   await editor.locator('.document-image-stage').focus();
   await page.keyboard.press('Escape');
@@ -1416,7 +1416,7 @@ assert second[y-2:y+3,x-2:x+3].all() and not first[y,x],(x,y,b)
   async function setMaskValue(label,value){
     const control=properties.locator('input[aria-label="'+label+'"]').locator('..');
     await control.dblclick();
-    const entry=control.getByRole('spinbutton',{name:'输入数值'});
+    const entry=control.getByLabel('输入数值',{exact:true});
     await entry.fill(String(value));await entry.press('Enter');
     await waitRevision('保存蒙版'+label);
   }
@@ -1487,7 +1487,7 @@ with Image.open(sys.argv[1]) as before, Image.open(sys.argv[2]) as after:
   const beforeBoundary=await api(route);
   const boundary=editor.locator('input[data-transform-field="angle"]').locator('..');
   await boundary.dblclick();
-  const boundaryAngle=boundary.getByRole('spinbutton',{name:'输入数值'});
+  const boundaryAngle=boundary.getByLabel('输入数值',{exact:true});
   await boundaryAngle.fill('90');await boundaryAngle.press('Enter');
   await stage.focus();await page.keyboard.press('Enter');
   assert.equal((await api(route)).revision,beforeBoundary.revision);

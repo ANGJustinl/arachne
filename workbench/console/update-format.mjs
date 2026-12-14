@@ -4,6 +4,7 @@ import {createHash,createPublicKey,verify,randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 
 export const channels=['stable','preview'], maxIndex=12*1024**2, maxPackage=1536*1024**2;
 export const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -11,11 +12,27 @@ export const asset=(channel,platform)=>'arachne-'+channel+'-'+platform;
 export const sha=data=>createHash('sha256').update(data).digest('hex');
 export const readJson=async file=>JSON.parse(await fs.readFile(file,'utf8'));
 export function ensure(ok,msg='更新清单无效'){if(!ok)throw Error(msg);}
+// Windows scanners can briefly hold the old state or a newly verified file.
+// Retry only the same atomic rename. Never unlink the live destination.
+export async function renameUpdate(from,to){
+  for(let attempt=0;;attempt++){
+    try{return await fs.rename(from,to);}
+    catch(error){
+      if(attempt>=5||!['EBUSY','EPERM','EACCES'].includes(error.code))throw error;
+      await delay(25*2**attempt);
+    }
+  }
+}
 export async function atomic(file,value){
   await fs.mkdir(path.dirname(file),{recursive:true,mode:0o700});
   const tmp=file+'.'+randomUUID()+'.tmp';
-  await fs.writeFile(tmp,JSON.stringify(value),{flag:'wx',flush:true,mode:0o600});
-  await fs.rename(tmp,file);
+  try{
+    await fs.writeFile(tmp,JSON.stringify(value),{flag:'wx',flush:true,mode:0o600});
+    await renameUpdate(tmp,file);
+  }catch(error){
+    if(error.code!=='EEXIST')await fs.rm(tmp,{force:true}).catch(()=>{});
+    throw error;
+  }
 }
 export function compare(a,b){
   const parse=v=>{
