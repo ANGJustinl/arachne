@@ -401,8 +401,15 @@ export function registerAnimation(registry,bridge){
   for(const [name,mount] of [['timeline',timeline],['motion',inspector]])registry.register(name,ctx=>{
     if(name==='motion'&&ctx.workspaceName==='animation'&&bridge.film?.active)
       return bridge.film.mount(ctx,name);
-    if(!session||session.disposed)session=createSession(ctx.project,bridge.animationViewport,ctx.error);
+    if(!session||session.disposed){
+      session=createSession(ctx.project,bridge.animationViewport,ctx.error);
+      const source=bridge.film?.editingScene?bridge.film.current?.sourceFrame:undefined;
+      const created=session;
+      if(source!==undefined)queueMicrotask(()=>{if(!created.disposed)created.seek(source);});
+    }
     const s=session,update=mount(ctx,s),detach=s.attach(reason=>{update(reason);updateJoint();});
+    if(name==='timeline'&&ctx.workspaceName==='animation'&&bridge.film?.editingScene)
+      ctx.tools.append(button('返回视频序列',()=>{if(!s.exporting)bridge.film.toggle();}));
     update('all');
     return {kind:name,sync:s.sync,isEditing:()=>s.exporting,dispose(){update.dispose?.();detach();updateJoint();}};
   });

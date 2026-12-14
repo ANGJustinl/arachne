@@ -20,6 +20,23 @@ export function keyed(clip,target,key,parent){
   return next;
 }
 
+export function resolveMotion(clip,paint){
+  return {...clip,markers:(clip.markers||[]).map(m=>{
+    const camera=paint?.renderBookmarks?.find(b=>b.id===m.bookmark)?.camera;
+    return camera?{...m,camera:packCamera(camera)}:m;
+  })};
+}
+export function animationPaintRequest(d,size,operations){
+  return JSON.stringify({revision:d.revision,textureSet:d.textureSetName,animationOpacity:operations,format:'pbr8',uvGuide:true,resolution:size});
+}
+export async function readAnimationPaint(id,body,size,signal){
+  const response=await fetch('/api/projects/'+id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
+  if(!response.ok)throw Error((await response.json()).error||'无法更新图层动画');
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  if(bytes.length!==size*size*15)throw Error('材质修订已变化，请重新预览');
+  return bytes;
+}
+
 export function createSession(project,getView,error){
   let bindingEdit=false;
   let frame=1,clip=blankClip(),current={kind:'camera',target:'view'},draft=null;
@@ -79,10 +96,7 @@ export function createSession(project,getView,error){
   }
   function sample(step=1,end=clip.end){
     draft=null;rest=null;posePreview=null;
-    resolved??={...clip,markers:(clip.markers||[]).map(m=>{
-      const camera=doc()?.paint.renderBookmarks?.find(b=>b.id===m.bookmark)?.camera;
-      return camera?{...m,camera:packCamera(camera)}:m;
-    })};
+    resolved??=resolveMotion(clip,doc()?.paint);
     if(!clip.tracks.length&&!clip.markers?.length&&!clip.bones?.length)pose=[];
     else if(batch&&frame>=batch.start&&(frame-batch.start)%batch.step===0&&(frame-batch.start)/batch.step<batch.data.length)
       pose=batch.data[(frame-batch.start)/batch.step];
@@ -151,15 +165,12 @@ export function createSession(project,getView,error){
     if(!operations.length){paintKey='';view.setAnimationPaint(null);return;}
     const size=exporting?512:256;
 
-    const body=JSON.stringify({revision:d.revision,textureSet:d.textureSetName,animationOpacity:operations,format:'pbr8',uvGuide:true,resolution:size});
+    const body=animationPaintRequest(d,size,operations);
     try{
       if(paintKey===body)return;
       controller=new AbortController();
-      const response=await fetch('/api/projects/'+d.id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:controller.signal});
-      if(!response.ok)throw Error((await response.json()).error||'无法更新图层动画');
-      const bytes=new Uint8Array(await response.arrayBuffer());
+      const bytes=await readAnimationPaint(d.id,body,size,controller.signal);
       if(token!==generation||disposed)return;
-      if(bytes.length!==size*size*15)throw Error('材质修订已变化，请重新预览');
       view.setAnimationPaint(bytes,size);paintKey=body;
     }catch(e){if(e.name!=='AbortError')throw e;}
   }

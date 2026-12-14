@@ -433,8 +433,12 @@ const server=http.createServer(async(req,res)=>{
       if(req.method==='GET'&&parts.length===5){
         file(res,compositionFile(id,operation));return;
       }
-      if(req.method==='POST'&&parts.length===4&&/^\d+$/.test(url.searchParams.get('revision'))){
-        send(res,200,await saveComposition(req,id,Number(url.searchParams.get('revision')),body));return;
+      const shotsOnly=parts.length===5&&operation==='shots'&&req.headers['content-type']?.startsWith('application/json');
+      if(req.method==='POST'&&(parts.length===4||shotsOnly)&&/^\d+$/.test(url.searchParams.get('revision'))){
+        const revision=Number(url.searchParams.get('revision'));
+        const result=await saveComposition(req,id,revision,body,shotsOnly);
+        notifyCli(req,id,'composition',{revision},result);
+        send(res,200,result);return;
       }
       send(res,400,{error:'动画合成请求无效'});return;
     }

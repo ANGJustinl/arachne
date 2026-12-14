@@ -1,5 +1,6 @@
 //! Shell entry point. Ownership and project transactions are shared with the GUI.
 mod animation_cli;
+mod composition_cli;
 mod archive_parts;
 mod check;
 mod coatings;
@@ -52,6 +53,7 @@ const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，�
     已有独立基准时可单独验收。--count 和 --text 可重复。
   project save --project ID --output result.arcd
   ui guide --json  读取 AI 教学模式说明和示例。ui connect --project ID --json 获取一次性协作链接
+  composition --project ID [--shots shots.json --if-revision N] --json  读取视频序列或替换三维镜头
   animation --project ID [--frame 24 | --from clip.json] --json
   material layers --slot Shell --project ID --kind text --fields id,color,bounds,content,editable --brief
   text set --project ID --layer-id ID --text A12 --tracking 4
@@ -90,6 +92,8 @@ enum Command {
     Guide,
     /// 读取、采样或替换工程动画（需启动工作台）
     Animation(animation_cli::Animation),
+    /// 读取合成或编排当前工程的三维镜头（需启动工作台）
+    Composition(composition_cli::Composition),
     /// AI 工作台协作、教学演示及自动化测试
     #[command(subcommand)]
     Ui(ui_cli::Ui),
@@ -445,6 +449,7 @@ fn run(cli: Cli) -> Result<Value, Error> {
                 .map_err(scene_error)
         }
         Command::Ui(c) => return ui_cli::run(project, configured, c).map_err(scene_error),
+        Command::Composition(c) => return composition_cli::run(project, configured, c).map_err(scene_error),
         Command::Animation(c) => return animation_cli::run(project, configured, c).map_err(scene_error),
         Command::Render(c) => return render_cli::run(project, configured, c).map_err(scene_error),
         Command::Asset(c) => {

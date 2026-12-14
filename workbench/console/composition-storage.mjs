@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {unzipSync} from 'three/addons/libs/fflate.module.js';
-import {openComposition,validateComposition,validAsset} from './public/composition-project.mjs';
+import {blankComposition,openComposition,validateComposition,validAsset} from './public/composition-project.mjs';
 import {commit,read,projectDir} from './store.mjs';
 
 const limit=512*1024**2;
@@ -29,7 +29,7 @@ async function storeMedia(id,bytes){
   return sha;
 }
 
-export async function saveComposition(req,id,revision,body){
+export async function saveComposition(req,id,revision,body,shotsOnly=false){
   const current=read(id);
   if(current.revision!==revision)throw Object.assign(Error('工程已更新，请重新载入'),{status:409});
   let project;
@@ -45,6 +45,14 @@ export async function saveComposition(req,id,revision,body){
     for(const [name,bytes] of Object.entries(result.assets))hashes[name]=await storeMedia(id,bytes);
   }else{
     project=await body(req,2*1024**2);
+    if(shotsOnly){
+      const base=current.composition??{...blankComposition().project,name:current.name.slice(0,120)};
+      if(base.profile!=='layers')throw Error('此合成已有专用特效镜头，无法替换为三维镜头');
+      if(!Array.isArray(project?.shots)||!project.shots.length)throw Error('请提供三维镜头');
+      project={...base,shots:project.shots};
+      delete project.hashes;
+      if(Buffer.byteLength(JSON.stringify(project))>2*1024**2)throw Error('镜头清单超过 2 MiB');
+    }
     const assets={};
     for(const [name,sha] of Object.entries(current.composition?.hashes??{})){
       if(!validAsset(name)||!validDigest(sha))throw Error('合成素材登记无效');

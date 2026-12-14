@@ -762,6 +762,16 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     for(const map of Object.values(entry?.maps??{}))map.dispose();
     slotTextures.delete(name);pager.source(name,null,null);
   }
+  function applySlotFrame(name,entry,{pixels,request}){
+    entry.revision=request.operation?null:request.revision;
+    if(entry.pixels===pixels){scheduleFrame(false);return;}
+    const stack=doc.paint.textureSets?.[name];if(!stack||slotTextures.get(name)!==entry)return;
+    const paint=request.operation?.op==='shader'?{...stack,materialGraph:request.operation.graph}:stack;
+    const {maps}=updateLivePaintTextures(entry.maps,request.size,activePaintChannels(paint),space=>createLiveTexture(space,request.size));
+    fillLivePaintTextures(pixels,request.size,maps);
+    for(const map of Object.values(maps))map.needsUpdate=true;
+    entry.maps=maps;entry.pixels=pixels;pager.source(name,maps,pixels,request.size);entry.enabled=new Set(activePaintChannels(paint));paintMaterials(name);
+  }
   function syncSlotTextures(){
     if(pagedOut&&!active)return;
     pager.sync(doc);
@@ -779,16 +789,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
             if(observedMaterial?.slot===name&&observedMaterial.revision===entry.context?.revision)
               reportMaterialFrame('视口预览失败');
           },
-          onFrame:({pixels,request})=>{
-            entry.revision=request.operation?null:request.revision;
-            if(entry.pixels===pixels){scheduleFrame(false);return;}
-            const stack=doc.paint.textureSets?.[name];if(!stack||slotTextures.get(name)!==entry)return;
-            const paint=request.operation?.op==='shader'?{...stack,materialGraph:request.operation.graph}:stack;
-            const {maps}=updateLivePaintTextures(entry.maps,request.size,activePaintChannels(paint),space=>createLiveTexture(space,request.size));
-            fillLivePaintTextures(pixels,request.size,maps);
-            for(const map of Object.values(maps))map.needsUpdate=true;
-            entry.maps=maps;entry.pixels=pixels;pager.source(name,maps,pixels,request.size);entry.enabled=new Set(activePaintChannels(paint));paintMaterials(name);
-          }});
+          onFrame:frame=>applySlotFrame(name,entry,frame)});
         slotTextures.set(name,entry);
       }
       if(entry.doc!==doc){
@@ -1383,6 +1384,18 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
   }
   return {
     viewMoving:()=>!!axisMotion,
+    // Offscreen captures cannot wait for a visible editor's progressive previews.
+    async prepareSequenceMaterials(read,size){
+      const target=doc;
+      for(const [name,entry] of slotTextures){
+        const pixels=await read(name,size);
+        if(disposed||doc!==target)throw Error('场景已改变');
+        applySlotFrame(name,entry,{pixels,request:{size,revision:doc.revision}});
+      }
+      const pixels=await read(doc.textureSetName,size);
+      if(disposed||doc!==target)throw Error('场景已改变');
+      showLivePaint(pixels,size,null,{revision:doc.revision});
+    },
     slotPreviewPending:()=>[...slotTextures.values()].some(entry=>entry.view.pendingFrame()),
     udimSurface(){
       if(!model||!camera||host.dataset.state!=='ready')throw Error('请等待模型载入');

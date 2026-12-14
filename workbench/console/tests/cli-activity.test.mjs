@@ -29,3 +29,8 @@ test('draw batches follow their final layer without shipping strokes or text to 
   assert.deepEqual(text,{area:'drawing',label:'编辑文字',documentId:'ink',layerId:'type',revision:8});
   assert.equal(cliActivity('undo',{revision:8,steps:2},{revision:9}).area,'history');
 });
+
+test('CLI cut list only broadcasts the new revision and workspace',()=>{
+  assert.deepEqual(cliActivity('composition',{revision:3},{revision:4,composition:{shots:[{name:'private'}]}}),
+    {revision:4,area:'animation',label:'编排三维镜头'});
+});

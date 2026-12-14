@@ -3093,7 +3093,7 @@ async function load(id,{initialLayer,restoring=false,filmAssets}={}){
   selectedAsset=null;jobs=[];$('asset-search').value='';setSelectValue($('compare-preview'),'');inspectChannel=false;viewport.setUnlit(false);resetUV();textureKey='';approvedPreviewId=null;
   updateProjectUrl();
   await film.sync(doc,filmAssets);
-  areaSystem?.areas.useComposition(!!doc.composition);
+  areaSystem?.areas.useComposition(film.active);
   if(doc.composition)areaSystem?.areas.switchWorkspace('animation',{loading:true});
   rememberWorkbenchSession();
   setSelectValue($('source'),'live');surfaceTools.setMode('orbit');

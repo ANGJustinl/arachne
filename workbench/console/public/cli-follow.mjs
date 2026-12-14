@@ -9,7 +9,7 @@ export function createCliFollow({button,notice,read,blocked,refresh,areas,undo,r
   let pending=false;
   const latest=target=>target&&target===receipt&&target.project===read()?.id&&target.revision===read().revision;
   const navigable=target=>target.area==='modeling'?target.nodes.length>0:
-    target.area==='drawing'||target.area==='material';
+    target.area==='animation'||target.area==='drawing'||target.area==='material';
   function toggle(value,manual=false){
     enabled=value;
     button.setAttribute('aria-pressed',String(value));
@@ -116,7 +116,7 @@ export function createCliFollow({button,notice,read,blocked,refresh,areas,undo,r
     }else target.summary='CLI · '+data.label+' · r'+data.revision;
     details.hidden=!material;details.open=false;
     locate.hidden=!navigable(target);
-    locate.textContent=target.area==='modeling'?'定位物体':'定位图层';
+    locate.textContent=target.area==='animation'?'定位镜头':target.area==='modeling'?'定位物体':'定位图层';
     if(undoButton)undoButton.hidden=target.area==='history';
     notice.hidden=false;
     pending=enabled&&navigable(target);

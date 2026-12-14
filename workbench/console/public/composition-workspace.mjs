@@ -2,15 +2,20 @@
 // Keep the renderer, audio and editing state out of the layout tree.
 export function compositionWorkspace({areas,write,report}){
   const mounts=new Set();
-  let studio,id,record,writing=false,generation=0,failed='';
+  let studio,id,record,currentDoc,editingScene=false,writing=false,generation=0,failed='';
   const refresh=()=>{for(const view of mounts)view.refresh();};
+  function toggle(){
+    if(!record||writing||studio?.busy)return;
+    editingScene=!editingScene;
+    areas().useComposition(!editingScene);
+  }
   function mount(ctx,kind){
     let controls;
     const view={refresh(){
       controls?.dispose();controls=null;
       ctx.host.replaceChildren();ctx.title.textContent='';
       if(studio){
-        controls=studio.mount({...ctx,showInspector:()=>areas().openEditor('motion',{placement:'sidebar'})},kind);
+        controls=studio.mount({...ctx,toggle,showInspector:()=>areas().openEditor('motion',{placement:'sidebar'})},kind);
       }else{
         const tip=document.createElement('button');
         tip.className='composition-open';
@@ -28,12 +33,18 @@ export function compositionWorkspace({areas,write,report}){
     writing=true;
     try{
       const next=await write(id,project,assets,mediaChanged);
+      currentDoc=next;
       record=next.composition;
       if(mediaChanged)areas()?.sync();
     }finally{writing=false;}
   }
   async function sync(doc,preloaded){
-    if(writing||doc?.id===id&&doc?.composition===record)return;
+    const changed=doc!==currentDoc;
+    currentDoc=doc;
+    if(!doc?.composition||doc.id!==id)editingScene=false;
+    if(writing)return;
+    if(changed&&studio&&doc?.id===id)studio.invalidateScene();
+    if(doc?.id===id&&doc?.composition===record)return;
     const next=doc?.composition;
     if(id===doc?.id&&JSON.stringify(record)===JSON.stringify(next)){record=next;return;}
     const previous=record,same=id===doc?.id,token=++generation;
@@ -55,7 +66,7 @@ export function compositionWorkspace({areas,write,report}){
         await readCompositionMedia(doc.id,hashes,assets);
       }
       if(token!==generation)return;
-      const ready=await createStudio({project,assets},publish,frame,()=>record.hashes);
+      const ready=await createStudio({project,assets},publish,frame,()=>record.hashes,()=>currentDoc);
       if(token!==generation){ready.dispose();return;}
       studio=ready;refresh();areas()?.sync();
     }catch(error){
@@ -63,5 +74,5 @@ export function compositionWorkspace({areas,write,report}){
       failed=error.message;report(failed);refresh();
     }
   }
-  return {mount,sync,get active(){return !!record;},get current(){return studio;}};
+  return {mount,sync,toggle,get editingScene(){return editingScene;},get active(){return !!record&&!editingScene;},get current(){return studio;}};
 }

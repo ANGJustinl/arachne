@@ -422,6 +422,10 @@ export function setupPaintAreas(hooks){
     openImage(documentId,layerId=null){if(documentId&&!areas.switchWorkspace('drawing'))return;areas.openEditor('image');if(documentId)project.selectImage({documentId,layerId,target:'pixels'});project.setEditorDomain('image');},
     async followCli(target,current,automatic){
       if(!current()||!areas.switchWorkspace(target.area))return false;
+      if(target.area==='animation'){
+        if(hooks.film?.editingScene)hooks.film.toggle();
+        return hooks.film?.active?'视频序列':false;
+      }
       if(target.area==='modeling'){
         const view=areas.active?.kind==='viewport'?areas.active:areas.editors().find(e=>e.followObjects);
         return view?.followObjects(target.nodes,current);

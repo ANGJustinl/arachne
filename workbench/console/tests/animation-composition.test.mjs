@@ -76,3 +76,33 @@ test('film layout is an editable standard workspace and preserves the 3D animati
   assert.equal(leaves(validateLayout(bigger)).filter(a=>a.editor==='sequence').length,2);
   assert.deepEqual(leaves(workspacePreset('animation')).map(a=>a.editor),['viewport','timeline','scene','motion']);
 });
+
+test('live scene cameras, mixed rates, one-frame holds and overlays survive archive edits',async()=>{
+  const {sceneSample,sceneShot}=await import('../public/composition-project.mjs');
+  const {project:p,assets}=blankComposition();
+  const shot=sceneShot({start:1,end:120,fps:24},p.fps);
+  p.shots=[shot,{...shot,name:'近景',bookmark:'cam',start:60,end:60,duration:30}];
+  p.layers.push(layer());
+  assert.equal(duration(p),330);
+  assert.equal(sceneSample(p,0).source,1);
+  assert.equal(sceneSample(p,1).source,1.4);
+  assert.equal(sceneSample(p,299).source,120);
+  assert.equal(sceneSample(p,300).shot.bookmark,'cam');
+  assert.equal(sceneSample(p,329).source,60);
+  assert.equal(sceneSample(p,330),undefined);
+  const blob=new Blob([await encodeComposition(p,assets,zipSync)]);
+  assert.deepEqual(await openComposition(blob,unzipSync),{project:p,assets});
+  p.shots.reverse();
+  assert.equal(sceneSample(p,30).source,1);
+  p.shots=[];
+  assert.equal(duration(p),p.length);
+});
+
+test('scene shots reject malformed cameras, special effects and invalid timing',async()=>{
+  const {sceneShot}=await import('../public/composition-project.mjs');
+  const {project:p,assets}=blankComposition();
+  for(const patch of [{scene:false},{bookmark:{}},{duration:0},{start:121},{end:1.5},{mode:0},{asset:'img_a'}]){
+    p.shots=[{...sceneShot(null,60),...patch}];
+    assert.throws(()=>validateComposition(p,assets));
+  }
+});

@@ -1,6 +1,6 @@
-import {exportFrames} from './animation-export.mjs';
+import {exportFrames,download} from './animation-export.mjs';
 import {soundtrack} from './animation-audio.mjs';
-import {duration,sampleKeys,validateComposition} from './composition-project.mjs';
+import {duration,sampleKeys,sceneSample,validateComposition} from './composition-project.mjs';
 
 function drawLayer(ctx,item,frame,bitmap){
   if(item.hidden||frame<item.start||frame>item.end)return;
@@ -32,11 +32,15 @@ function drawLayer(ctx,item,frame,bitmap){
   ctx.restore();
 }
 
-export async function createComposition(project,assets){
+export async function createComposition(project,assets,documentState){
   validateComposition(project,assets);
   const bitmaps=new Map(),audio=soundtrack();
-  let renderer,track;
+  let renderer,track,viewport,generation=0;
+  function releaseScene(){
+    generation++;viewport?.dispose();viewport=null;
+  }
   const dispose=()=>{
+    releaseScene();
     renderer?.dispose();audio.dispose();
     for(const bitmap of bitmaps.values())bitmap.close();
     bitmaps.clear();
@@ -57,16 +61,39 @@ export async function createComposition(project,assets){
     for(const item of project.layers)if(item.asset)await loadImage(item.asset);
     if(assets.music)await music(assets.music,project.sound);
   }catch(error){dispose();throw error;}
-  function draw(frame,canvas,quality=false){
+  async function draw(frame,canvas,quality=false){
     const w=canvas.width,h=canvas.height,ctx=canvas.getContext('2d',{alpha:false});
+    const cut=!renderer&&sceneSample(project,frame);
+    let image;
+    if(cut&&!cut.shot.hidden){
+      const ticket=generation;
+      if(!viewport){
+        const {compositionViewport}=await import('./composition-viewport.mjs');
+        if(ticket!==generation)throw Error('场景已切换');
+        viewport=compositionViewport(documentState);
+      }
+      try{image=await viewport.draw(cut,w,h);}
+      catch(e){if(ticket===generation)releaseScene();throw e;}
+      if(ticket!==generation)throw Error('场景已切换');
+    }
     if(renderer)ctx.drawImage(renderer.render(project,frame,w,h,quality),0,0);
     else{ctx.fillStyle=project.background;ctx.fillRect(0,0,w,h);}
+    if(image)drawLayer(ctx,{...cut.shot,start:cut.start,end:cut.end,blend:'normal',mask:'none'},frame,image);
     for(const item of project.layers)drawLayer(ctx,item,frame,bitmaps.get(item.asset));
     return false;
   }
   const tracks=()=>track?[{...track,volume:project.volume}]:[];
-  return {draw,dispose,music,
+  return {draw,dispose,music,releaseScene,
+    async cover(frame){
+      const canvas=document.createElement('canvas');
+      canvas.width=project.width;canvas.height=project.height;
+      await draw(frame,canvas,true);
+      const image=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!image)throw Error('封面编码失败');
+      download(image,'Arachne-cover-'+(frame+1)+'.png');
+    },
     async syncImages(){
+      if(!project.shots.length&&viewport)releaseScene();
       for(const [name,bitmap] of bitmaps)if(!assets[name]){
         bitmap.close();bitmaps.delete(name);
       }

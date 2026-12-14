@@ -1,4 +1,4 @@
-import {duration,layout,parameters,sampleKeys,transitions,validateComposition} from './composition-project.mjs';
+import {duration,layout,sceneSample,sceneShot,parameters,sampleKeys,transitions,validateComposition} from './composition-project.mjs';
 import {createComposition} from './composition-engine.mjs';
 
 const element=(tag,text,cls)=>{
@@ -15,7 +15,7 @@ const sourceLabels={print:'版画',hands:'手部序列图',machine:'织机序列
   marble:'大理石贴图',paint:'瓷瓶贴图',art:'织物画面',mark:'标志',brand:'字标'};
 
 const sheet=`<div id="sheet">
-        <nav><button id="addText">＋ 文字</button><button id="addImage">＋ 图片</button><button id="sound">配乐</button>
+        <nav><button id="addScene">＋ 三维场景</button><button id="addText">＋ 文字</button><button id="addImage">＋ 图片</button><button id="sound">配乐</button>
           <i></i><button id="first" title="起始帧">|◀</button><button id="prev" title="上一帧">◀</button>
           <button id="play" aria-label="播放或暂停">▶</button><button id="next" title="下一帧">▶</button>
           <input type="number" id="frame" min="1" aria-label="当前帧"><span id="time"></span><i></i>
@@ -32,8 +32,8 @@ const tabs=`<aside>
 const preview=`<div id="preview"><canvas width="960" height="540" aria-label="合成预览"></canvas></div>`;
 
 // One engine and one playhead per document. Area instances only own views.
-export async function createStudio({project:p,assets},write,initialFrame=0,getHashes){
-  const engine=await createComposition(p,assets);
+export async function createStudio({project:p,assets},write,initialFrame=0,getHashes,documentState){
+  const engine=await createComposition(p,assets,documentState);
   const views=new Set(),canvas=element('canvas');
   canvas.width=960;canvas.height=540;
   let frame=clamp(initialFrame,0,duration(p)-1),selected=layout(p).find(s=>frame<=s.end)?.shot??p.layers[0];
@@ -91,18 +91,38 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     if(tab==='edit'&&(!selected||isShot()))selected=layout(p).find(s=>frame<=s.end)?.shot;
     render();
   }
+  // Scrubbing coalesces to the newest request. Exports wait for this single
+  // reader before changing the viewport's drawing buffer.
+  let pending,dirty=false;
+  const previews=()=>[...views].filter(v=>v.kind==='composite'&&v.ctx.host.isConnected&&!v.ctx.host.closest('[inert]'));
+  function requestPreview(){
+    if(!previews().length||busy||disposed)return;
+    dirty=true;
+    pending??=Promise.resolve().then(async()=>{
+      while(dirty&&!busy&&!disposed){
+        dirty=false;
+        try{await engine.draw(frame,canvas);}
+        catch(error){
+          if(!dirty&&!disposed&&previews().length){
+            for(const {root} of previews())root.querySelector('canvas').getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+            fail(error);
+          }
+          continue;
+        }
+        if((!dirty||playing)&&!disposed)for(const {root} of previews())
+          root.querySelector('canvas').getContext('2d',{alpha:false}).drawImage(canvas,0,0);
+      }
+    }).finally(()=>{pending=null;});
+  }
   function refreshTime(){
-    let drawn=false;
-    for(const {kind,$,root,ctx} of views){
+    for(const {kind,$} of views){
       if(kind==='sequence'){
         $('frame').value=frame+1;
         $('time').textContent=(frame/p.fps).toFixed(2)+' / '+(duration(p)/p.fps).toFixed(2)+' s';
         $('head').style.left=100*frame/duration(p)+'%';
-      }else if(kind==='composite'&&ctx.host.isConnected&&!ctx.host.closest('[inert]')){
-        if(!drawn){engine.draw(frame,canvas);drawn=true;}
-        root.querySelector('canvas').getContext('2d',{alpha:false}).drawImage(canvas,0,0);
       }
     }
+    requestPreview();
   }
   function render(){
     for(const {kind,$,root} of views){
@@ -148,6 +168,14 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     }catch(error){await restore(old);throw error;}
     finally{busy=false;render();}
   }
+  function addScene(){
+    return change(()=>{
+      const clip=documentState().paint.animation;
+      frame=p.shots.length?duration(p):0;
+      selected=sceneShot(clip,p.fps,'场景 '+(p.shots.length+1));
+      p.shots.push(selected);tab='edit';
+    });
+  }
   function addLayer(props){
     return change(()=>{
       selected={start:frame,end:duration(p)-1,mask:'none',blend:'normal',keys:[],...props};
@@ -178,6 +206,13 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     if(key)Object.assign(key,values);
     else{keys.push({frame:pos,...values});keys.sort((a,b)=>a.frame-b.frame);}
   }
+  function retime(item,v){
+    const start=startOf(item);
+    for(const k of item.keys)k.frame=Math.round(k.frame*(v-1)/Math.max(1,item.duration-1));
+    item.keys=item.keys.filter((k,i,a)=>!i||k.frame!==a[i-1].frame);
+    item.duration=v;
+    frame=clamp(frame,start,start+v-1);
+  }
   function inspector(){
     const item=selected;
     if(tab==='output'){
@@ -197,7 +232,8 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       group('合成');
       input('合成名称',p.name,v=>change(()=>p.name=v.trim()||'未命名合成')).maxLength=120;
       if(p.profile==='layers'){
-        input('时长（帧）',p.length,v=>change(()=>p.length=v),'number',1,100000);
+        if(p.shots.length)panel.append(element('p','镜头总时长 '+duration(p)+' 帧'));
+        else input('时长（帧）',p.length,v=>change(()=>p.length=v),'number',1,100000);
         input('背景',p.background,v=>change(()=>p.background=v),'color');
       }
       group('音频');
@@ -227,9 +263,9 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       }
       return;
     }
-    if(!item){panel.append(element('p','添加文字或图片，在不同帧调整位置、旋转和缩放。'));return;}
+    if(!item){panel.append(element('p','添加三维场景、文字或图片，在不同帧调整位置、旋转和缩放。'));return;}
     const shot=isShot(),items=shot?p.shots:p.layers,index=items.indexOf(item);
-    group(shot?'镜头':'叠加层');
+    group(item.scene?'三维场景':shot?'镜头':'叠加层');
     input('名称',item.name,v=>change(()=>item.name=v.trim()||item.name)).maxLength=120;
     function move(d){
       return change(()=>{
@@ -240,22 +276,34 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     actionRow(button(item.hidden?'显示':'隐藏',()=>change(()=>item.hidden=!item.hidden)),
       button(shot?'前移':'下移',()=>move(-1)),button(shot?'后移':'上移',()=>move(1)),
       button('移除',()=>change(()=>{
-        if(shot&&items.length===1)throw Error('至少保留一个镜头');
+        if(shot&&!item.scene&&items.length===1)throw Error('至少保留一个镜头');
         items.splice(index,1);selected=items[Math.min(index,items.length-1)]??p.shots[0];
         if(item.asset)delete assets[item.asset];
       })));
     if(shot){
-      input('时长（帧）',item.duration,v=>change(()=>{
-        for(const k of item.keys)k.frame=Math.round(k.frame*(v-1)/Math.max(1,item.duration-1));
-        item.keys=item.keys.filter((k,i,a)=>!i||k.frame!==a[i-1].frame);
-        item.duration=v;
-      }),'number',1,100000);
-      if(index)select('入场',titles,transitions,item.transition,v=>change(()=>item.transition=v));
-      input('版画质感 %',Math.round(item.ink*100),v=>change(()=>item.ink=v/100),'number',0,100);
-      if(item.mode===630||item.mode===540){
-        group('片尾排版');
-        p.titles.forEach((line,i)=>input(i?'英文':'中文',line,v=>change(()=>{p.titles[i]=v;p.typeset=true;})));
-        if(p.typeset)actionRow(button('使用原版字稿',()=>change(()=>p.typeset=false)));
+      input('时长（帧）',item.duration,v=>change(()=>retime(item,v)),'number',1,100000);
+      if(item.scene){
+        const paint=documentState().paint;
+        const cameras=[['','跟随动画'],['fit','适配模型'],...(paint.renderCamera?[['main','渲染相机']]:[]),
+          ...(paint.renderBookmarks??[]).map(b=>[b.id,b.name])];
+        if(!cameras.some(([id])=>id===item.bookmark))cameras.push([item.bookmark,'机位已删除']);
+        select('机位',cameras.map(c=>c[1]),cameras.map(c=>c[0]),item.bookmark,v=>change(()=>item.bookmark=v));
+        const source=paint.animation;
+        if(source){
+          input('源起始帧',item.start,v=>change(()=>item.start=v),'number',0,item.end);
+          input('源结束帧',item.end,v=>change(()=>item.end=v),'number',item.start,100000);
+          const held=item.start<source.start||item.end>source.end;
+          panel.append(element('p','场景 '+source.start+' – '+source.end+' 帧　'+source.fps+' fps'+(held?'　超出范围将停在首尾帧':'')));
+          actionRow(button('匹配原速',()=>change(()=>retime(item,sceneShot({...source,start:item.start,end:item.end},p.fps).duration))));
+        }else panel.append(element('p','静态场景'));
+      }else{
+        if(index)select('入场',titles,transitions,item.transition,v=>change(()=>item.transition=v));
+        input('版画质感 %',Math.round(item.ink*100),v=>change(()=>item.ink=v/100),'number',0,100);
+        if(item.mode===630||item.mode===540){
+          group('片尾排版');
+          p.titles.forEach((line,i)=>input(i?'英文':'中文',line,v=>change(()=>{p.titles[i]=v;p.typeset=true;})));
+          if(p.typeset)actionRow(button('使用原版字稿',()=>change(()=>p.typeset=false)));
+        }
       }
     }else{
       if(!item.asset){
@@ -332,9 +380,11 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       wave.title=p.sound;tracks.append(wave);
     }
   }
-  function play(){
+  async function play(){
     if(playing){stopAt(frame);return;}
-    if(frame===duration(p)-1)frame=0;
+    // Do not spend the first seconds of the clip loading the scene.
+    if(pending){await pending;if(disposed||playing||busy||!views.size)return;}
+    if(frame===duration(p)-1){frame=0;refreshTime();}
     const began=performance.now(),base=frame;
     playing=true;playIcon();
     engine.play(frame,began).catch(fail);
@@ -363,11 +413,12 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     const view=[...views].find(v=>v.kind==='sequence')??[...views][0];
     view.root.append(abort);abort.id='abort';
     try{
+      await pending;
       await engine.exportVideo({type,start,end,bitrate,cancelled:()=>cancel,progress:(i,n)=>{
         status('正在导出 '+i+' / '+n+'　'+Math.floor(i*100/n)+'%');
       }});
       status('已完成导出');
-    }finally{lock(false);abort.remove();}
+    }finally{lock(false);abort.remove();requestPreview();}
   }
   function mount(ctx,kind){
     const host=element('div',undefined,'composition-area');
@@ -389,6 +440,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     views.add(view);
     $.zoom=Number.isFinite(ctx.state.zoom)?clamp(ctx.state.zoom,1,16):1;
     if(kind==='sequence'){
+      $('addScene').hidden=p.profile!=='layers';
       function scrub(e){
         if(busy)return;
         const rect=$('timeline').getBoundingClientRect();
@@ -417,6 +469,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
     const actions={
       first:()=>stopAt(0),prev:()=>stopAt(frame-1),next:()=>stopAt(frame+1),play,
       plus:()=>setZoom($.zoom*1.5),minus:()=>setZoom($.zoom/1.5),fit:()=>setZoom(1),
+      addScene,
       addText:()=>addLayer({name:'文字',text:'文字',color:'#ffffff'}),
       addImage:()=>choose(imageTypes,(bytes,name)=>addImage({bytes,name}))
     };
@@ -432,7 +485,12 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
         if(![...views].some(v=>v.kind==='motion'))ctx.showInspector();
         actions.export();
       });
-      tools.push(outputButton);ctx.tools.append(...tools);
+      if(p.profile==='layers')tools.push(button('编辑三维动画',ctx.toggle));
+      tools.push(button('导出封面',async()=>{
+        stop();lock(true);
+        try{await pending;await engine.cover(frame);status('已导出当前帧封面');}
+        finally{lock(false);requestPreview();}
+      }),outputButton);ctx.tools.append(...tools);
     }
     const resize=new ResizeObserver(()=>{if(!disposed&&kind==='sequence')timeline($);});
     resize.observe(host);
@@ -446,6 +504,7 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
       dispose(){
         resize.disconnect();controls?.remove();host.remove();views.delete(view);
         for(const el of tools)el.remove();
+        if(kind==='composite'&&!previews().length&&!busy)engine.releaseScene();
         if(![...views].some(v=>v.kind!=='motion'))stop();
       }
     };
@@ -467,6 +526,11 @@ export async function createStudio({project:p,assets},write,initialFrame=0,getHa
   return {
     mount,get frame(){return frame;},get busy(){return busy;},
     addImage,
+    get sourceFrame(){return sceneSample(p,frame)?.source;},
+    invalidateScene(){
+      if(p.profile!=='layers'||!p.shots.length)return;
+      stop();cancel=true;engine.releaseScene();render();
+    },
     get media(){
       const hashes=getHashes();
       const names={...sourceLabels,pop:'拼贴',rome:'建筑版画',title:'片尾字稿'};

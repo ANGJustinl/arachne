@@ -8,6 +8,7 @@ const meshNames={knife:'切刀',extrude:'挤出',bevel:'倒角',loopCut:'环切'
 export function cliActivity(kind,input,result,primary){
   const revision=result?.document?.revision??result?.revision;
   if(!Number.isSafeInteger(revision)||revision<=input.revision||input.preview||input.history)return;
+  if(kind==='composition')return {revision,area:'animation',label:'编排三维镜头'};
   if(kind==='undo'||kind==='redo')
     return {revision,area:'history',label:(kind==='undo'?'撤销':'重做')+' '+(input.steps??1)+' 步'};
   if(kind==='part'||kind==='mesh'){

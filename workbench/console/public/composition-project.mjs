@@ -39,7 +39,18 @@ export function blankComposition(){
   return {project:{format,version:1,name:'未命名合成',profile:'layers',fps:60,width:1920,height:1080,
     length:300,background:'#161616',layers:[],shots:[],sound:'',volume:1,titles:['','']},assets:{}};
 }
-export const duration=project=>project.profile==='layers'?project.length:project.shots.reduce((t,s)=>t+s.duration,0);
+export const duration=project=>project.profile==='layers'&&!project.shots.length?project.length:project.shots.reduce((t,s)=>t+s.duration,0);
+// Source ranges use the scene's frame numbers, durations use the output fps.
+export function sceneShot(clip,fps,name='三维场景'){
+  const {start=1,end=120,fps:rate=24}=clip??{};
+  return {scene:true,name,start,end,bookmark:'',keys:[],duration:Math.max(1,Math.round((end-start+1)*fps/rate))};
+}
+export function sceneSample(project,frame){
+  const cut=layout(project).find(c=>frame>=c.start&&frame<=c.end);
+  if(!cut?.shot.scene)return;
+  const {start,end,shot,rate}=cut;
+  return {shot,start,end,source:Math.min(shot.end,shot.start+(frame-start)*rate)};
+}
 export const parameters={
   x:[-2,2,0],y:[-2,2,0],scale:[.05,8,1],rotation:[-720,720,0],opacity:[0,1,1],
   yaw:[-180,180,0],tilt:[-180,180,0],split:[-1,1,0],scatter:[0,1,0],fold:[-1,1,0],wave:[0,3,1]
@@ -53,7 +64,7 @@ export function validateComposition(p,assets){
   requireValue(p.titles?.length===2&&Array.isArray(p.titles)&&p.titles.every(t=>typeof t==='string'&&t.length<=256),'片尾文字');
   const asset=k=>{requireValue(validAsset(k)&&Object.hasOwn(assets,k)&&assets[k]?.length>0,'素材 '+k);return assets[k];};
   if(assets.license)requireValue(assets.license.length<=16384,'署名长度');
-  if(p.profile==='layers')requireValue(!p.shots.length&&/^#[a-f0-9]{6}$/i.test(p.background),'背景');
+  if(p.profile==='layers')requireValue(frames(p.length)&&p.length>0&&/^#[a-f0-9]{6}$/i.test(p.background),'背景');
   else{
     for(const k of ['music','mesh','normal0','normal1','normal2','marble','paint','art','print','construct','arch','pop','rome','hands','machine','horse','title','brand','mark'])asset(k);
     requireValue(Array.isArray(p.ranges)&&p.ranges.length===4&&p.ranges[0]===0&&p.ranges.every((n,i)=>Number.isSafeInteger(n)&&n%3===0&&(!i||p.ranges[i-1]<n))&&p.ranges[3]*96===asset('mesh').length,'网格');
@@ -68,7 +79,11 @@ export function validateComposition(p,assets){
   }
   const checked=new Set();
   for(const s of p.shots){
-    requireValue(frames(s.first)&&s.first<=s.start&&frames(s.mode)&&frames(s.duration)&&s.duration>0&&
+    if(p.profile==='layers'){
+      requireValue(s.scene===true&&!s.asset&&s.mode===undefined&&frames(s.duration)&&s.duration>0&&typeof s.bookmark==='string'&&s.bookmark.length<=128,'场景镜头');
+      continue;
+    }
+    requireValue(!s.scene&&frames(s.first)&&s.first<=s.start&&frames(s.mode)&&frames(s.duration)&&s.duration>0&&
       transitions.includes(s.transition)&&finite(s.ink,0,1),'镜头参数');
     const b=asset('motion'+s.mode);
     requireValue(b.length%160===0&&b.length/160>s.end-s.first,'运镜长度');
@@ -79,7 +94,7 @@ export function validateComposition(p,assets){
   }
   const images=new Set();
   for(const l of p.layers){
-    requireValue(['normal','screen','multiply','overlay'].includes(l.blend)&&['none','wipe','circle'].includes(l.mask),'合成方式');
+    requireValue(!l.scene&&['normal','screen','multiply','overlay'].includes(l.blend)&&['none','wipe','circle'].includes(l.mask),'合成方式');
     if(l.asset){
       requireValue(/^img_[a-z0-9-]+$/.test(l.asset),'图层资源');
       requireValue(!images.has(l.asset),'重复图层资源');
