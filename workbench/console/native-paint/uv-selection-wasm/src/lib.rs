@@ -123,6 +123,7 @@ mod model_edit_selection;
 #[path = "../../mesh_smoothing.rs"]
 mod mesh_smoothing;
 mod model_smoothing;
+mod character;
 mod model_visibility;
 mod model_weld;
 #[path = "../../model_matrix.rs"]
@@ -1757,6 +1758,24 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn drawing_layer_limit() -> usize {
         layer_batch::LAYER_LIMIT
+    }
+
+    /// # Safety
+    /// Rows, triangle indices and brush parameters are disjoint, initialized f64 ranges.
+    #[no_mangle]
+    pub unsafe extern "C" fn character_dab(rows: *mut [f64; 7], count: usize,
+        tris: *const [f64; 3], faces: usize, args: *const [f64; 13], tool: u32) {
+        unsafe { super::character::dab(std::slice::from_raw_parts_mut(rows, count),
+            std::slice::from_raw_parts(tris, faces), &*args, tool); }
+    }
+
+    /// # Safety
+    /// Caller allocates count positions, n segments and count*n disjoint output weights.
+    #[no_mangle]
+    pub unsafe extern "C" fn character_weights(points: *const [f64; 3], count: usize,
+        bones: *const [f64; 6], n: usize, out: *mut f64, radius: f64) {
+        unsafe { super::character::weights(std::slice::from_raw_parts(points, count),
+            std::slice::from_raw_parts(bones, n), std::slice::from_raw_parts_mut(out, count*n), radius); }
     }
 
     /// # Safety

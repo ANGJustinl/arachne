@@ -2691,3 +2691,23 @@ export function projectUdimStroke(size,triangles,{width,height,data}){
   },faces,data);
 }
 export const planUIGesture=step=>projectJSON('plan_ui_gesture',step);
+
+// Character kernels share the reusable aligned workspace with edit-mode tools.
+export function sculptDab(rows,triangles,args,tool){
+  if(rows.length%7||triangles.length%3||args.length!==13||!args.every(Number.isFinite))throw Error('雕刻笔触无效');
+  const n=rows.length,m=tool===2?triangles.length:0;
+  const data=coordinates(n+m+13),at=coordinatePointer;
+  data.set(rows);if(m)data.set(triangles,n);data.set(args,n+m);
+  kernel.character_dab(at,n/7,at+n*8,m/3,at+(n+m)*8,tool);
+  // The kernel can grow linear memory when smoothing across seams.
+  rows.set(new Float64Array(kernel.memory.buffer,at,n));
+}
+
+export function segmentWeights(points,bones,radius){
+  if(points.length%3||!bones.length||bones.length%6||!(radius>0))throw Error('自动权重输入无效');
+  const n=points.length/3,m=bones.length/6,offset=points.length+bones.length;
+  const data=coordinates(offset+n*m),at=coordinatePointer;
+  data.set(points);data.set(bones,points.length);
+  kernel.character_weights(at,n,at+points.length*8,m,at+offset*8,radius);
+  return data.slice(offset);
+}

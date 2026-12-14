@@ -6,9 +6,13 @@ export function framePlan(clip,{start=clip.start,end=clip.end,step=1}={}){
   return {start,end,step,count:Math.floor((end-start)/step)+1,fps:clip.fps/step};
 }
 
-export function reflected(bone,bones){
-  const name=bone.name.replace(/左|右|([._ -])([LR])(?=$|[._ -])/i,(m,p,c)=>
+export function reflectedName(value){
+  return value.replace(/左|右|([._ -])([LR])(?=$|[._ -])/i,(m,p,c)=>
     m==='左'?'右':m==='右'?'左':p+({L:'R',R:'L',l:'r',r:'l'})[c]);
+}
+
+export function reflected(bone,bones){
+  const name=reflectedName(bone.name);
   const matches=bones.filter(b=>name!==bone.name&&b.name===name);
   return matches.length===1?matches[0]:null;
 }

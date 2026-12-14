@@ -1,6 +1,7 @@
 import {enhanceSelectMenu} from './paint-select.mjs';
 import {audioTracks} from './animation-audio.mjs';
 import {poseKeys,reflected,blendAt,capturePose,applyPose} from './animation-edit.mjs';
+import {addJoint,moveJoint} from './character-rig.mjs';
 import {same} from './animation-session.mjs';
 
 const sections=[['keys','关键帧'],['rig','绑定'],['shapes','形态'],['nla','动作'],['driver','驱动'],['sound','音频'],['io','交换']];
@@ -9,15 +10,17 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
   panel.hidden=true;ctx.host.prepend(bar);ctx.host.append(panel);
   let tab='keys',currentBone,currentShape,currentStrip=0,currentDriver=0,brush,oldClip,oldId,oldTarget;
   let currentAction=0,oldFrame,currentSound=0,currentPose=0,oldPreview;
-  const settings={radius:36,value:1,amount:.015,axis:0,normalize:true,smooth:false,mirror:false};
+  const settings={blend:.10,radius:36,value:1,amount:.015,axis:0,normalize:true,smooth:false,mirror:false};
   const closeBrush=()=>{if(brush){brush.close();brush=null;s.preview();}};
   const visit=key=>{
     if(s.posePreview)s.previewPose(null);
-    closeBrush();tab=key;panel.scrollTop=0;
+    closeBrush();tab=key;s.setBindingEdit(key==='rig');panel.scrollTop=0;
     for(const child of bar.children)child.setAttribute('aria-pressed',child.dataset.tab===tab);
     inspector.hidden=key!=='keys';panel.hidden=!inspector.hidden;
-    if(key==='rig'&&s.clip.bones?.length&&!['bone','ik','object'].includes(s.current.kind))
-      s.select('bone',s.clip.bones.find(b=>b.id===currentBone)?.id||s.clip.bones[0].id);
+    if(key==='rig'&&s.clip.bones?.length&&s.current.kind!=='bone'){
+      const active=s.current.kind==='object'&&s.clip.bones.find(b=>b.object===s.current.target);
+      s.select('bone',active?.id||s.clip.bones.find(b=>b.id===currentBone)?.id||s.clip.bones[0].id);
+    }
     if(key!=='keys')show();
   };
   for(const [key,label] of sections){
@@ -54,7 +57,7 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     const remember=id=>{if(shape)currentShape=id;else currentBone=id;};
     if(brush){
       heading(active.name);
-      tip('在绑定姿态上拖动绘制，按住 Shift 擦除。');
+      tip(shape?'拖动绘制形态，Shift 擦除。':'在当前姿态上绘制，蓝色权重低，红色高。Shift 擦除，中键旋转。');
       scalar('半径 px',settings.radius,2,300,1,x=>settings.radius=x);
       if(shape)scalar('法线偏移',settings.amount,-10,10,.001,x=>settings.amount=x);
       else scalar('笔刷权重',settings.value,0,1,.01,x=>settings.value=x);
@@ -72,9 +75,9 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     pick('绑定物体',objects,target,id=>target=id);
     row(act('新建'+word,async()=>{
       const id=crypto.randomUUID(),label=objects.find(o=>o[0]===target)[1];
-      const item={id,object:target,name:label+' · '+word+' '+(items.filter(o=>o.object===target).length+1)};
+      const item={id,object:target,name:label+' '+word+' '+(items.filter(o=>o.object===target).length+1)};
       if(shape)item.deltas={};
-      else Object.assign(item,view().animationBounds(target),{chain:0,parent:'',weight:1,weights:{}});
+      else Object.assign(item,view().animationBounds(target),{chain:0,parent:'',weight:items.some(b=>b.object===target)?0:1,weights:{}});
       remember(id);
       const values=shape?[0]:[0,0,0,0,0,0],track={kind,target:id,keys:[{frame:s.frame,values,interpolation:'smooth'}]};
       if(await save({[prop]:[...items,item],tracks:[...s.clip.tracks,track]}))s.select(kind,id);
@@ -86,12 +89,20 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     input(word+'名称',active.name,name=>name&&change({name}));
     tip('绑定于 '+(objects.find(o=>o[0]===active.object)?.[1]||active.object));
     if(!shape){
+      async function append(operation){
+        const next=addJoint(s.clip,active,operation,s.frame,settings.axis);
+        if(await s.write(next)){s.select('bone',next.bones.at(-1).id);s.setBindingEdit(true);show();}
+      }
+      row(act(s.bindingEdit?'切换到姿态':'编辑骨架',()=>{
+        s.select('bone',active.id);s.setBindingEdit(!s.bindingEdit);show();
+      }),act('挤出骨骼',()=>append('extrude')),act('镜像骨骼',()=>append('mirror')));
+      if(s.bindingEdit)tip('拖动橙色端点调整骨骼，按 E 从末端继续挤出。');
       pick('父骨骼',[['','无'],...items.slice(0,items.indexOf(active)).map(o=>[o.id,o.name])],active.parent||'',parent=>change({parent}));
       for(const [prop,label] of [['head','头部'],['tail','尾部']]){
         const line=el('div','motion-controls');
         active[prop].forEach((v,i)=>{
           const n=num(label+' '+'XYZ'[i],v,-100000,100000,.001,x=>{
-            const p=active[prop].slice();p[i]=x;change({[prop]:p});
+            const p=active[prop].slice();p[i]=x;save({bones:moveJoint(items,active.id,prop,p)});
           });
           line.append(n);
         });
@@ -99,6 +110,15 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       }
       const ids=new Set(s.joints.has(active.id)?s.joints:[active.id]);
       const pose=(op,all=false)=>s.write(poseKeys(s.clip,s.frame,s.pose,all?new Set(items.map(b=>b.id)):ids,op,settings.axis));
+      heading('自动蒙皮');
+      scalar('过渡范围 %',settings.blend*100,1,100,1,x=>settings.blend=x/100);
+      row(act('自动分配权重',async()=>{
+        if(items.some(b=>b.object===active.object&&!b.weightLocked&&Object.keys(b.weights||{}).length)
+          &&!confirm('重新分配该物体未锁定的权重？可撤销。'))return;
+        const bones=view().automaticWeights(items,active.object,settings.blend);
+        if(await save({bones})){s.setBindingEdit(false);show();}
+      },true),act('绘制权重',()=>beginPaint()));
+      tip('按骨段距离分配，保留锁定权重。镜像骨骼使用下方的镜像轴。');
       heading('姿态　已选 '+ids.size);
       tip('在视口点选骨骼，Shift 加选。镜像按左 / 右或 .L / .R 配对。');
       row(act('所选插帧',()=>pose('key'),true),act('全部插帧',()=>pose('key',true)));
@@ -167,12 +187,18 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
         weightTools();
       }
     }
-    const mode=shape?'绘制形态':'绘制权重';
-    if(shape||!active.weightLocked)
-    row(act(mode,()=>{
-      s.stop();const v=view();brush=v.animationBrush(active,shape,settings);
-      v.animationTools(null);v.animationFrame(null);show();
-    },true),act('清空笔触',()=>change({[data]:{}})));
+    function beginPaint(){
+      if(!shape&&active.weightLocked)throw Error('请先解锁权重');
+      s.stop();s.setBindingEdit(false);
+      const v=view();
+      settings.error=s.error;
+      settings.preview=fn=>fn(items,settings.mirror&&reflected(active,items));
+      v.animationTools(null);if(shape)v.animationFrame(null);
+      try{brush=v.animationBrush(active,shape,settings);show();}
+      catch(e){s.preview();throw e;}
+    }
+    if(shape)row(act('绘制形态',beginPaint,true),act('清空笔触',()=>change({[data]:{}})));
+    else if(!active.weightLocked)row(act('清空笔触',()=>change({[data]:{}})));
     row(act('删除'+word,async()=>{
       if(!shape&&items.some(b=>b.parent===active.id))throw Error('请先解除子骨骼的父级');
       if(!confirm('删除「'+active.name+'」及关联的动画？'))return;
@@ -342,6 +368,13 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
     if(tab==='io')exchange();
     panel.querySelectorAll('select').forEach(n=>enhanceSelectMenu(n));
   }
+  const extrudeKey=e=>{
+    if(tab!=='rig'||!s.bindingEdit||brush||s.playing||s.exporting||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||
+      e.code!=='KeyE'||(!e.target.matches('canvas')&&!e.target.closest('.motion-studio button'))||!panel.isConnected||!panel.getClientRects().length)return;
+    const b=panel.querySelector('[aria-label="挤出骨骼"]');
+    if(b){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat)b.click();}
+  };
+  window.addEventListener('keydown',extrudeKey,true);
   return {sync(){
     if(oldId!==s.document?.id){oldId=s.document?.id;currentBone=currentShape=null;currentDriver=currentStrip=currentPose=currentSound=0;}
     if(oldPreview!==s.posePreview||oldClip!==s.clip||oldTarget!==s.current||brush&&(s.playing||s.exporting)||tab==='rig'&&!brush&&!s.playing&&oldFrame!==s.frame){
@@ -351,5 +384,5 @@ export function mountStudio(ctx,s,inspector,groups,{button,field,select,num,el})
       if(oldTarget.kind==='shape')currentShape=oldTarget.target;
       if(tab!=='keys')show();
     }
-  },dispose:closeBrush};
+  },dispose(){window.removeEventListener('keydown',extrudeKey,true);closeBrush();s.setBindingEdit(false);}};
 }

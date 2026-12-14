@@ -204,3 +204,15 @@ test('新增网格保留原几何与操作栈，重复添加后仍可单独编�
   assert.deepEqual(describe(revised.bytes,2),describe(second.bytes,2));
   assert.deepEqual(meshHistory(revised.bytes).map(step=>step.type),['inset','addPrimitive','addPrimitive','extrude']);
 });
+
+test('吸附到中线以后按原顶点编号焊接，保留两侧 UV',async()=>{
+  const {seamModel}=await import('./mesh-seam-fixture.mjs');
+  const bytes=seamModel(.02),{doc,bin}=unpack(bytes);
+  const out=writer(doc,bin),part=doc.meshes[0].primitives[0];
+  const position=out.attribute([-1,0,1,0,0,1,0,0,-1,-1,0,-1,0,0,1,1,0,1,1,0,-1,0,0,-1],'VEC3',5126);
+  doc.nodes[0].mesh=doc.meshes.push({primitives:[{...part,attributes:{...part.attributes,POSITION:position}}]})-1;
+  const result=await evaluateMesh(bytes,{operation:{type:'weld',node:0,primitive:0,vertices:[1,2,4,7],mm:.0001}},out.finish());
+  assert.equal(result.mergedCount,2);
+  const [a,b]=[...loadPart(unpack(result.bytes),0,0,true).faces.values()];
+  assert.equal(a.filter(x=>b.some(y=>x.id===y.id&&!x.uv.equals(y.uv))).length,2);
+});

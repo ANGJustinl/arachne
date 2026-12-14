@@ -2,6 +2,8 @@
 
 [返回首页](../README.md)　[English](features.en.md)
 
+开发版新增[头部雕刻与骨骼绑定](character-tools.zh-CN.md)，包括对称编辑、自动蒙皮和姿态下的权重绘制。
+
 ## 0.2.0 新功能
 
 [发布说明](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)　[使用手册](https://avroracl.github.io/arachne/#s5)

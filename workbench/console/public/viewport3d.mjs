@@ -2,7 +2,8 @@ import {proxyBudget} from './texture-resources.mjs';
 import {materialPager} from './texture-pager.mjs';
 import {proxySize,textureLayout} from './texture-layout.mjs';
 import {reduceMaterial} from './uv-selection-geometry.mjs';
-import {bindingBounds,vertexBrush,attachBindings} from './animation-skin.mjs';
+import {automaticWeights} from './character-rig.mjs';
+import {bindingBounds,vertexBrush,attachBindings,bindMeshes} from './animation-skin.mjs';
 import {motionTools,aimPoint} from './animation-tools.mjs';
 import {renderLightingDefaults} from './render-lighting.mjs';
 import {animatedLights,drawPose,unpackCamera} from './animation-view.mjs';
@@ -327,7 +328,26 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
       ctx.drawImage(renderer.domElement,0,0);
     }};
   }
+  let vertexOverlay;
+  function overlay(next){vertexOverlay=next;request();}
+  function renderOverlay(){
+    const saved=[];
+    try{
+      for(const [mesh,color] of vertexOverlay.attributes){
+        const g=mesh.geometry;
+        saved.push([mesh,mesh.material,g,g.attributes.color]);
+        g.setAttribute('color',color);mesh.material=vertexOverlay.material;
+      }
+      renderer.render(scene,camera);
+    }finally{
+      for(const [mesh,material,g,color] of saved){
+        mesh.material=material;
+        if(color)g.setAttribute('color',color);else g.deleteAttribute('color');
+      }
+    }
+  }
   function renderObserved(scanScene=true){
+    if(vertexOverlay)return drawPose(previewModel||model,materials,modelBounds,pose,renderOverlay);
     return drawPose(previewModel||model,materials,modelBounds,pose,()=>renderWithMotion(scanScene));
   }
   function renderWithMotion(scanScene){
@@ -613,7 +633,7 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
     return {
       modelSha256:manifest.modelSha256,model, scene, canvas: renderer.domElement, binding: manifest.key, pickVisible,
       setObjectOutline:(objects,helpers,activeObject)=>{objectOutline.setObjects(objects,helpers,activeObject);wireDisplay.setSelection(objects,activeObject);outlineCount=objects.length;setOutlineStatus();request();},
-      getCamera: () => camera, request, updateModelBounds, showModelingPreview, inspectMaterial,
+      getCamera: () => camera, overlay, request, updateModelBounds, showModelingPreview, inspectMaterial,
       frameBounds: bounds => fit(camera.position.clone().sub(controls.target),bounds,camera.up.clone()),
       readCamera: () => ({camera:cameraState(),frameMode:host.dataset.frameMode}),
       restoreCamera: state => {
@@ -1374,7 +1394,16 @@ export function createViewport({host,axisRoot,onAxisAlign,onStatus=()=>{},onMate
       return bindData(previewModel||model,clip);
     },
     animationBounds:target=>bindingBounds(previewModel||model,target),
-    animationBrush:(item,shape,settings)=>vertexBrush({root:previewModel||model,canvas:renderer.domElement,camera},item,shape,settings),
+    automaticWeights:(bones,target,blend)=>automaticWeights(bindMeshes(previewModel||model,target),bones,target,blend),
+    animationBrush:(item,shape,settings)=>vertexBrush({root:previewModel||model,canvas:renderer.domElement,getCamera:()=>camera,overlay,
+      posed:draw=>drawPose(previewModel||model,materials,modelBounds,pose,draw),
+      update:bones=>{
+        if(!pose)return;
+        const byId=new Map(bones.map(b=>[b.id,b]));
+        pose=pose.map(p=>p.kind==='bone'?{...p,binding:byId.get(p.target)}:p);
+        request();
+      }
+    },item,shape,settings),
     animationSettings:()=>({manualClip,displaySettings,restrictions:renderOptions?.restrictions}),animationTools,animationFrame,beginAnimationExport,setAnimationPaint,readViewSettings,setViewSetting,setTextureView,meshName,materialUsers:()=>materialUsers,observeMaterialFrame,setDisplayColorPreference(value){displayColorPreference=value;colorWatcher?.setPreference(value);},showChannelPreview,beginSourcePreview,inspectionChannels,pickedSurface,sourceMaterial,pickSceneHelper,hoverSceneHelper,syncSceneHelpers,isElementGizmoBusy:()=>!!(tools3D?.busy()||elementGizmo?.isDragging()||elementGizmo?.isHovered()),setFov,readCamera:()=>camera&&cameraState(),dispose(){if(disposed)return;pager.dispose();reportMaterialFrame('');disposed=true;tools3D?.dispose();sequence++;textureSequence++;active=false;if(frame!==null)cancelAnimationFrame(frame);clearTimeout(bufferResize);resizeObserver?.disconnect();stopWatchingScale?.();colorWatcher?.dispose();controls?.dispose();pathTracer?.dispose();disposeModel();objectOutline?.dispose();tools3D?.dispose();elementGizmo?.dispose();sceneHelpers?.dispose();environment?.dispose();solidMaterial.dispose();solidFlatMaterial.dispose();faceMaterial.dispose();wireDisplay.dispose();renderer?.dispose();renderer?.domElement.remove();cursorMark?.remove();},modelingContext,materialToolContext,applyCamera,navigate,pickTargetUV,focusDistanceAt,viewFrame,screenPoint,setSceneCursor,cursorPointAt,showLivePaint,previewSlotEdit,showMaskCanvas,setExcludedObjects,setRenderPreview,renderPreviewState:()=>pathTracer?.state(),setDisplay,setOverlays,setEnvironment(raw){displaySettings=sceneOptions(raw);syncEnvironment();},capture(){if(!renderer||!camera||host.dataset.state!=='ready')throw Error('请等待模型载入');const w=host.clientWidth,h=host.clientHeight;if(w>=2&&h>=2)syncDrawingBuffer(w,h);updateDepthRange();sceneHelpers?.setSuppressed(true);elementGizmo?.sync({visible:false});try{renderObserved();notifyCamera();return renderer.domElement.toDataURL('image/png');}finally{sceneHelpers?.setSuppressed(false);refreshSceneHelpers();request();}},getRenderSettings(samples=64){if(!manifest||host.dataset.state!=='ready'||!camera)throw Error('请等待三维模型与贴图载入');const aspect=host.clientWidth/Math.max(host.clientHeight,1),width=Math.round(Math.min(1200,1200*aspect)),height=Math.round(width/aspect);const match=manifest.textureUrl?.match(/\/jobs\/([^/]+)\/files\//);return {samples,width:Math.max(128,width),height:Math.max(128,Math.min(2048,height)),textureJobId:match?.[1]||null,camera:cameraState()};},loadProject,focusSelected,setActive(value){active=value;pageInactiveSlots();if(!value)reportMaterialFrame('');
     for(const entry of slotTextures.values()){entry.view.setVisible(value);if(value)entry.view.refresh();}
     if(!active&&axisMotion)applyCamera(axisMotion.end);else request();},fit:frameAll,direction,projection,select,setWireframe(value){wireframe=value;paintMaterials();},setUnlit:shade,setSolo(value){solo=value;paintMaterials();},syncDocument,async setTextureSource(source){textureOverride=source;await this.refreshTexture();},async reload(){if(doc)return loadProject(doc);},async refreshTexture(){if(!doc||!manifest||host.dataset.state==='error')return;const token=sequence,textureToken=++textureSequence;try{const r=await fetch(`/api/projects/${doc.id}/viewport`);if(!r.ok)throw Error('贴图来源请求失败');const next=resolvedTexture(await r.json());if(token!==sequence||textureToken!==textureSequence)return;if(next.status==='ready'&&(next.textureUrl!==manifest.textureUrl||JSON.stringify(next.materialUrls)!==JSON.stringify(manifest.materialUrls)))await applyTexture(next,token,textureToken);else{manifest=next;textureStatus();}}catch(e){state('贴图更新失败：'+e.message,'error');}},getState(){return {projectId:doc?.id,modelRadius:radius,meshCount:host.dataset.meshes,frames:frameCount,clipping:camera?{near:camera.near,far:camera.far}:null,selected,wireframe,unlit,orthographic,position:camera?.position.toArray(),materialUrls:manifest?.materialUrls,textureUrl:manifest?.textureUrl,textureRevision:manifest?.textureRevision};}};

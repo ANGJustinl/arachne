@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {TransformControls} from 'three/addons/controls/TransformControls.js';
 import {animationFrames} from './paint-delivery-options.mjs';
+import {moveJoint} from './character-rig.mjs';
 import {drawPose} from './animation-view.mjs';
 
 function target(root,name){
@@ -30,12 +31,16 @@ function rigGuide(){
   const lines=new T.LineSegments(geo,new T.LineBasicMaterial({vertexColors:true,depthTest:false,depthWrite:false,transparent:true}));
   lines.frustumCulled=false;lines.renderOrder=998;
   const segments=[];
-  function draw({clip,current,pose,joints}){
+  const dots=new T.Points(new T.BufferGeometry(),new T.PointsMaterial({color:0xffbd62,size:10,sizeAttenuation:false,depthTest:false,depthWrite:false}));
+  const ends=new T.BufferAttribute(new Float32Array(6),3);
+  dots.geometry.setAttribute('position',ends);dots.frustumCulled=false;dots.renderOrder=999;lines.add(dots);
+  function draw({clip,current,pose,joints,editRest}){
+    dots.visible=false;
     segments.length=0;
     const matrices=new Map(pose.filter(p=>p.matrix).map(p=>[p.target,new T.Matrix4().set(...p.matrix.flat(),0,0,0,1)]));
     let index=0;
     for(const b of clip.bones||[]){
-      const matrix=matrices.get(b.id);
+      const matrix=editRest?new T.Matrix4():matrices.get(b.id);
       if(!matrix)continue;
       const point=v=>new T.Vector3(...v).applyMatrix4(matrix);
       const head=point(b.head),tail=point(b.tail),center=head.clone().lerp(tail,.24);
@@ -46,6 +51,9 @@ function rigGuide(){
       const color=new T.Color(b.id===current.target?0xffb04a:joints?.has(b.id)?0xffda8c:0x9dbde4);
       const toWorld=p=>new T.Vector3(p.x,p.z,-p.y);
       segments.push([b.id,toWorld(head),toWorld(tail)]);
+      if(editRest&&current.target===b.id){
+        dots.visible=true;ends.setXYZ(0,head.x,head.z,-head.y);ends.setXYZ(1,tail.x,tail.z,-tail.y);ends.needsUpdate=true;
+      }
       ring.forEach((v,i)=>{
         for(const p of [head,v,tail,v,v,ring[(i+1)%4]]){
           positions.setXYZ(index,p.x,p.z,-p.y);colors.setXYZ(index++,color.r,color.g,color.b);
@@ -71,7 +79,7 @@ function rigGuide(){
     }
     return id;
   }
-  return {lines,draw,pick,dispose(){geo.dispose();lines.material.dispose();}};
+  return {lines,draw,pick,dispose(){dots.geometry.dispose();dots.material.dispose();geo.dispose();lines.material.dispose();}};
 }
 
 export function motionTools({scene,canvas,getCamera,navigate,request}){
@@ -85,8 +93,44 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
   let spec,center,prior,object,oldClip,oldRoot,oldTarget;
   // Pick on the stage before the viewport's capture-phase box selection.
   const stage=canvas.closest('.editor-viewport-stage')||canvas;
+  let drag;
+  const life=new AbortController();
+  function endpoint(e){
+    const b=spec.clip.bones?.find(b=>b.id===spec.current.target);
+    if(!b)return;
+    const rect=canvas.getBoundingClientRect(),camera=getCamera();
+    for(const end of ['tail','head']){
+      const [x,y,z]=b[end],p=new T.Vector3(x,z,-y).project(camera);
+      const dx=e.clientX-rect.left-(1+p.x)*rect.width/2,dy=e.clientY-rect.top-(1-p.y)*rect.height/2;
+      if(Math.hypot(dx,dy)>11||Math.abs(p.z)>1)continue;
+      drag={id:e.pointerId,base:spec,b,end,rect,camera,dx,dy,z:p.z};
+      canvas.setPointerCapture(e.pointerId);canvas.focus({preventScroll:true});return true;
+    }
+  }
+  function endDrag(commit){
+    if(!drag)return;
+    const {id,base,bones}=drag;drag=null;
+    if(canvas.hasPointerCapture(id))canvas.releasePointerCapture(id);
+    if(commit&&bones&&spec?.clip===base.clip)base.saveBones(bones);
+    if(spec)rig.draw(spec);
+    request();
+  }
+  const listen={capture:true,signal:life.signal};
+  for(const type of ['pointermove','pointerup','lostpointercapture','pointercancel'])stage.addEventListener(type,e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    e.stopImmediatePropagation();e.preventDefault();
+    if(type!=='pointermove'){endDrag(type==='pointerup');return;}
+    const {base,b,end,camera,z,rect,dx,dy}=drag;
+    const p=new T.Vector3(2*(e.clientX-dx-rect.left)/rect.width-1,1-2*(e.clientY-dy-rect.top)/rect.height,z).unproject(camera);
+    const bones=moveJoint(base.clip.bones,b.id,end,[p.x,-p.z,p.y]);
+    if(bones.some(b=>b.head.every((v,j)=>Math.abs(b.tail[j]-v)<1e-8)))return;
+    drag.bones=bones;
+    rig.draw({...base,clip:{...base.clip,bones}});request();
+  },listen);
+  window.addEventListener('keydown',e=>{if(drag&&e.key==='Escape'){endDrag(false);e.preventDefault();}},listen);
   const pick=e=>{
     if(e.target!==canvas||!spec||!group.visible||!rig.lines.visible||controls.axis||e.button!==0||e.altKey)return;
+    if(spec.editRest&&endpoint(e)){e.stopImmediatePropagation();e.preventDefault();return;}
     const id=rig.pick(e,getCamera(),canvas);
     if(id){e.stopImmediatePropagation();e.preventDefault();spec.pickBone(id,e.shiftKey);}
   };
@@ -115,6 +159,7 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
     sync(next,root,bounds){
       if(controls.dragging&&next)return;
       if(controls.dragging&&!next){prior=null;controls.dragging=false;navigate(true);}
+      if(drag&&(!next?.editRest||next.clip!==drag.base.clip))endDrag(false);
       spec=next;
       const {current,clip,values,tool,trail}=spec||{};
       const isObject=current?.kind==='object';
@@ -166,7 +211,7 @@ export function motionTools({scene,canvas,getCamera,navigate,request}){
       line.visible=points.length>1;
     },
     dispose(){
-      stage.removeEventListener('pointerdown',pick,true);
+      life.abort();endDrag(false);stage.removeEventListener('pointerdown',pick,true);
       navigate(true);rig.dispose();controls.dispose();group.removeFromParent();
       line.geometry.dispose();line.material.dispose();
     }

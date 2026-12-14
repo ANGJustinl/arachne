@@ -2,6 +2,7 @@ import {recordedGesture,traceTransform} from './ui-gesture.mjs';
 import * as THREE from 'three';
 import {duplicatePreview} from './model-duplicate-preview.mjs';
 import {createKnife} from './model-knife.mjs';
+import {sculptTool,symmetricEdit,seamWeld} from './character-sculpt.mjs';
 import {createDeformation,proportionalPreview,slidePreview} from './model-deformation.mjs';
 import {createGeometrySnap,snapLabels} from './model-snap-target.mjs';
 import {arrangeObjects,clearObjectTransforms} from './model-arrange.mjs';
@@ -342,7 +343,7 @@ export function createPaintModeling(report, project = {}) {
     clearHelpers();
     origins.setObjects(mode==='object'?[...selectedObjects]:object?[object]:[],object);
     context.setObjectOutline?.(mode==='object'?[...selectedObjects]:[],decorations,mode==='object'?object:null);
-    if (!object || mode==='object') return;
+    if (!object || mode==='object'||mode==='sculpt') return;
     helper = new THREE.Group();
     object.traverseVisible(mesh => {
       if (!mesh.isMesh) return;
@@ -1102,8 +1103,16 @@ export function createPaintModeling(report, project = {}) {
   }
   function commitDeformation(step){
     if(!step)return;
+    const doc=project.read?.(),clip=doc?.paint.animation;
+    const weld=project.autoWeld?.()&&!clip?.bones?.length&&!clip?.shapes?.length&&
+      seamWeld(step,meshes,object?.userData.modelingId);
     const task=saveDraft([...undo,step],[],false);
-    trackOperation(task);
+    trackOperation(weld?task.then(async ok=>{
+      if(!ok||!active||currentProject!==doc.id)return ok;
+      const next=project.read();
+      if(next.revision===doc.revision+1)await project.weld(weld,next.revision);
+      return true;
+    }):task);
   }
   function beginSlide(pointer){
     if(!canSmooth()||element==='face')return false;
@@ -1127,9 +1136,11 @@ export function createPaintModeling(report, project = {}) {
   }
   function captureEdit(targets,live){
     const settings=mode==='edit'&&project.proportional?.();
-    if(!settings?.enabled)return capture(targets,live,true);
-    const plan=deformation(settings.connected?'connected':'proportional');
-    return {proportional:proportionalPreview(context,plan,settings,selectionCenter(),tool)};
+    const mirror=mode==='edit'&&project.symmetry?.();
+    if(!settings?.enabled&&!mirror)return capture(targets,live,true);
+    const plan=settings?.enabled&&deformation(settings.connected?'connected':'proportional');
+    const soft=plan&&proportionalPreview(context,plan,settings,selectionCenter(),tool);
+    return {proportional:mirror?symmetricEdit({parts:editMeshes(),targets,edit:editMeshGeometry,context,soft}):soft};
   }
   function commitProportional(captured,accept){
     try{
@@ -1147,7 +1158,7 @@ export function createPaintModeling(report, project = {}) {
       start:pivot.position.clone(),snap};
     try{gesture.captured=captureEdit(gesture.targets,true);}
     catch(e){gesture=null;error=e.message;notify();return false;}
-    if(gesture.captured.proportional){
+    if(gesture.captured.proportional?.wheel){
       const wheel=gesture.wheel=new AbortController();
       window.addEventListener('wheel',event=>{
         event.preventDefault();event.stopImmediatePropagation();
@@ -1606,8 +1617,10 @@ export function createPaintModeling(report, project = {}) {
     if (mode==='edit'||showWire||['vertex','edge','midpoint'].includes(project.snapping?.()?.target)) void prepareTopology(projectId);
   }
 
+  let sculpt;
   function close() {
     if (!active) return;
+    sculpt?.dispose();sculpt=null;
     cancelTransform();
     rememberSelection();
     pendingElements=null;
@@ -1787,7 +1800,19 @@ export function createPaintModeling(report, project = {}) {
       if(active&&node&&!gesture&&!saving&&!pendingOperation){materialSlots.set(node,name);notify();}
     },
     selectionCenter:()=>selectionBounds()?.getCenter(new THREE.Vector3()),
-    replayTransform,open,close,pick,boxSelect,selectAll,selectLinked,selectNeighborhood,selectSameMaterial,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!gesture||saving||!!pendingOperation,
+    sculptSettings(options){
+      if(!active||mode!=='sculpt')return;
+      sculpt??=sculptTool({context,hitAt,partsFor(mesh){
+        const owner=ownerOf(mesh);
+        if(!owner)throw Error('请选择可编辑网格');
+        if(owner!==object)selectObject(owner.userData.modelingId);
+        return {object:owner,parts:editMeshes()};
+      },edit:editMeshGeometry,busy:()=>saving||pendingOperation||gesture,save:commitDeformation,
+        report:e=>{error=e.message;notify();}});
+      Object.assign(sculpt.settings,options);
+    },
+    clearSculptMask:()=>sculpt?.clear(),
+    replayTransform,open,close,pick,boxSelect,selectAll,selectLinked,selectNeighborhood,selectSameMaterial,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!sculpt?.active()||!!gesture||saving||!!pendingOperation,
     setDisplayHelpers({overlays,transform,wire}){
       showOverlays=overlays;showGizmo=transform;showWire=wire;
       if(!active)return;
@@ -1806,6 +1831,7 @@ export function createPaintModeling(report, project = {}) {
     toggleMode(){ if (active) this.setMode(mode === 'object' ? 'edit' : 'object'); },
     setMode(next){
       if (!active || gesture || saving || next === mode) return;
+      sculpt?.dispose();sculpt=null;
       if(mode==='edit'&&object&&topologyState==='ready'){
         lastEdit.set(object,{id:object.userData.modelingId,element,rows:selected.size<=64000?selected.packed():null});
       }

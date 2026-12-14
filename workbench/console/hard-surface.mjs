@@ -204,7 +204,10 @@ export async function evaluateMesh(bytes,request,bakedBytes){
         for(const [i,original] of current.doc.meshes[old.mesh].primitives.entries()){
           const replacement=baked.doc.meshes[next.mesh].primitives[i];
           if(original.attributes.POSITION===replacement.attributes.POSITION)continue;
-          const before=loadPart(current,node,i),after=loadPart(baked,node,i),offsets=[];
+          // A centerline snap may make separate corners coincident before
+          // the weld runs. Match them by stable accessor row across the bake.
+          const welding=request.operation?.type==='weld';
+          const before=loadPart(current,node,i,welding),after=loadPart(baked,node,i,welding),offsets=[];
           const seen=new Set();
           for(const [k,face] of before.faces){
             const newFace=after.faces.get(k);

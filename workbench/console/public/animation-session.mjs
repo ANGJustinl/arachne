@@ -21,6 +21,7 @@ export function keyed(clip,target,key,parent){
 }
 
 export function createSession(project,getView,error){
+  let bindingEdit=false;
   let frame=1,clip=blankClip(),current={kind:'camera',target:'view'},draft=null;
   let mode='orbit',parent='',pose=[],id,revision,playing=false,loop=true,raf=0,disposed=false;
   let generation=0,playback=0,controller,exporting=false,cancelled=false,writing=false,previousView,focus='',missing='';
@@ -132,9 +133,11 @@ export function createSession(project,getView,error){
     for(const item of [...clip.bones||[],...clip.shapes||[]])if(!available('object',item.object))absent.push(item.object);
     missing=absent.length?'未找到动画目标 · '+absent.join('、'):'';
     if(exporting&&missing)throw Error(missing);
+    const editRest=bindingEdit&&!playing&&!exporting&&current.kind==='bone'&&!posePreview;
+    if(editRest)next=next.filter(t=>t.kind==='camera'||t.kind==='light');
     view.animationFrame(next,playing,clip);
     view.animationTools?.(exporting||playing||!current.target?null:{
-      current,pose:next,tool:posePreview||track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
+      editRest,saveBones:bones=>write({...clip,bones}),current,pose:next,tool:posePreview||track()?.locked||track()?.route&&tool==='translate'?'':tool,trail,clip:resolved,values:values(),
       joints,pickBone:(id,extend)=>{
         if(extend&&joints.has(id)&&joints.size>1){
           joints.delete(id);select('bone',joints.has(current.target)?current.target:[...joints].at(-1),true);
@@ -383,6 +386,8 @@ export function createSession(project,getView,error){
     get missing(){return missing;},get dirty(){return !!draft;},get document(){return doc();},
     get snap(){return snap;},set snap(v){snap=v;},
     get joints(){return joints;},
+    get bindingEdit(){return bindingEdit;},
+    setBindingEdit(on){if(bindingEdit!==on){bindingEdit=on;preview();}},
     get pose(){return draft?[...pose.filter(p=>!same(p,current)),{...current,values:draft}]:pose;},
     title,entries,values,track,key,select,write,save,changeKey,play,stop,output,sync,
     audio,getView,error,preview,

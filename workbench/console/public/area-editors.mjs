@@ -173,7 +173,7 @@ export function registerAreaEditors(registry,bridge){
         const added=doc.paint.layers.at(-1);if(!disposed&&project.document?.id===origin.id&&project.layerId===selected&&project.document.paint.layers.some(l=>l.id===added?.id))project.selectLayer(added.id);
       }).catch(ctx.error);
     },{signal});
-    const modes=choice('交互模式',[['object','物体模式'],['edit','编辑模式'],['paint','材质绘制'],['mask','蒙版绘制'],['fill','蒙版填充'],['place','贴花放置'],['view','查看']],mode,next=>void chooseMode(next));
+    const modes=choice('交互模式',[['object','物体模式'],['edit','编辑模式'],['sculpt','雕刻模式'],['paint','材质绘制'],['mask','蒙版绘制'],['fill','蒙版填充'],['place','贴花放置'],['view','查看']],mode,next=>void chooseMode(next));
     const elementModes=[['vertex','顶点','1'],['edge','边','2'],['face','面','3']];
     let selectedElement=state.element||'vertex';
     const component=el('div','mesh-element-modes');
@@ -595,7 +595,42 @@ export function registerAreaEditors(registry,bridge){
     }
     toolbar.append(modes,component,viewButton,selectButton,addButton,meshButton,tool,orientation,transformPivot,snapping.root,proportional.root,cursorButton,boxSelect,foreground,materialPicker,clearSample,maskInk,createPaintLayer,
       chromeButton(button('适应',()=>{markCameraFree();viewport.fit();}),'fit'));
-    const modeIcons={object:'objectMode',edit:'editMode',paint:'brush',mask:'mask',fill:'paintBucket',place:'image',view:'eye'};
+    let mirrorEdit=false,merge=false;
+    const mirrorEditButton=button('X 对称',()=>{
+      mirrorEdit=!mirrorEdit;mirrorEditButton.setAttribute('aria-pressed',mirrorEdit);
+      syncMerge();
+    },'X 对称编辑');
+    const mergeButton=button('自动合并',()=>{
+      merge=!merge;mergeButton.setAttribute('aria-pressed',merge);
+    },'合并中线重合顶点');
+    function syncMerge(){
+      const clip=project.document?.paint?.animation;
+      mergeButton.hidden=mode==='sculpt'?!(sculptOptions.symmetry&&sculptOptions.clip):mode!=='edit'||!mirrorEdit;
+      mergeButton.disabled=!!(clip?.bones?.length||clip?.shapes?.length);
+      mergeButton.title=mergeButton.disabled?'已绑定骨骼或形态键，保留顶点编号':'自动焊接单个网格中移到中线的重合顶点';
+    }
+    mirrorEditButton.hidden=mergeButton.hidden=true;
+    toolbar.insertBefore(mirrorEditButton,viewButton);toolbar.insertBefore(mergeButton,viewButton);
+    const sculptBar=el('div','character-sculpt-bar');
+    const sculptOptions={tool:0,radius:55,strength:.55,symmetry:true,clip:true};
+    const sculptUpdate=()=>{modeler.sculptSettings(sculptOptions);syncMerge();};
+    const sculptChoice=choice('雕刻笔刷',['抓取','黏土','平滑','膨胀','锐化','遮罩'].map((t,i)=>[i,t]),'0',v=>{sculptOptions.tool=+v;sculptUpdate();});
+    sculptBar.append(sculptChoice);enhanceSelectMenu(sculptChoice);
+    for(const [key,label,max] of [['radius','半径',300],['strength','强度',100]]){
+      const field=el('label','',label),input=el('input');
+      input.type='number';input.min=1;input.max=max;input.setAttribute('aria-label','雕刻'+label);
+      const scale=key==='strength'?100:1;
+      input.value=Math.round(sculptOptions[key]*scale);
+      input.onchange=()=>{input.value=Math.min(max,Math.max(1,Math.round(+input.value||1)));sculptOptions[key]=+input.value/scale;sculptUpdate();};
+      field.append(input);sculptBar.append(field);
+    }
+    for(const [key,label] of [['symmetry','X 对称'],['clip','中线吸附']]){
+      const b=button(label,()=>{sculptOptions[key]=!sculptOptions[key];b.setAttribute('aria-pressed',sculptOptions[key]);sculptUpdate();});
+      b.setAttribute('aria-pressed','true');sculptBar.append(b);
+    }
+    sculptBar.append(button('清除遮罩',()=>modeler.clearSculptMask()));
+    sculptBar.hidden=true;toolbar.insertBefore(sculptBar,component);
+    const modeIcons={sculpt:'brush',object:'objectMode',edit:'editMode',paint:'brush',mask:'mask',fill:'paintBucket',place:'image',view:'eye'};
     enhanceSelectMenu(modes,{menuClass:'viewport-mode-menu',optionIcon:option=>workspaceIcons[modeIcons[option.value]]});
     const transformIcons={translate:workspaceIcons.move,rotate:workspaceIcons.rotate,scale:workspaceIcons.scale};
     enhanceSelectMenu(orientation,{menuIcon:optionIcons({global:'world',local:'axes'})});
@@ -977,7 +1012,9 @@ export function registerAreaEditors(registry,bridge){
       sidebar?.sync();
       syncRenderPreview();
       if(next.binding){lastScene=next;if(!project.scene||project.scene.owner===ctx.areaId)publishScene();}
-    },{signal,snapping:snapping.read,proportional:proportional.read,rememberRadius:proportional.remember,trackPointer:({clientX,clientY})=>{lastPointer={clientX,clientY};},
+    },{signal,symmetry:()=>mirrorEdit,autoWeld:()=>merge&&!mergeButton.hidden&&!mergeButton.disabled,
+      weld:(operation,revision)=>bridge.editMesh(project.origin(),{operation,weldStart:revision}),
+      snapping:snapping.read,proportional:proportional.read,rememberRadius:proportional.remember,trackPointer:({clientX,clientY})=>{lastPointer={clientX,clientY};},
       read:()=>project.document,rotationOrder:()=>sidebar?.getState().sidebarEulerOrder,save:(modeling,rev,id)=>bridge.saveModel(modeling,{id,revision:rev}),travel:direction=>project.travel(direction)});
     bindGesture(stage,'viewport.transform',async(value,play,signal,issue)=>{
       if(mode!=='object')setMode('object');
@@ -1465,13 +1502,17 @@ export function registerAreaEditors(registry,bridge){
       if(mode!==next)weld.close();
       modeGeneration++;mode=next;modes.value=next;picking=false;pickerMessage='';syncSelectMenu(modes);painter.setMode(['paint','mask','fill','place'].includes(mode)?mode:'orbit');
       if(view.dataset.state==='ready'){
-        if(['object','edit'].includes(mode)){modeler.open(viewport.modelingContext(),project.document.id);modeler.setMode(mode);modeler.setElement(selectedElement);modeler.setTool(tool.value);modeler.setOrientation(orientation.value);modeler.setPivot(transformPivot.value);}
+        if(['object','edit','sculpt'].includes(mode)){modeler.open(viewport.modelingContext(),project.document.id);modeler.setMode(mode);modeler.setElement(selectedElement);modeler.setTool(tool.value);modeler.setOrientation(orientation.value);modeler.setPivot(transformPivot.value);}
         else modeler.close();
       }
       foreground.hidden=mode!=='paint';visible(maskInk,['mask','fill'].includes(mode));controls.bar.hidden=!['paint','mask'].includes(mode);visible(component,mode==='edit');visible(tool,inModeling());visible(orientation,inModeling());visible(transformPivot,inModeling());snapping.sync(inModeling(),!!modelState?.dragging||!!project.sceneElement);cursorButton.hidden=selectButton.hidden=boxSelect.hidden=!inModeling();selectButton.disabled=boxSelect.disabled=!canBoxSelect();syncPicker();onChange();
       addButton.hidden=meshButton.hidden=!inModeling();
       meshButton.textContent=meshButton.title=mode==='edit'?'网格':'物体';
-      createPaintLayer.hidden=inModeling();
+      sculptBar.hidden=mode!=='sculpt';mirrorEditButton.hidden=mode!=='edit';syncMerge();
+      if(mode==='sculpt'&&view.dataset.state==='ready'){
+        sculptUpdate();status.textContent='拖动雕刻　Shift 平滑　Ctrl 反向　Esc 取消笔触';
+      }
+      createPaintLayer.hidden=inModeling()||mode==='sculpt';
       display.refresh();syncToolUI();syncHandles();syncSceneCursor();syncRenderPreview();
     }
     function releaseFrame(){
@@ -1696,7 +1737,7 @@ export function registerAreaEditors(registry,bridge){
         return;
       }
       if(['object','edit'].includes(mode)&&!project.sceneElement&&modeler.transformKey(event,lastPointer)){event.preventDefault();event.stopPropagation();resetNumeric();onChange();return;}
-      if(mod&&key==='z'){event.preventDefault();if(['object','edit'].includes(mode)){if(!modeler.cancelTransform())modeler.travel(event.shiftKey?'redo':'undo');}else if(!painter.isEditing()||event.shiftKey)void project.travel(event.shiftKey?'redo':'undo').catch(ctx.error);else painter.cancel({preserveMode:true});}
+      if(mod&&key==='z'){event.preventDefault();if(['object','edit','sculpt'].includes(mode)){if(!modeler.cancelTransform())modeler.travel(event.shiftKey?'redo':'undo');}else if(!painter.isEditing()||event.shiftKey)void project.travel(event.shiftKey?'redo':'undo').catch(ctx.error);else painter.cancel({preserveMode:true});}
       else if(key==='tab'&&event.target.matches('canvas')&&!mod&&!event.altKey&&!event.shiftKey){event.preventDefault();setMode(mode==='edit'?'object':'edit');}
       else if(key==='escape'){modeler.cancelTransform();painter.cancel({preserveMode:true});if(placement){placement=null;setMode('view');}}
       else if(['x','d'].includes(key)&&['paint','mask','fill'].includes(mode)){sampledBrush=null;bridge.colorKey(key,['mask','fill'].includes(mode)?'mask':'paint');maskInk.value=String(Math.round(bridge.maskInk()));syncPicker();}

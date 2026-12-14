@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {brushRing} from './character-sculpt.mjs';
 
 // Bind coordinates use the same Z-up space as the object animation tracks.
 const axes=new T.Matrix4().makeRotationX(Math.PI/2);
@@ -138,91 +139,109 @@ function mirrorIndices(root,object,points,axis){
   return points.map(({world})=>{const v=zup(world);v[axis]*=-1;return index.get(key(v));});
 }
 
-// Paint against bind geometry. The overlay captures only brush gestures and
-// keeps an uncommitted stroke buffer until Apply.
-export function vertexBrush({root,canvas,camera},item,shape,settings){
-  const meshes=bindMeshes(root,item.object);
-  const layer=document.createElement('canvas');
-  layer.className='motion-brush';layer.width=canvas.clientWidth;layer.height=canvas.clientHeight;
-  layer.style.pointerEvents='auto';
-  for(const event of ['click','pointerdown','pointermove','pointerup','mousedown','mouseup'])
-    layer.addEventListener(event,e=>e.stopPropagation());
-  const stage=canvas.closest('.editor-viewport-stage')||canvas.parentElement;
-  const rect=canvas.getBoundingClientRect(),base=stage.getBoundingClientRect();
-  Object.assign(layer.style,{left:(rect.left-base.left)+'px',top:(rect.top-base.top)+'px',width:rect.width+'px',height:rect.height+'px'});
-  stage.append(layer);
-  const ctx=layer.getContext('2d'),ray=new T.Raycaster(),v=new T.Vector3(),normal=new T.Vector3();
-  const edits=structuredClone((shape?item.deltas:item.weights)||{}),points=[];
-  camera.updateMatrixWorld(true);
+// Raycast the evaluated pose, but retain bind-space indices for mirrored edits.
+// The overlay is installed only during interactive draws, never on export.
+export function vertexBrush({root,canvas,getCamera,overlay,posed,update},item,shape,settings){
+  const meshes=bindMeshes(root,item.object),offsets=new Map(),attributes=new Map();
+  const points=[],neighbors=[],seams=new Map(),touched=new Set();
+  const edits=structuredClone((shape?item.deltas:item.weights)||{});
+  const material=new T.MeshMatcapMaterial({vertexColors:true,side:T.DoubleSide,toneMapped:false});
   for(const mesh of meshes){
-    const geo=mesh.geometry,attr=geo.attributes.position;
-    for(let i=0;i<attr.count;i++){
-      const world=v.fromBufferAttribute(attr,i).applyMatrix4(mesh.matrixWorld).clone();
-      const p=v.project(camera);
-      const dir=geo.attributes.normal?normal.fromBufferAttribute(geo.attributes.normal,i).clone():new T.Vector3(0,1,0);
-      points.push({x:(p.x+1)*layer.width/2,y:(1-p.y)*layer.height/2,world,dir});
+    const g=mesh.geometry,a=g.attributes.position,offset=points.length;
+    offsets.set(mesh,offset);
+    const colors=new T.BufferAttribute(new Float32Array(a.count*3),3);
+    attributes.set(mesh,colors);
+    for(let i=0;i<a.count;i++){
+      const world=new T.Vector3().fromBufferAttribute(a,i).applyMatrix4(mesh.matrixWorld);
+      const dir=g.attributes.normal?new T.Vector3().fromBufferAttribute(g.attributes.normal,i):new T.Vector3(0,1,0);
+      const key=world.toArray().join(',');
+      const adjacent=new Set();neighbors.push(adjacent);
+      if(seams.has(key)){const j=seams.get(key);adjacent.add(j);neighbors[j].add(offset+i);}
+      else seams.set(key,offset+i);
+      points.push({world,dir,mesh,i});
+    }
+    for(let j=0;j<(g.index?.count??a.count);j+=3){
+      const ids=[0,1,2].map(k=>offset+(g.index?.getX(j+k)??j+k));
+      for(const i of ids)for(const k of ids)if(i!==k)neighbors[i].add(k);
     }
   }
-  const touched=new Set(),neighbors=[];
-  if(!shape){
-    let offset=0;
-    for(const {geometry:g} of meshes){
-      const count=g.attributes.position.count;
-      for(let j=0;j<(g.index?.count??count);j+=3){
-        const ids=[0,1,2].map(k=>offset+(g.index?g.index.getX(j+k):j+k));
-        for(const i of ids)for(const k of ids)if(i!==k)(neighbors[i]??=new Set()).add(k);
-      }
-      offset+=count;
-    }
-  }
-  let active=false,x=-500,y=-500;
-  function redraw(){
-    ctx.clearRect(0,0,layer.width,layer.height);
-    ctx.globalAlpha=.8;
-    for(const [i,p] of points.entries()){
-      const w=shape?(edits[i]?1:0):edits[i]??item.weight;
-      ctx.fillStyle='hsl('+Math.round((1-w)*220)+' 85% 60%)';
-      ctx.fillRect(p.x-1.5,p.y-1.5,3,3);
-    }
-    ctx.strokeStyle='white';ctx.beginPath();ctx.arc(x,y,settings.radius,0,Math.PI*2);ctx.stroke();
-  }
-  function paint(e){
-    x=e.offsetX;y=e.offsetY;
-    if(active){
-      ray.setFromCamera(new T.Vector2(2*x/layer.width-1,1-2*y/layer.height),camera);
-      const hit=ray.intersectObjects(meshes,false)[0];
-      if(hit){
-        const radius=hit.point.distanceTo(hit.point.clone().project(camera).add(new T.Vector3(0,2*settings.radius/layer.height,0)).unproject(camera));
-        const smooth=!shape&&settings.smooth&&!e.shiftKey;
-        const weights=smooth?points.map((_,i)=>edits[i]??item.weight):null;
-        points.forEach(({world,dir},i)=>{
-          const w=1-world.distanceTo(hit.point)/Math.max(radius,1e-8);if(w<=0)return;
-          if(shape){
-            if(e.shiftKey)delete edits[i];
-            else edits[i]=dir.clone().multiplyScalar(w*settings.amount).toArray();
-          }else{
-            const before=edits[i]??item.weight;
-            const adjacent=neighbors[i];
-            const value=smooth&&adjacent?.size?[...adjacent].reduce((sum,k)=>sum+weights[k],0)/adjacent.size:settings.value;
-            edits[i]=T.MathUtils.lerp(before,e.shiftKey?0:value,Math.min(1,w*2));touched.add(i);
-          }
-        });
-      }
-    }
-    redraw();
-  }
-  layer.onpointerdown=e=>{if(e.button!==0)return;layer.setPointerCapture(e.pointerId);active=true;paint(e);};
-  layer.onpointermove=paint;
-  layer.onpointercancel=layer.onpointerup=()=>{active=false;};
-  redraw();
-  return {edits,weights(bones,other){
+  const ring=brushRing(canvas),ray=new T.Raycaster(),v=new T.Vector3(),color=new T.Color();
+  const stage=canvas.closest('.editor-viewport-stage')||canvas.parentElement;
+  const events=new AbortController();
+  let pointer=null,mirrorMap,mirrorKey;
+  function weights(bones,other){
     const changes={},mirror={};
-    const indices=other&&mirrorIndices(root,other.object,points,settings.axis);
+    if(other&&mirrorKey!==other.id+':'+settings.axis){
+      mirrorKey=other.id+':'+settings.axis;
+      mirrorMap=mirrorIndices(root,other.object,points,settings.axis);
+    }
     for(const i of touched){
       changes[i]=edits[i];
-      if(indices)for(const j of indices[i]||[])mirror[j]=edits[i];
+      if(other)for(const j of mirrorMap[i]||[])mirror[j]=edits[i];
     }
     if(other&&touched.size&&!Object.keys(mirror).length)throw Error('找不到对称顶点，请检查镜像轴或关闭镜像');
     return weightStroke(bones,item,changes,settings.normalize,other&&{bone:other,edits:mirror});
-  },close:()=>layer.remove()};
+  }
+  function redraw(){
+    const result=shape?null:settings.preview(weights);
+    const group=result?.find(b=>b.id===item.id);
+    if(result)update(result);
+    for(const [j,{mesh,i}] of points.entries()){
+      const w=shape?(edits[j]?1:0):group?.weights?.[j]??edits[j]??item.weight;
+      color.setHSL((1-w)*.64,.91,.34+.16*w);
+      attributes.get(mesh).setXYZ(i,color.r,color.g,color.b);
+    }
+    for(const attr of attributes.values())attr.needsUpdate=true;
+    overlay({attributes,material});
+  }
+  function paint(e){
+    const rect=canvas.getBoundingClientRect(),camera=getCamera();
+    ray.setFromCamera(new T.Vector2(2*(e.clientX-rect.left)/rect.width-1,1-2*(e.clientY-rect.top)/rect.height),camera);
+    const changed=[];
+    posed(()=>{
+      root.updateMatrixWorld(true);
+      const hit=ray.intersectObjects(meshes,false)[0];if(!hit?.face)return;
+      const radius=hit.point.distanceTo(hit.point.clone().project(camera).add(new T.Vector3(0,2*settings.radius/rect.height,0)).unproject(camera));
+      // Only cross edges on the hit surface, not the opposite lip or eyelid.
+      const start=offsets.get(hit.object);
+      const seen=new Set([hit.face.a+start,hit.face.b+start,hit.face.c+start]);
+      for(const j of seen){
+        const {mesh,i}=points[j];
+        v.fromBufferAttribute(mesh.geometry.attributes.position,i).applyMatrix4(mesh.matrixWorld);
+        const w=1-v.distanceTo(hit.point)/Math.max(radius,1e-8);
+        if(w<=0)continue;
+        changed.push([j,w]);for(const n of neighbors[j])seen.add(n);
+      }
+    });
+    if(!changed.length)return;
+    const read=j=>edits[j]??item.weight;
+    const smooth=!shape&&settings.smooth&&!e.shiftKey;
+    const values=smooth?changed.map(([j])=>[...neighbors[j]].reduce((s,k)=>s+read(k),0)/neighbors[j].size):null;
+    changed.forEach(([j,w],k)=>{
+      if(shape){
+        if(e.shiftKey)delete edits[j];else edits[j]=points[j].dir.clone().multiplyScalar(w*settings.amount).toArray();
+      }else{
+        edits[j]=T.MathUtils.lerp(read(j),e.shiftKey?0:values?.[k]??settings.value,Math.min(1,w*2));
+        touched.add(j);
+      }
+    });
+    redraw();
+  }
+  function handle(e){
+    if(e.type==='pointermove'&&e.target===canvas)ring.move(e,settings.radius);
+    if(e.type==='pointerdown'){
+      if(e.target!==canvas||e.button!==0)return;
+      pointer=e.pointerId;canvas.setPointerCapture(pointer);
+    }
+    if(e.pointerId!==pointer)return;
+    e.stopImmediatePropagation();e.preventDefault();
+    if(e.type==='pointerdown'||e.type==='pointermove'){
+      try{paint(e);}catch(err){pointer=null;settings.error(err);}
+    }else pointer=null;
+  }
+  redraw();
+  for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
+    stage.addEventListener(type,handle,{capture:true,signal:events.signal});
+  canvas.addEventListener('pointerleave',ring.hide,{signal:events.signal});
+  return {edits,weights,close(){events.abort();ring.close();overlay(null);material.dispose();}};
 }
