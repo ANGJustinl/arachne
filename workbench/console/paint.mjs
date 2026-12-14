@@ -762,7 +762,11 @@ export async function runPaintCommands(doc,body,{receipt=false,deferred=false}={
 export function editPaint(doc,{revision,operations,strokeRequestId},registered,textureSeeds,options={}){
   let receipt;
   if(strokeRequestId!==undefined){
-    if(!Array.isArray(operations)||operations.length!==1)
+    // A CLI batch uses one receipt for the entire atomic edit. Preserve
+    // single-stroke semantics for both existing UI queues.
+    if(!Array.isArray(operations)||!operations.length||operations.length>128||
+      (operations.length>1&&!operations.every(op=>op?.op==='image'&&op.action==='stroke'&&
+        op.documentId===operations[0].documentId&&op.layerId===operations[0].layerId&&op.target===operations[0].target)))
       throw Error('笔触保存编号无效');
     const plan=processStrokeQueue({check:'planReceipt',request:strokeRequestId,operation:strokeHeader(operations[0]?.op==='textureSet'?operations[0].edit:operations[0]),
       expected:revision??null,current:doc.revision,receipts:doc.strokeSaveReceipts??[]},Buffer.from(JSON.stringify(operations)));
@@ -1656,10 +1660,10 @@ export async function writeModelGlb(doc,request,folder,signal){
 }
 
 async function writePaintGlb(doc,{bake,textureSetBakes,input,model,out,stage,j,run,signal}){
-  stage(j,'将已确认的 4K 贴图与建模修改写入 GLB');
+  stage(j,`写入 GLB，贴图上限 ${j.textureSize??4096} px`);
   const prefix='ARACHNE_GLB_EXPORT ';
   let result;
-  await run('glb-input',{...glbModelOptions(doc,model,out),material:doc.source.material,bake,
+  await run('glb-input',{...glbModelOptions(doc,model,out),textureSize:j.textureSize,material:doc.source.material,bake,
     textureSetBakes:textureSetBakes??{},textureRoot:input},paintToolsExecutable(),['export-baked-glb'],
     {onLine:line=>{if(line.startsWith(prefix))result=JSON.parse(line.slice(prefix.length));}});
   signal?.throwIfAborted();
@@ -1783,19 +1787,21 @@ export async function runPaintJob(j,doc,{stage,update,runProcess,getJob,reusable
     const model=j.type==='paint-render'?await (await import('./viewport.mjs')).registeredViewportModel(doc,{signal,renderVisibility}):null;
     if(model&&doc.modeling?.steps?.length&&doc.modeling.modelSha256!==model.sha256)
       throw Error('工程建模绑定与登记模型不一致');
+    const reusedTextureSets=[];
     async function bakeStack(scoped,output,key){
       signal?.throwIfAborted();
       const name=scoped.source.material,scopeBinding=paintBinding(scoped),fingerprint=paintBakeFingerprint(scoped,scopeBinding);
-      const geometry=await preparePaintGeometry(scoped,{signal,frozen:true});
-      const compose={...paintInput(scoped,scopeBinding),source:geometry.source,surfaceSources:geometry.surfaceSources,
-        out:output,draft,bakeFingerprint:fingerprint};
       const cached=await copyReusablePaintBake(scoped,previous,fingerprint,output,{binding:scopeBinding,signal});
       if(cached){
         stage(j,'复用已验证的 4K 涂装贴图 · '+name);
-        atomic(path.join(folder,key+'.json'),compose);
+        // A verified slot needs neither projection geometry nor a new worker input.
+        reusedTextureSets.push(name);
         if(scoped===doc)update(j,{reusedPaintBake:{jobId:cached.id,revision:cached.revision}});
         return cached.report;
       }
+      const geometry=await preparePaintGeometry(scoped,{signal,frozen:true});
+      const compose={...paintInput(scoped,scopeBinding),source:geometry.source,surfaceSources:geometry.surfaceSources,
+        out:output,draft,bakeFingerprint:fingerprint};
       const bakeStage=(draft?'生成 1K 试算':'合成八通道并写回原 UV')+' · '+name;
       await bakeMaterialStack(compose,path.join(folder,key+'.json'),(exe,args,options)=>runProcess(j,exe,args,options),{
         signal,onRasterize:()=>stage(j,'合成引用的图像文档 · '+name),onBake:()=>stage(j,bakeStage)
@@ -1815,6 +1821,7 @@ export async function runPaintJob(j,doc,{stage,update,runProcess,getJob,reusable
     }
     await verifyPaint(doc,{signal});
     const extra=Object.keys(textureSetBakes).length?{textureSetBakes}:{};
+    if(reusedTextureSets.length)extra.reusedTextureSets=reusedTextureSets;
     if(model){
       const render=await renderPaintFrame(j,doc,{model,report,textureSetBakes,input:out,out:path.join(folder,'path-tracing'),binding,stage,update,signal});
       update(j,{...(report?{paintReport:report}:{}),...extra,render,renderUrl:url('path-tracing/render.png'),validationUrl:url('path-tracing/validation.json'),

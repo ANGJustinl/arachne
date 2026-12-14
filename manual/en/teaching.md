@@ -74,3 +74,11 @@ Use `--archive` to select another archive. Review `report.json` and checkpoint P
 Stop on `passed:false`, a nonzero exit, a revision conflict or user takeover. Keep `step`, `error` and any `observed` value. Query actual state first. Use `arachne ui resume --project PROJECT_ID --json` only when `canResume:true`, the cause is resolved and the session, revision and workspace are unchanged.
 
 Esc or `arachne ui cancel --project PROJECT_ID --json` stops playback. Committed changes remain. Checkpoints do not roll them back. Never repeat an uncertain write after a disconnect. Report actual changes, checks and remaining failures.
+
+## Batch strokes and session recovery
+
+Check availability with `arachne image --help` on development builds. For unattended drawing use `image layers`, `image stroke` and `image export` as described in [drawing and delivery](https://avroracl.github.io/arachne/next/en/cli.md). Use UI playback to show the actual interface.
+
+A recorded 2D stroke uses `op:stroke`, `target:image.brush` and `writes:1`. Keep the recorded value fields document, layer, plane (material or mask), duration in milliseconds and brush. Keep uv true, radius, opacity, hardness, stamps and breaks. Recorded coordinates use the internal 4096 grid. Canvas-relative points and pixel radii require conversion.
+
+Development builds support `arachne ui status --project PROJECT_ID --json`. An unacknowledged cancellation disconnects after five seconds. Disconnect also requests cancellation. Verify the current revision before reconnecting.

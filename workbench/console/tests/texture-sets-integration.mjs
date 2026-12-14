@@ -530,8 +530,17 @@ async function verifyTextureCommands(doc,route){
     assert.deepEqual(uvBytes(bytes),uvBytes(await fs.readFile(doc.source.reviewSource)));
     assert.deepEqual(gltf.materials.map(({name})=>name),['Shell','Latch']);
     const viewFor=index=>gltf.bufferViews[gltf.images[gltf.textures[index].source].bufferView];
+    assert.deepEqual(preview.reusedTextureSets,['Shell','Latch']);
+    const solid=gltf.materials[0].pbrMetallicRoughness;
+    assert.equal(solid.baseColorTexture,undefined);
+    assert.equal(solid.metallicRoughnessTexture,undefined);
+    assert.equal(solid.metallicFactor,0);
+    assert.equal(solid.roughnessFactor,43/255);
+    const srgb=v=>Math.round(255*(v<=.0031308?12.92*v:1.055*Math.pow(v,1/2.4)-.055));
+    assert.deepEqual(solid.baseColorFactor.slice(0,3).map(srgb),[217,40,32]);
+    assert.equal(solid.baseColorFactor[3],1);
     const starts=new Set();
-    for(const {pbrMetallicRoughness:pbr} of gltf.materials){
+    for(const {pbrMetallicRoughness:pbr} of gltf.materials.slice(1)){
       for(const map of [pbr.baseColorTexture,pbr.metallicRoughnessTexture]){
         const view=viewFor(map.index),start=28+jsonSize+(view.byteOffset??0);
         assert.equal(bytes.toString('ascii',start+12,start+16),'IHDR');
@@ -539,7 +548,14 @@ async function verifyTextureCommands(doc,route){
         starts.add(start);
       }
     }
-    assert.equal(starts.size,4);
+    assert.equal(starts.size,2);
+    if(!archiveSmoke){
+      await commands(scoped('Latch',{op:'update',id:ink.id,patch:{values:{...ink.values,roughness:.62}}}));
+      const revised=await finished(await json(paint+'/preview',{revision:doc.revision}));
+      assert.deepEqual(revised.reusedTextureSets,['Shell']);
+      assert.deepEqual(revised.paintReport.files,preview.paintReport.files);
+      assert.notDeepEqual(revised.textureSetBakes.Latch.report.files,preview.textureSetBakes.Latch.report.files);
+    }
     console.log('PASS 4K cache reused across revisions, copied maps verified independently and both stacks embedded in GLB');
   }
   if(archiveSmoke){

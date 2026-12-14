@@ -39,8 +39,11 @@ impl Workbench {
     pub(crate) fn request(&self, route: &str, data: Option<Map<String, Value>>) -> Result<Value> {
         let url = format!("{}{route}", self.base);
         let mut response = if let Some(data) = data {
-            self.client
-                .post(&url)
+            let request = self.client.post(&url);
+            let request = if route.ends_with("/paint/export-glb") && data.get("confirmed") == Some(&Value::Bool(true)) {
+                request.header("Origin", self.base.as_str())
+            } else { request };
+            request
                 .header("Content-Type", "application/json")
                 // Distinguish CLI edits from workbench clicks for optional view following.
                 // This is a presentation hint, never an authorization credential.
@@ -66,6 +69,17 @@ impl Workbench {
         } else {
             Err(serde_json::to_string(&value)?.into())
         }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn image_png(&self, id: &str, body: &Value) -> Result<Vec<u8>> {
+        let mut res = self.client.post(format!("{}/api/projects/{id}/paint/image-export",self.base))
+            .header("Content-Type", "application/json")
+            .send(serde_json::to_vec(body)?.as_slice())?;
+        if res.status().as_u16() != 200 {
+            return Err(format!("PNG 导出失败（{}）{}",res.status(),res.body_mut().read_to_string()?).into());
+        }
+        Ok(res.body_mut().with_config().limit(256*1024*1024).read_to_vec()?)
     }
 
     pub(crate) fn post_preview(&self, id: &str, body: &Value) -> Result<Vec<u8>> {

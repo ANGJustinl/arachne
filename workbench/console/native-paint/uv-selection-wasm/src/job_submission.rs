@@ -85,6 +85,14 @@ impl Request {
                         texture_presets::select(source.get("texturePreset"))
                     })
                     .transpose()?;
+                let size = if job_type == "paint-glb-export" {
+                    let source = if previous.is_null() { &options } else { &previous };
+                    match source.get("textureSize").map(Value::as_u64) {
+                        None => Some(4096),
+                        Some(Some(n @ (512 | 1024 | 2048 | 4096))) => Some(n),
+                        _ => return Err("GLB 贴图尺寸须为 512、1024、2048 或 4096".into()),
+                    }
+                } else { None };
                 let export = texture.is_some() || job_type == "paint-glb-export";
                 let preview =
                     non_null(&previous["paintPreviewId"]).unwrap_or(&options["previewId"]);
@@ -110,6 +118,9 @@ impl Request {
                             return Err("请求编号已用于其他渲染设置".into());
                         }
                     }
+                    if size.is_some_and(|n| n != prior["textureSize"].as_u64().unwrap_or(4096)) {
+                        return Err("请求编号已用于其他 GLB 贴图尺寸".into());
+                    }
                     if export && prior["paintPreviewId"] != *preview {
                         return Err("请求编号已用于其他 4K 预览".into());
                     }
@@ -133,6 +144,9 @@ impl Request {
                     return Ok(json!({"reuse": true}));
                 }
                 let mut fields = json!({});
+                if let Some(n) = size {
+                    fields["textureSize"] = json!(n);
+                }
                 if export {
                     fields["paintPreviewId"] = preview.clone();
                     if let Some(confirmed) = non_null(&previous["paintConfirmedAt"]) {

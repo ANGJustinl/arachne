@@ -195,3 +195,44 @@ Verify the project and revision, save example as demo.json and run on an M-01 co
 Check the result and disconnect.
 
 {{uiDisconnect}}
+
+{{development}}
+## Unattended drawing and delivery
+
+Use the matching development CLI and local workbench service. No foreground tab or UI ticket is required. Create a canvas or inspect an existing project.
+
+{{imageCreate}}
+
+{{imageLayers}}
+
+Use an existing pixel layer or add one. Supply `--document ID` for multiple documents. Use the resulting layer ID and latest revision below.
+
+{{imageAdd}}
+
+Save this array as `strokes.json`. Coordinates run from top left [0,0] to bottom right [1,1]. Each stroke takes 1–2048 points with optional pressure as a third value in 0–1. Radius uses horizontal canvas pixels, 1–512 at the default scale. Optional settings include opacity and hardness in 0–1, flow in 0.01–1, spacing in 0.05–2 and `erase:true`.
+
+```json
+[{"points":[[0.1,0.2],[0.8,0.5]],"radius":12,"color":"#227799"}]
+```
+
+{{imageStroke}}
+
+Each batch of up to 64 strokes is one undo step. Retry with the identical file, layer and **original revision**. Check `skipped` for confirmed strokes. Only 64 recent receipts are retained. Keep files within 4096 strokes and stop on a conflict or expired receipt.
+
+{{imagePng}}
+
+PNG is flattened. Use `arachne project save --project PROJECT_ID --output canvas.arcd` for editable layers. Compressed strokes may be embedded directly in the archive.
+
+## Export a painted GLB
+
+Use a 3D paint project ID and its revision. The CLI generates and confirms the frozen preview and verifies the local file.
+
+{{glb}}
+
+Choose 512, 1024, 2048 or 4096 (default) for newly baked maps. Uniform channels can become material factors. Local markings still require textures. Source assets remain intact. Check `reusedTextureSets` for cached slots. Use `--replace` to overwrite an existing output.
+
+## Check a live session
+
+{{uiStatus}}
+
+The status is `waiting`, `connected`, `busy`, `cancelling` or `disconnected`.

@@ -145,7 +145,7 @@ fn read_settings(path: Option<&Path>) -> Result<Map<String, Value>> {
     }
 }
 
-fn wait_for_job(workbench: &Workbench, project_id: &str, job_id: &str, timeout_secs: u64) -> Result<Value> {
+pub(super) fn wait_for_job(workbench: &Workbench, project_id: &str, job_id: &str, timeout_secs: u64) -> Result<Value> {
     let deadline = Instant::now() + Duration::from_secs(timeout_secs.max(1));
     let route = format!("/api/projects/{project_id}/jobs/{job_id}");
     loop {

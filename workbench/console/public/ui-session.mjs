@@ -92,7 +92,8 @@ export function connectFlow(context,ticket){
     document.getElementById('status').textContent='AI 连接已失效，请用 arachne ui connect 重新获取链接';
   };
   channel.onmessage=async event=>{
-    if(closed||host.snapshot().project!==id)return;
+    if(closed)return;
+    if(host.snapshot().project!==id){close();return;}
     const message=JSON.parse(event.data);
     if(message.token){token=message.token;sync();return;}
     if(message.disconnect){close();return;}

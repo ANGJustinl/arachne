@@ -1,13 +1,15 @@
 //! Export edits to a registered GLB, with optional baked textures for delivery.
 
 use crate::bicubic_resize::{bilinear_gray, bilinear_rgb_pixels};
+use crate::color_pixels::{unit_byte, SRGB_BYTES, SRGB_QUANTIZATION};
 use crate::document_png::{encode_filtered_scanlines, luma_byte, open_png, read_png_rgba};
+use crate::file_hash::{digest_hex, HashWriter};
 use crate::glb_binary::write_glb;
-use crate::glb_writer::{glb_lengths, write_glb_chunks};
 use crate::glb_image::Image;
 use crate::glb_mesh_export::append_vectors;
 use crate::glb_registration::{field, set, Object, Replay};
 use crate::glb_topology::{group_positions_agree, Document};
+use crate::glb_writer::{glb_lengths, write_glb_chunks};
 use crate::model_transform::Step;
 use crate::registered_asset_files::AssetFiles;
 use crate::registered_glb::RegisteredGlb;
@@ -15,7 +17,6 @@ use crate::render_material_plan::{active_channels, directory, present_channels, 
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, value::to_raw_value};
-use crate::file_hash::{digest_hex, HashWriter};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
@@ -32,6 +33,7 @@ const REFERENCE: &str = "GLB 内嵌贴图引用无效";
 struct SceneExport {
     model: Model,
     revision: u64,
+    texture_size: Option<usize>,
     out: PathBuf,
     modeling: Option<Modeling>,
     #[serde(default)]
@@ -139,7 +141,13 @@ impl Stack {
         Self {
             maps: present_channels(report)
                 .map(|(name, file, sha256, _)| {
-                    (name.into(), Map { file: folder.join(file), sha256: sha256.into() })
+                    (
+                        name.into(),
+                        Map {
+                            file: folder.join(file),
+                            sha256: sha256.into(),
+                        },
+                    )
                 })
                 .collect(),
             active_channels: channels.iter().copied().map(str::to_owned).collect(),
@@ -183,6 +191,8 @@ fn align(binary: &mut Vec<u8>) {
 }
 
 struct Textures {
+    side: usize,
+    generated: HashMap<[u8; 32], usize>,
     binary: Vec<u8>,
     views: Vec<Object>,
     images: Vec<Object>,
@@ -223,10 +233,17 @@ impl Textures {
         name: &str,
         write: impl FnOnce(&mut Vec<u8>) -> Result<()>,
     ) -> Result<serde_json::Value> {
+        let original = self.binary.len();
         align(&mut self.binary);
         let offset = self.binary.len();
         write(&mut self.binary)?;
         let length = self.binary.len() - offset;
+        let digest: [u8; 32] = Sha256::digest(&self.binary[offset..]).into();
+        if let Some(index) = self.generated.get(&digest) {
+            self.binary.truncate(original);
+            return Ok(json!({"index":index}));
+        }
+        self.generated.insert(digest, self.textures.len());
         align(&mut self.binary);
         self.views.push(object(
             json!({"buffer":0,"byteOffset":offset,"byteLength":length}),
@@ -237,6 +254,60 @@ impl Textures {
         self.textures
             .push(object(json!({"source":self.images.len()-1}))?);
         Ok(json!({"index": self.textures.len()-1}))
+    }
+
+    // Box filtering for integer reductions. Average color in linear light,
+    // weighted by opacity so transparent edges cannot bleed into the result.
+    fn baked(
+        &mut self,
+        name: &str,
+        alpha: bool,
+        srgb: bool,
+        pixel: impl Fn(usize) -> [u8; 4],
+    ) -> Result<serde_json::Value> {
+        let side = self.side;
+        let step = SIZE[0] / side;
+        self.png(name, [side; 2], alpha, |i| {
+            if step == 1 {
+                return pixel(i);
+            }
+            let start = (i / side * SIZE[0] + i % side) * step;
+            let mut sum = [0.0; 3];
+            let mut weight = 0.0;
+            for y in 0..step {
+                for x in 0..step {
+                    let p = pixel(start + y * SIZE[0] + x);
+                    let a = if alpha { p[3] as f32 / 255.0 } else { 1.0 };
+                    weight += a;
+                    for k in 0..3 {
+                        sum[k] += a * if srgb {
+                            SRGB_BYTES[p[k] as usize]
+                        } else {
+                            p[k] as f32 / 255.0
+                        };
+                    }
+                }
+            }
+            if weight == 0.0 {
+                return [0; 4];
+            }
+            let mut rgb = sum.map(|v| v / weight);
+            if name == "normal" {
+                let n = rgb.map(|v| v * 2.0 - 1.0);
+                let length = n.iter().map(|v| v * v).sum::<f32>().sqrt();
+                if length > 0.0 {
+                    rgb = n.map(|v| 0.5 + 0.5 * v / length);
+                }
+            }
+            let [r, g, b] = rgb.map(|v| {
+                if srgb {
+                    SRGB_QUANTIZATION.byte(v)
+                } else {
+                    unit_byte(v)
+                }
+            });
+            [r, g, b, unit_byte(weight / (step * step) as f32)]
+        })
     }
 
     fn png(
@@ -272,6 +343,13 @@ impl Textures {
 
 fn object(value: serde_json::Value) -> Result<Object> {
     Ok(serde_json::from_str(to_raw_value(&value)?.get())?)
+}
+
+fn uniform_pixel(pixel: impl Fn(usize) -> [u8; 4]) -> Option<[u8; 4]> {
+    let first = pixel(0);
+    (1..SIZE[0] * SIZE[1])
+        .all(|i| pixel(i) == first)
+        .then_some(first)
 }
 
 fn replace_color(
@@ -329,11 +407,23 @@ fn replace_color(
         }
         factor[3] = 1.0;
     }
-    let texture = textures.png("Base color", SIZE, alpha.is_some(), |i| {
+    let pixel = |i: usize| {
         let [r, g, b] = color.as_ref().map_or([255; 3], |pixels| pixels[i]);
         [r, g, b, alpha.as_ref().map_or(255, |pixels| pixels[i])]
-    })?;
-    set(pbr, "baseColorTexture", texture)?;
+    };
+    if let Some([r, g, b, a]) = uniform_pixel(&pixel) {
+        for (value, code) in factor.iter_mut().zip([r, g, b]) {
+            *value *= f64::from(SRGB_BYTES[code as usize]);
+        }
+        factor[3] *= f64::from(a) / 255.0;
+        pbr.shift_remove("baseColorTexture");
+    } else {
+        set(
+            pbr,
+            "baseColorTexture",
+            textures.baked("Base color", alpha.is_some(), true, pixel)?,
+        )?;
+    }
     set(pbr, "baseColorFactor", factor)
 }
 
@@ -370,7 +460,7 @@ fn replace_metallic_roughness(
     } else {
         None
     };
-    let texture = textures.png("Metallic roughness", SIZE, false, |i| {
+    let pixel = |i: usize| {
         let keep = preserved.as_ref().map_or(255, |pixels| pixels[i]);
         [
             255,
@@ -378,8 +468,24 @@ fn replace_metallic_roughness(
             metallic.as_ref().map_or(keep, |pixels| pixels[i]),
             255,
         ]
-    })?;
-    set(pbr, "metallicRoughnessTexture", texture)?;
+    };
+    if let Some([_, g, b, _]) = uniform_pixel(&pixel) {
+        for (key, painted, code) in [("metallicFactor", metal, b), ("roughnessFactor", rough, g)] {
+            let multiplier = if painted {
+                1.0
+            } else {
+                field::<f64>(pbr, key)?.unwrap_or(1.0)
+            };
+            set(pbr, key, multiplier * f64::from(code) / 255.0)?;
+        }
+        pbr.shift_remove("metallicRoughnessTexture");
+        return Ok(());
+    }
+    set(
+        pbr,
+        "metallicRoughnessTexture",
+        textures.baked("Metallic roughness", false, false, pixel)?,
+    )?;
     if metal {
         set(pbr, "metallicFactor", 1)?;
     }
@@ -394,22 +500,48 @@ fn paint_material(material: &mut Object, textures: &mut Textures, stack: &Stack)
     replace_color(material, &mut pbr, textures, stack)?;
     replace_metallic_roughness(&mut pbr, textures, stack)?;
     set(material, "pbrMetallicRoughness", pbr)?;
+    let mut emission = [1.0; 3];
     for (channel, key) in [
         ("normal", "normalTexture"),
         ("ao", "occlusionTexture"),
         ("emission", "emissiveTexture"),
     ] {
         if stack.enabled(channel) {
-            let bytes = stack.bytes(channel)?;
-            let texture = textures.append(channel, |output| {
-                output.extend(&bytes);
-                Ok(())
-            })?;
+            let pixels = stack.converted(channel, |[r, g, b, _]| [r, g, b, 255])?;
+            if let Some([r, g, b, _]) = uniform_pixel(|i| pixels[i]) {
+                if channel == "emission" {
+                    emission = [r, g, b].map(|v| SRGB_BYTES[v as usize]);
+                    material.shift_remove(key);
+                    continue;
+                }
+                if (channel == "ao" && r == 255)
+                    || (channel == "normal" && [r, g, b] == [128, 128, 255])
+                {
+                    material.shift_remove(key);
+                    continue;
+                }
+                // Non-neutral AO and normal have no corresponding glTF factors.
+                set(
+                    material,
+                    key,
+                    textures.png(channel, [1, 1], false, |_| pixels[0])?,
+                )?;
+                continue;
+            }
+            let texture = if textures.side == SIZE[0] {
+                let bytes = stack.bytes(channel)?;
+                textures.append(channel, |output| {
+                    output.extend(&bytes);
+                    Ok(())
+                })?
+            } else {
+                textures.baked(channel, false, channel == "emission", |i| pixels[i])?
+            };
             set(material, key, texture)?;
         }
     }
     if stack.enabled("emission") {
-        set(material, "emissiveFactor", [1; 3])?;
+        set(material, "emissiveFactor", emission)?;
         if let Some(mut ext) = field::<Object>(material, "extensions")? {
             ext.shift_remove("KHR_materials_emissive_strength");
             set(material, "extensions", ext)?;
@@ -607,7 +739,11 @@ pub fn export_baked_glb(config: &Path) -> Result<BakedGlbSummary> {
             (name, stack)
         })
         .collect();
-    let paint = PaintLayers { material: config.material, primary, texture_sets };
+    let paint = PaintLayers {
+        material: config.material,
+        primary,
+        texture_sets,
+    };
     let sha256 = export_scene(config.scene, Some(paint), write_delivered_glb)?;
     Ok(BakedGlbSummary {
         sha256,
@@ -632,7 +768,13 @@ fn export_scene<T>(
         return Err("原 GLB UV 与登记指纹不一致".into());
     }
     let mut scene: Object = serde_json::from_slice(model.metadata)?;
+    let side = config.texture_size.unwrap_or(4096);
+    if !matches!(side, 512 | 1024 | 2048 | 4096) {
+        return Err("GLB 贴图尺寸无效".into());
+    }
     let mut textures = Textures {
+        side,
+        generated: HashMap::new(),
         binary: model.binary.to_vec(),
         views: required(&scene, "bufferViews")?,
         images: field(&scene, "images")?.unwrap_or_default(),
@@ -657,7 +799,9 @@ fn export_scene<T>(
     if let Some(assets) = config.asset_files {
         for settings in config.source_materials.values() {
             if let Some(mark) = &settings.mark {
-                config.marks.insert(mark.coverage.clone(), assets.mark(&mark.coverage)?);
+                config
+                    .marks
+                    .insert(mark.coverage.clone(), assets.mark(&mark.coverage)?);
             }
         }
     }
@@ -761,4 +905,34 @@ fn apply_paint_layers(
         paint_material(&mut materials[*index], textures, &stack)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    #[test]
+    fn duplicate_generated_maps_share_an_index_without_leaving_bytes() {
+        let mut textures = Textures {
+            binary: vec![7, 8, 9],
+            views: vec![],
+            images: vec![],
+            textures: vec![],
+            generated: HashMap::new(),
+            side: 4096,
+        };
+        let red = |_| [255, 0, 0, 255];
+        let first = textures.png("A", [2, 2], false, red).unwrap();
+        let before = textures.binary.clone();
+        let second = textures.png("B", [2, 2], false, red).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(textures.binary, before);
+        let changed = textures
+            .png("C", [2, 2], false, |i| [255, i as u8, 0, 255])
+            .unwrap();
+        assert_ne!(first, changed);
+        assert_eq!(textures.images.len(), 2);
+        assert_eq!(textures.views.len(), 2);
+        assert_eq!(textures.textures.len(), 2);
+    }
 }

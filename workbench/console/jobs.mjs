@@ -143,8 +143,8 @@ export function mime(name){return ({'.icc':'application/vnd.iccprofile','.png':'
 const planSubmission=request=>processRenderOptions({operation:'jobSubmission',catalog:renderOptionsCatalog,request});
 function submissionRecord(job){
   if(!job)return null;
-  const {id,type,revision,requestId,retryOf,paintSettings,renderBookmark,texturePreset,paintPreviewId,paintConfirmedAt}=job;
-  return {id,type,revision,requestId,retryOf,paintSettings,renderBookmark,texturePreset,paintPreviewId,paintConfirmedAt,
+  const {id,type,revision,requestId,retryOf,paintSettings,renderBookmark,texturePreset,textureSize,paintPreviewId,paintConfirmedAt}=job;
+  return {id,type,revision,requestId,retryOf,paintSettings,renderBookmark,texturePreset,textureSize,paintPreviewId,paintConfirmedAt,
     legacyRender:Boolean(job.cycles||job.passesUrl)};
 }
 function enqueue(pid,items,{doc,retryOf,revision}){

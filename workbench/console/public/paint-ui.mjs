@@ -2814,13 +2814,14 @@ function renderDelivery(j,active,last){
   $('delivery').disabled=!approvedPreviewId||!approvedRenderSettings||!!active;
   $('export-textures').disabled=!ready||!!active;
   $('export-glb').disabled=!ready||!!active;
-  $('export-glb').title='导出建模结果和内嵌 4K PBR 贴图';
+  $('export-glb').title='导出建模结果，纯色通道自动使用材质参数';
   const scope=$('delivery-set-scope');
   scope.hidden=!Object.keys(projectDocument(doc).paint.textureSets??{}).length;
   if(!scope.hidden)scope.textContent=`共 ${1+Object.keys(projectDocument(doc).paint.textureSets).length} 套纹理。贴图 ZIP 按材质槽分目录，GLB 和正式出图使用全部已绘制的槽。`;
-  const preset=$('delivery-texture-preset');
-  preset.disabled=isPaintExport(active);
-  syncSelectMenu(preset);
+  for(const select of [$('delivery-texture-preset'),$('delivery-glb-size')]){
+    select.disabled=isPaintExport(active);
+    syncSelectMenu(select);
+  }
   for(const control of [...Object.values(deliveryControls),$('delivery-format')]){
     control.disabled=active?.type==='paint-export';syncSelectMenu(control);
   }
@@ -3694,7 +3695,7 @@ texturePresetControl.replaceChildren(...Object.entries(textureExportPresets).map
 function syncTexturePreset(value=texturePresetControl.value){
   const preset=Object.hasOwn(textureExportPresets,value)?value:'separate';
   setSelectValue(texturePresetControl,preset);
-  $('delivery-texture-hint').textContent=textureExportPresets[preset].hint;
+  $('delivery-texture-hint').textContent='贴图包：'+textureExportPresets[preset].hint+'　GLB 优先用材质参数保存纯色。';
 }
 let savedTexturePreset;
 try{savedTexturePreset=localStorage.getItem(texturePresetKey);}catch{}
@@ -3950,7 +3951,7 @@ $('export-textures').onclick=()=>run(async()=>{
 },$('delivery-error'));
 $('export-glb').onclick=()=>run(async()=>{
   const previewId=current()?.id;
-  if(previewId)await post('export-glb',{confirmed:true,previewId,requestId:crypto.randomUUID()});
+  if(previewId)await post('export-glb',{confirmed:true,previewId,textureSize:Number($('delivery-glb-size').value),requestId:crypto.randomUUID()});
 },$('delivery-error'));
 $('delivery').onclick=()=>run(async()=>{
   if(!approvedPreviewId||approvedPreviewId!==current()?.id||!approvedRenderSettings)return;

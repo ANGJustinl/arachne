@@ -16,6 +16,8 @@ pub enum Ui {
     },
     /// 获取本机 AI 工作台的一次性链接，在专用标签页中打开
     Connect,
+    /// 查询连接与取消进度，即使协作页无响应也可用
+    Status,
     /// 关闭协作通道并作废未使用的链接
     Disconnect,
     /// 列出当前已连接的语义控件，可按前缀筛选
@@ -69,6 +71,7 @@ pub fn run(
                 json!({"passed":true,"project":id,"url":url,"expiresInMs":reply["expiresInMs"]}),
             );
         }
+        Ui::Status => return workbench.post(&format!("/api/projects/{id}/ui/status"), Default::default()),
         Ui::Disconnect => {
             return Ok(workbench.post(
                 &format!("/api/projects/{id}/ui/disconnect"),

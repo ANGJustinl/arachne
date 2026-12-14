@@ -361,6 +361,116 @@
       "onFailure": [
         "Check active work and session ownership."
       ]
+    },
+    {
+      "id": "imageCreate",
+      "development": true,
+      "command": "arachne image create --name Canvas --width 2048 --height 2048 --json",
+      "requires": [
+        "Start the workbench service. No foreground tab required."
+      ],
+      "verify": [
+        "project",
+        "revision",
+        "documents"
+      ],
+      "onFailure": [
+        "Inspect the current revision and error. Do not blindly repeat edits."
+      ]
+    },
+    {
+      "id": "imageLayers",
+      "development": true,
+      "command": "arachne image layers --project PROJECT_ID --json",
+      "requires": [
+        "Use the registered drawing project ID."
+      ],
+      "verify": [
+        "revision",
+        "documents"
+      ],
+      "onFailure": [
+        "Inspect the current revision and error. Do not blindly repeat edits."
+      ]
+    },
+    {
+      "id": "imageAdd",
+      "development": true,
+      "command": "arachne image add-layer --project PROJECT_ID --name Ink --if-revision REVISION --json",
+      "requires": [
+        "Choose a document with --document if needed."
+      ],
+      "verify": [
+        "revision",
+        "layer"
+      ],
+      "onFailure": [
+        "Inspect the current revision and error. Do not blindly repeat edits."
+      ]
+    },
+    {
+      "id": "imageStroke",
+      "development": true,
+      "command": "arachne image stroke --project PROJECT_ID --layer LAYER_ID --from strokes.json --if-revision REVISION --json",
+      "requires": [
+        "Use a pixel layer, original revision and unchanged input on retry."
+      ],
+      "verify": [
+        "revision",
+        "strokes",
+        "skipped"
+      ],
+      "onFailure": [
+        "Inspect the current revision and error. Do not blindly repeat edits."
+      ]
+    },
+    {
+      "id": "imagePng",
+      "development": true,
+      "command": "arachne image export --project PROJECT_ID --output canvas.png --json",
+      "requires": [
+        "Check the document and save edits first."
+      ],
+      "verify": [
+        "output",
+        "bytes",
+        "revision"
+      ],
+      "onFailure": [
+        "Inspect the current revision and error. Do not blindly repeat edits."
+      ]
+    },
+    {
+      "id": "glb",
+      "development": true,
+      "command": "arachne export glb --project PROJECT_ID --size 2048 --output model.glb --if-revision REVISION --json",
+      "requires": [
+        "Use a registered 3D paint project. This confirms the frozen preview."
+      ],
+      "verify": [
+        "revision",
+        "output",
+        "sha256",
+        "bytes"
+      ],
+      "onFailure": [
+        "Inspect the current revision and error. Do not blindly repeat edits."
+      ]
+    },
+    {
+      "id": "uiStatus",
+      "development": true,
+      "command": "arachne ui status --project PROJECT_ID --json",
+      "requires": [
+        "Run the local workbench service."
+      ],
+      "verify": [
+        "status",
+        "connected"
+      ],
+      "onFailure": [
+        "Inspect the current revision and error. Do not blindly repeat edits."
+      ]
     }
   ]
 }

@@ -15,6 +15,7 @@ mod query;
 mod regions;
 mod registered_scene;
 mod render_cli;
+mod delivery_cli;
 mod scene;
 mod ui_cli;
 #[allow(dead_code)]
@@ -52,6 +53,13 @@ const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，�
   check --project ID --baseline BASE --regions regions.json --size both --brief
     已有独立基准时可单独验收。--count 和 --text 可重复。
   project save --project ID --output result.arcd
+本机工作台服务已启动时可直接交付，无需 UI 协作页：
+  image create --name 画布 --width 2048 --height 2048 --json
+  image layers --project ID --json
+  image stroke --project ID --layer LAYER_ID --from strokes.json --if-revision N
+    [{"points":[[0.1,0.2],[0.8,0.5]],"radius":12,"color":"#227799"}]  左上原点，半径为像素
+  image export --project ID --output canvas.png
+  export glb --project ID --size 2048 --output model.glb  贴图上限 512、1024、2048、4096
   ui guide --json  读取 AI 教学模式说明和示例。ui connect --project ID --json 获取一次性协作链接
   composition --project ID [--shots shots.json --if-revision N] --json  读取视频序列或替换三维镜头
   animation --project ID [--frame 24 | --from clip.json] --json
@@ -119,6 +127,12 @@ enum Command {
     /// 查询物体、材质槽与图层，修改指定图层
     #[command(subcommand)]
     Material(Material),
+    /// 二维画布、图层、批量笔触与 PNG（须运行工作台，无需前台窗口）
+    #[command(subcommand)]
+    Image(delivery_cli::Image),
+    /// 交付带材质的模型（须运行工作台）
+    #[command(subcommand)]
+    Export(delivery_cli::Export),
     /// 须运行工作台。离线出图用 view，查询物体用 material inspect
     #[command(subcommand)]
     Render(render_cli::Render),
@@ -451,6 +465,8 @@ fn run(cli: Cli) -> Result<Value, Error> {
         Command::Ui(c) => return ui_cli::run(project, configured, c).map_err(scene_error),
         Command::Composition(c) => return composition_cli::run(project, configured, c).map_err(scene_error),
         Command::Animation(c) => return animation_cli::run(project, configured, c).map_err(scene_error),
+        Command::Image(c) => return delivery_cli::image(project, configured, c).map_err(scene_error),
+        Command::Export(c) => return delivery_cli::export(project, configured, c).map_err(scene_error),
         Command::Render(c) => return render_cli::run(project, configured, c).map_err(scene_error),
         Command::Asset(c) => {
             return media_cli::run_asset(project, configured, c).map_err(scene_error)
