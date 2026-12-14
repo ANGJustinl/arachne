@@ -2,6 +2,8 @@
 
 <img src="docs/images/arachne-banner.jpg" alt="Made with Arachne. Fragments of code and threads connect a marble bust, a porcelain vase and a golden horse." width="100%">
 
+[Download the editable social preview poster](examples/poster/Arachne-Social.arcd?raw=true) (.arcd, 38 MB)　[Layers and credits](examples/poster/)
+
 # Arachne
 
 *Geometry is the warp, images are the weft. We’re teaching the machine to weave.*
