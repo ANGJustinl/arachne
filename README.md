@@ -2,7 +2,9 @@
 
 <img src="docs/images/arachne-banner.jpg" alt="用阿拉克涅绘制的《织造》，丝线与代码碎片串起大理石胸像、瓷瓶和金马" width="100%">
 
-# <img src="workbench/console/public/arachne-icon.png" alt="" width="48" height="48" align="middle">阿拉克涅 Arachne
+<img src="workbench/console/public/arachne-icon.png" alt="阿拉克涅软件图标" width="160" height="160">
+
+# 阿拉克涅 Arachne
 
 [![Release 0.2.0](https://img.shields.io/badge/release-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#安装与更新)

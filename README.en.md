@@ -2,7 +2,9 @@
 
 <img src="docs/images/arachne-banner.jpg" alt="Made in Arachne. Threads and fragments of code connect a marble bust, a ceramic vase and a golden horse." width="100%">
 
-# <img src="workbench/console/public/arachne-icon.png" alt="" width="48" height="48" align="middle">Arachne
+<img src="workbench/console/public/arachne-icon.png" alt="Arachne app icon" width="160" height="160">
+
+# Arachne
 
 [![Release 0.2.0](https://img.shields.io/badge/release-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#installation-and-updates)
