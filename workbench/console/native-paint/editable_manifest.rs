@@ -86,6 +86,7 @@ struct Snapshot<'a> {
     source: ArchiveSource,
     #[serde(borrow)]
     modeling: Option<&'a RawValue>,
+    composition: Option<Value>,
     #[serde(borrow)]
     paint: Fields<'a>,
 }
@@ -139,6 +140,8 @@ struct Manifest<'a> {
     geometry: &'a Geometry<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
     modeling: Option<&'a RawValue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    composition: Option<Value>,
     paint: Fields<'a>,
 }
 
@@ -353,16 +356,33 @@ pub(crate) fn prepare_file(snapshot: &Path, asset_root: &Path, out: &Path) -> Re
     prepare(&json, asset_root, out)
 }
 
+// Only content digests form file paths. A single resource may feed several tracks.
+pub(crate) fn composition_hashes(value: &Value) -> std::result::Result<BTreeSet<&str>, &'static str> {
+    const BAD: &str = "动画合成素材清单无效";
+    let hashes = value["hashes"].as_object().ok_or(BAD)?;
+    if hashes.len() > 179 || value["format"] != "arachne-composition" || value["version"] != 1 {
+        return Err(BAD);
+    }
+    hashes.values().map(|v| v.as_str().filter(|id| is_digest(id)).ok_or(BAD)).collect()
+}
+
 pub(crate) fn prepare(json: &[u8], asset_root: &Path, out: &Path) -> Result<Prepared> {
     let Snapshot {
         name,
         revision,
         source,
         modeling,
+        composition,
         paint,
     } = serde_json::from_slice(json)?;
     let version = version(&paint)?;
     let mut files = Files::new();
+    if let Some(value) = &composition {
+        for sha in composition_hashes(value)? {
+            let file = format!("composition-{sha}");
+            files.insert(format!("editable/composition/{sha}"), asset_root.join(file));
+        }
+    }
     let source_assets: IndexMap<String, Asset<'_>> =
         serde_json::from_str(paint.get("assets").ok_or(INVALID)?.get())?;
     if source_assets.len() > 32000 {
@@ -424,6 +444,7 @@ pub(crate) fn prepare(json: &[u8], asset_root: &Path, out: &Path) -> Result<Prep
         revision,
         geometry: &geometry,
         modeling,
+        composition,
         paint: archived_paint,
     };
     let mut metadata = serde_json::to_vec(&manifest)?;
@@ -470,6 +491,21 @@ pub(crate) fn prepare(json: &[u8], asset_root: &Path, out: &Path) -> Result<Prep
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn composition_assets_use_distinct_verified_digests() {
+        let digest = "a".repeat(64);
+        let mut data = serde_json::json!({
+            "format":"arachne-composition", "version":1,
+            "hashes":{"plate":digest,"copy":digest}
+        });
+        assert_eq!(composition_hashes(&data).unwrap().len(), 1);
+        data["hashes"]["plate"] = serde_json::json!("../file");
+        assert!(composition_hashes(&data).is_err());
+        data["hashes"]["plate"] = serde_json::json!(digest);
+        data["version"] = serde_json::json!(2);
+        assert!(composition_hashes(&data).is_err());
+    }
 
     #[test]
     fn inventory_checks_project_content_before_and_after_projection() {

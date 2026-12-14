@@ -66,7 +66,7 @@ fn trim_label(value: &str) -> &str {
 }
 
 fn check_editable_manifest(manifest: &Value, project: bool) -> Result<()> {
-    supported_fields(manifest, &["format", "version", "name", "revision", "previewId", "geometry", "paint", "modeling"])?;
+    supported_fields(manifest, &["format", "version", "name", "revision", "previewId", "geometry", "paint", "modeling", "composition"])?;
     let geometry = field(manifest, "geometry")?;
     supported_fields(geometry, &["material", "modelSha256", "uvSha256", "registrationSha256", "editedModelSha256", "modelFingerprint"])?;
     let name = text(field(manifest, "name")?)?;
@@ -495,6 +495,21 @@ fn check_archive<T>(
             require(object(entry)?.len() == 3 && field(entry, "version")? == 1, "工程副本的登记清单无效")?;
             registration(&mut input, output, geometry, hashes, object(field(entry, "files")?)?,
                 digest(field(entry, "uvSha256")?)?)?;
+        }
+    }
+    if let Some(composition) = manifest.get("composition") {
+        let mut total = 0;
+        for id in crate::editable_manifest::composition_hashes(composition)? {
+            let member = format!("editable/composition/{id}");
+            require(hash_of(hashes, &member)? == id, INVALID)?;
+            let size = input.size(&member)?;
+            total += size;
+            require((1..=96 * MIB).contains(&size) && total <= 512 * MIB, ENTRY_LIMIT)?;
+            if let Some(dir) = asset_dir {
+                input.extract(&member, size, id, &dir.join(format!("composition-{id}")))?;
+            } else {
+                input.transfer(&member, size, Some(id), &mut io::sink())?;
+            }
         }
     }
     let assets = unpack_assets(&mut input, asset_dir, paint, field(&report, "editable")?, hashes)?;

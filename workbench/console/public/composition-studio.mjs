@@ -1,6 +1,5 @@
-import {blankComposition,duration,layout,parameters,sampleKeys,transitions,encodeComposition,validateComposition} from './composition-project.mjs';
+import {duration,layout,parameters,sampleKeys,transitions,validateComposition} from './composition-project.mjs';
 import {createComposition} from './composition-engine.mjs';
-import {zipSync} from 'three/addons/libs/fflate.module.js';
 
 const element=(tag,text,cls)=>{
   const node=document.createElement(tag);
@@ -15,29 +14,7 @@ const titles=['原始转场','直接切换','交叉溶解','遮罩擦除','推�
 const sourceLabels={print:'版画',hands:'手部序列图',machine:'织机序列图',construct:'构成',arch:'建筑',horse:'奔马序列图',
   marble:'大理石贴图',paint:'瓷瓶贴图',art:'织物画面',mark:'标志',brand:'字标'};
 
-export async function openStudio({project:p,assets}=blankComposition()){
-  const dialog=element('dialog');
-  dialog.id='composition-studio';
-  dialog.setAttribute('aria-label','动画合成');
-  // Keep the full-screen editor separate from active paint tools and their
-  // global number field/selector enhancement observers.
-  const host=element('div');
-  const root=host.attachShadow({mode:'open'});
-  root.innerHTML=`
-    <link rel="stylesheet" href="/composition-studio.css">
-    <main>
-      <header><img src="/arachne-icon.png" width="26" height="26" alt=""><strong>动画合成</strong>
-        <span id="name"></span><span id="spec"></span><i></i>
-        <button id="undo">撤销</button><button id="redo">重做</button>
-        <button id="save">保存工程副本</button><button id="export" class="primary">导出动画</button>
-        <button id="exit" aria-label="关闭动画合成">✕</button>
-      </header>
-      <div id="preview"><canvas width="960" height="540" aria-label="合成预览"></canvas></div>
-      <aside>
-        <div id="tabs"><button id="edit">属性</button><button id="sources">素材</button><button id="settings">合成设置</button></div>
-        <section></section>
-      </aside>
-      <div id="sheet">
+const sheet=`<div id="sheet">
         <nav><button id="addText">＋ 文字</button><button id="addImage">＋ 图片</button><button id="sound">配乐</button>
           <i></i><button id="first" title="起始帧">|◀</button><button id="prev" title="上一帧">◀</button>
           <button id="play" aria-label="播放或暂停">▶</button><button id="next" title="下一帧">▶</button>
@@ -46,26 +23,39 @@ export async function openStudio({project:p,assets}=blankComposition()){
         </nav>
         <div id="scroll"><div id="timeline"><div id="ruler"></div><div id="tracks"></div><div id="head"></div></div></div>
       </div>
-      <footer><span id="status" role="status"></span><i></i><span id="hint">空格 播放　← → 逐帧　I 插帧　Ctrl / ⌘ S 保存副本</span></footer>
-    </main>`;
-  dialog.append(host);
-  dialog.style.cssText='position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;border:0;margin:0;background:#151515;border-radius:0';
-  const $=id=>root.getElementById(id),canvas=root.querySelector('canvas'),panel=root.querySelector('section');
-  const status=text=>{$('status').textContent=text;};
+      <footer><span id="film-status" role="status"></span><i></i><span id="hint"></span></footer>
+`;
+const tabs=`<aside>
+        <div id="tabs"><button id="edit">属性</button><button id="sources">素材</button><button id="settings">合成设置</button></div>
+        <section></section>
+      </aside>`;
+const preview=`<div id="preview"><canvas width="960" height="540" aria-label="合成预览"></canvas></div>`;
+
+// One engine and one playhead per document. Area instances only own views.
+export async function createStudio({project:p,assets},write,initialFrame=0,getHashes){
   const engine=await createComposition(p,assets);
-  let frame=0,selected=p.shots[0]??p.layers[0],tab='edit',dirty=false,busy=false,playing=false,raf,zoom=1,cancel=false;
-  const history=[],future=[];
+  const views=new Set(),canvas=element('canvas');
+  canvas.width=960;canvas.height=540;
+  let frame=clamp(initialFrame,0,duration(p)-1),selected=layout(p).find(s=>frame<=s.end)?.shot??p.layers[0];
+  let tab='edit',panel,renderPending=false,busy=false,playing=false,raf,cancel=false,disposed=false;
+  const status=text=>{
+    for(const {kind,$,ctx} of views){
+      if(kind==='sequence')$('film-status').textContent=text;
+      if(kind==='composite')ctx.title.textContent=text;
+    }
+  };
+  const playIcon=()=>{for(const {kind,$} of views)if(kind==='sequence')$('play').textContent=playing?'Ⅱ':'▶';};
   const selection=()=>[p.shots.indexOf(selected),p.layers.indexOf(selected)];
   const snapshot=()=>({project:structuredClone(p),selection:selection(),frame,assets:{...assets}});
   const isShot=()=>p.shots.includes(selected);
   const startOf=item=>layout(p).find(s=>s.shot===item)?.start??item?.start??0;
   const local=()=>clamp(frame-startOf(selected),0,isShot()?selected.duration-1:selected.end-selected.start);
   function stop(){
-    playing=false;cancelAnimationFrame(raf);engine.stop();$('play').textContent='▶';
+    playing=false;cancelAnimationFrame(raf);engine.stop();playIcon();
   }
   function fail(error){stop();status(error.message||String(error));}
   function guard(fn){
-    return async event=>{if(!busy)try{await fn(event);}catch(e){fail(e);}};
+    return async event=>{if(!busy&&!disposed)try{await fn(event);}catch(e){fail(e);}};
   }
   function button(text,fn,cls){
     const el=element('button',text,cls);el.onclick=guard(fn);return el;
@@ -102,22 +92,31 @@ export async function openStudio({project:p,assets}=blankComposition()){
     render();
   }
   function refreshTime(){
-    $('frame').value=frame+1;
-    $('time').textContent=(frame/p.fps).toFixed(2)+' / '+(duration(p)/p.fps).toFixed(2)+' s';
-    $('head').style.left=100*frame/duration(p)+'%';
-    engine.draw(frame,canvas);
+    let drawn=false;
+    for(const {kind,$,root,ctx} of views){
+      if(kind==='sequence'){
+        $('frame').value=frame+1;
+        $('time').textContent=(frame/p.fps).toFixed(2)+' / '+(duration(p)/p.fps).toFixed(2)+' s';
+        $('head').style.left=100*frame/duration(p)+'%';
+      }else if(kind==='composite'&&ctx.host.isConnected&&!ctx.host.closest('[inert]')){
+        if(!drawn){engine.draw(frame,canvas);drawn=true;}
+        root.querySelector('canvas').getContext('2d',{alpha:false}).drawImage(canvas,0,0);
+      }
+    }
   }
   function render(){
-    const scrollTop=panel.scrollTop;
-    $('name').textContent=p.name+(dirty?' *':'');
-    $('spec').textContent=p.width+' × '+p.height+'　'+p.fps+' fps';
-    $('frame').max=duration(p);
-    $('undo').disabled=!history.length;$('redo').disabled=!future.length;
-    $('play').textContent=playing?'Ⅱ':'▶';
-    for(const key of ['edit','sources','settings'])$(key).classList.toggle('active',key===tab);
-    panel.replaceChildren();inspector();panel.scrollTop=scrollTop;
-    timeline();refreshTime();
-    status(selected?.name??'动画合成');
+    for(const {kind,$,root} of views){
+      if(kind==='motion'){
+        panel=root.querySelector('section');
+        const top=panel.dataset.tab===tab?panel.scrollTop:0;panel.dataset.tab=tab;
+        for(const k of ['edit','sources','settings'])$(k).classList.toggle('active',k===tab);
+        panel.replaceChildren();inspector();panel.scrollTop=top;
+      }else if(kind==='sequence'){
+        $('frame').max=duration(p);timeline($);
+        $('hint').textContent=p.shots.length+' 个镜头　'+p.layers.length+' 个叠加层';
+      }
+    }
+    playIcon();refreshTime();status(selected?.name??p.name);
   }
   async function syncResources(old,prior){
     if(p.profile==='interlace'){
@@ -143,16 +142,11 @@ export async function openStudio({project:p,assets}=blankComposition()){
     try{
       fn();validateComposition(p,assets);
       await syncResources(old.project,old.assets);
-      history.push(old);if(history.length>40)history.shift();
-      future.length=0;dirty=true;frame=Math.min(frame,duration(p)-1);
+      const mediaChanged=Object.keys({...old.assets,...assets}).some(k=>old.assets[k]!==assets[k]);
+      await write(p,assets,mediaChanged);
+      frame=Math.min(frame,duration(p)-1);
     }catch(error){await restore(old);throw error;}
     finally{busy=false;render();}
-  }
-  async function undo(from,to){
-    if(!from.length)return;
-    stop();busy=true;
-    try{to.push(snapshot());await restore(from.pop());dirty=true;render();}
-    finally{busy=false;}
   }
   function addLayer(props){
     return change(()=>{
@@ -160,6 +154,12 @@ export async function openStudio({project:p,assets}=blankComposition()){
       p.layers.push(selected);tab='edit';
     });
   }
+  const addImage=guard(({name,bytes})=>change(()=>{
+    const asset='img_'+crypto.randomUUID();
+    assets[asset]=bytes;
+    selected={start:frame,end:duration(p)-1,name:name.slice(0,120),asset,mask:'none',blend:'normal',keys:[]};
+    p.layers.push(selected);tab='edit';
+  }));
   function choose(accept,fn){
     const source=element('input');source.type='file';source.accept=accept;
     source.onchange=guard(async()=>{
@@ -195,7 +195,7 @@ export async function openStudio({project:p,assets}=blankComposition()){
     }
     if(tab==='settings'){
       group('合成');
-      input('工程名称',p.name,v=>change(()=>p.name=v.trim()||'未命名合成')).maxLength=120;
+      input('合成名称',p.name,v=>change(()=>p.name=v.trim()||'未命名合成')).maxLength=120;
       if(p.profile==='layers'){
         input('时长（帧）',p.length,v=>change(()=>p.length=v),'number',1,100000);
         input('背景',p.background,v=>change(()=>p.background=v),'color');
@@ -284,7 +284,8 @@ export async function openStudio({project:p,assets}=blankComposition()){
     }
     panel.append(element('p','调整参数会在当前帧插入关键帧。位置以画幅为单位。'));
   }
-  function timeline(){
+  function timeline($){
+    const zoom=$.zoom;
     const ruler=$('ruler'),tracks=$('tracks'),total=duration(p);
     $('timeline').style.width=100*zoom+'%';
     ruler.replaceChildren();tracks.replaceChildren();
@@ -326,27 +327,11 @@ export async function openStudio({project:p,assets}=blankComposition()){
       wave.title=p.sound;tracks.append(wave);
     }
   }
-  function scrub(e){
-    if(busy)return;
-    const rect=$('timeline').getBoundingClientRect();
-    stopAt(Math.floor((e.clientX-rect.left)*duration(p)/rect.width));
-  }
-  $('timeline').onpointerdown=e=>{
-    if(e.button||busy)return;
-    $('timeline').setPointerCapture(e.pointerId);
-    scrub(e);
-  };
-  $('timeline').onpointermove=e=>{if($('timeline').hasPointerCapture(e.pointerId))scrub(e);};
-  function setZoom(factor){
-    const scroll=$('scroll'),x=frame/duration(p);
-    zoom=clamp(factor,1,16);timeline();
-    scroll.scrollLeft=scroll.scrollWidth*x-scroll.clientWidth/2;
-  }
   function play(){
     if(playing){stopAt(frame);return;}
     if(frame===duration(p)-1)frame=0;
     const began=performance.now(),base=frame;
-    playing=true;$('play').textContent='Ⅱ';
+    playing=true;playIcon();
     engine.play(frame,began).catch(fail);
     const tick=()=>{
       if(!playing)return;
@@ -361,79 +346,138 @@ export async function openStudio({project:p,assets}=blankComposition()){
   }
   function lock(value){
     busy=value;
-    for(const el of root.querySelectorAll('header,aside,nav,#timeline'))el.inert=value;
-  }
-  async function save(){
-    stop();lock(true);status('正在打包工程…');
-    try{
-      validateComposition(p,assets);
-      const bytes=await encodeComposition(p,assets,zipSync);
-      const a=element('a');
-      a.href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));
-      a.download=p.name+'.arcd';root.append(a);a.click();a.remove();
-      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
-      dirty=false;render();status('已请求下载工程副本，请确认文件已保存');
-    }finally{lock(false);}
+    for(const {root,controls} of views){
+      if(controls)controls.inert=value;
+      for(const el of root.querySelectorAll('aside,#timeline'))el.inert=value;
+    }
   }
   async function output(type,start,end,bitrate){
     stop();lock(true);cancel=false;
     const abort=element('button','停止导出');
     abort.onclick=()=>{cancel=true;};
-    const hint=$('hint');hint.hidden=true;hint.after(abort);
+    const view=[...views].find(v=>v.kind==='sequence')??[...views][0];
+    view.root.append(abort);abort.id='abort';
     try{
       await engine.exportVideo({type,start,end,bitrate,cancelled:()=>cancel,progress:(i,n)=>{
         status('正在导出 '+i+' / '+n+'　'+Math.floor(i*100/n)+'%');
       }});
       status('已完成导出');
-    }finally{lock(false);abort.remove();hint.hidden=false;}
+    }finally{lock(false);abort.remove();}
   }
-  function exit(){
-    stop();
-    if(!dirty||window.confirm('尚有未保存的修改，确定关闭合成吗？'))dialog.close();
-  }
-  const actions={
-    first:()=>stopAt(0),prev:()=>stopAt(frame-1),next:()=>stopAt(frame+1),play,
-    undo:()=>undo(history,future),redo:()=>undo(future,history),exit,save,
-    plus:()=>setZoom(zoom*1.5),minus:()=>setZoom(zoom/1.5),fit:()=>setZoom(1),
-    addText:()=>addLayer({name:'文字',text:'文字',color:'#ffffff'}),
-    addImage:()=>choose(imageTypes,(bytes,name)=>{
-      const asset='img_'+crypto.randomUUID();
-      return change(()=>{
-        assets[asset]=bytes;
-        selected={start:frame,end:duration(p)-1,name:name.slice(0,120),asset,mask:'none',blend:'normal',keys:[]};
-        p.layers.push(selected);tab='edit';
+  function mount(ctx,kind){
+    const host=element('div',undefined,'composition-area');
+    ctx.host.append(host);
+    const root=host.attachShadow({mode:'open'});
+    root.innerHTML='<link rel="stylesheet" href="/composition-studio.css">'+
+      (kind==='sequence'?sheet:kind==='composite'?preview:tabs);
+    // The transport lives in the area header, so short timelines keep
+    // their vertical space for channels and waveforms.
+    let controls;
+    if(kind==='sequence'){
+      controls=element('div',undefined,'sequence-transport');
+      const chrome=controls.attachShadow({mode:'open'});
+      chrome.append(root.querySelector('link').cloneNode(),root.querySelector('nav'));
+      ctx.tools.append(controls);
+    }
+    const $=id=>root.getElementById(id)??controls?.shadowRoot.getElementById(id);
+    const view={kind,$,ctx,root,controls};
+    views.add(view);
+    $.zoom=Number.isFinite(ctx.state.zoom)?clamp(ctx.state.zoom,1,16):1;
+    if(kind==='sequence'){
+      function scrub(e){
+        if(busy)return;
+        const rect=$('timeline').getBoundingClientRect();
+        stopAt(Math.floor((e.clientX-rect.left)*duration(p)/rect.width));
+      }
+      $('scroll').addEventListener('wheel',e=>{
+        if(e.shiftKey||Math.abs(e.deltaX)>Math.abs(e.deltaY))return;
+        if(!e.ctrlKey&&$('scroll').scrollHeight>$('scroll').clientHeight+1)return;
+        e.preventDefault();
+        const rect=$('scroll').getBoundingClientRect();
+        setZoom($.zoom*Math.exp(-clamp(e.deltaY,-120,120)*.003),e.clientX-rect.left);
+      },{passive:false});
+      $('timeline').onpointerdown=e=>{
+        if(e.button||busy)return;
+        $('timeline').setPointerCapture(e.pointerId);
+        scrub(e);
+      };
+      $('timeline').onpointermove=e=>{if($('timeline').hasPointerCapture(e.pointerId))scrub(e);};
+    }
+    function setZoom(factor,anchor){
+      const scroll=$('scroll'),x=anchor==null?frame/duration(p):(scroll.scrollLeft+anchor)/scroll.scrollWidth;
+      $.zoom=clamp(factor,1,16);timeline($);
+      scroll.scrollLeft=scroll.scrollWidth*x-(anchor??scroll.clientWidth/2);
+      ctx.onChange();
+    }
+    const actions={
+      first:()=>stopAt(0),prev:()=>stopAt(frame-1),next:()=>stopAt(frame+1),play,
+      plus:()=>setZoom($.zoom*1.5),minus:()=>setZoom($.zoom/1.5),fit:()=>setZoom(1),
+      addText:()=>addLayer({name:'文字',text:'文字',color:'#ffffff'}),
+      addImage:()=>choose(imageTypes,(bytes,name)=>addImage({bytes,name}))
+    };
+    for(const [key,mode] of Object.entries({edit:'edit',settings:'settings',sources:'sources',sound:'settings',export:'output'}))
+      actions[key]=()=>{stop();tab=mode;render();};
+    for(const [key,fn] of Object.entries(actions))if($(key))$(key).onclick=guard(fn);
+    if($('frame'))$('frame').onchange=guard(()=>stopAt(Number($('frame').value)-1));
+
+    const tools=[];
+    if(kind==='composite'){
+      tools.push(element('span',p.width+' × '+p.height+'   '+p.fps+' fps','composition-format'));
+      const outputButton=button('导出动画',()=>{
+        if(![...views].some(v=>v.kind==='motion'))ctx.showInspector();
+        actions.export();
       });
-    })
-  };
-  for(const [key,mode] of Object.entries({edit:'edit',settings:'settings',sources:'sources',sound:'settings',export:'output'}))
-    actions[key]=()=>{stop();tab=mode;panel.scrollTop=0;render();};
-  for(const [key,fn] of Object.entries(actions))$(key).onclick=guard(fn);
-  $('frame').onchange=guard(()=>stopAt(Number($('frame').value)-1));
+      tools.push(outputButton);ctx.tools.append(...tools);
+    }
+    const resize=new ResizeObserver(()=>{if(!disposed&&kind==='sequence')timeline($);});
+    resize.observe(host);
+    if(!renderPending){
+      renderPending=true;
+      queueMicrotask(()=>{renderPending=false;if(!disposed&&views.size)render();});
+    }
+    return {
+      getState:()=>kind==='sequence'?{zoom:$.zoom}:{},
+      setVisible(on){if(on&&kind==='composite')refreshTime();},
+      dispose(){
+        resize.disconnect();controls?.remove();host.remove();views.delete(view);
+        for(const el of tools)el.remove();
+        if(![...views].some(v=>v.kind!=='motion'))stop();
+      }
+    };
+  }
   const onKey=e=>{
-    if(!dialog.open)return;
+    if(!views.size||e.isComposing||document.querySelector('dialog[open]'))return;
+    const active=[...views].some(v=>v.ctx.root.contains(e.target)||v.ctx.root.hasAttribute('data-active-area')||v.ctx.root.matches(':hover'));
+    if(!active||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
     const target=e.composedPath()[0];
-    if(target.tagName==='INPUT'&&e.key==='Enter'&&!e.isComposing){
+    if(target.tagName==='INPUT'&&e.key==='Enter'){
       e.preventDefault();e.stopPropagation();target.blur();return;
     }
-    const input=['INPUT','TEXTAREA','SELECT'].includes(target.tagName);
-    const ctrl=e.ctrlKey||e.metaKey;
-    const fn=ctrl&&e.code==='KeyS'?save:input?null:ctrl&&e.code==='KeyZ'?e.shiftKey?actions.redo:actions.undo:
-      ({Space:play,ArrowLeft:actions.prev,ArrowRight:actions.next,Home:actions.first,
-        KeyI:()=>selected&&change(()=>insert(sampleKeys(selected,local())))})[e.code];
-    if(fn){
-      e.preventDefault();e.stopPropagation();
-      if(input&&fn===save){target.blur();setTimeout(guard(save),0);}
-      else void guard(fn)();
-    }
-  };
-  const warn=e=>{if(dirty||busy){e.preventDefault();e.returnValue='';}};
-  dialog.oncancel=e=>{e.preventDefault();if(!busy)exit();};
-  dialog.onclose=()=>{
-    stop();engine.dispose();window.removeEventListener('keydown',onKey,true);
-    window.removeEventListener('beforeunload',warn);dialog.remove();
+    if(target.closest?.('input,textarea,select,[contenteditable],.area-menu,.area-editor-picker'))return;
+    const fn=({Space:play,ArrowLeft:()=>stopAt(frame-1),ArrowRight:()=>stopAt(frame+1),Home:()=>stopAt(0),
+      KeyI:()=>selected&&change(()=>insert(sampleKeys(selected,local())))})[e.code];
+    if(fn){e.preventDefault();e.stopPropagation();void guard(fn)();}
   };
   window.addEventListener('keydown',onKey,true);
-  window.addEventListener('beforeunload',warn);
-  document.body.append(dialog);dialog.showModal();
-  try{render();}catch(e){dialog.close();throw e;}
+  return {
+    mount,get frame(){return frame;},get busy(){return busy;},
+    addImage,
+    get media(){
+      const hashes=getHashes();
+      const names={...sourceLabels,pop:'拼贴',rome:'建筑版画',title:'片尾字稿'};
+      for(const l of p.layers)if(l.asset)names[l.asset]=l.name;
+      return Object.entries(names).filter(([k])=>hashes[k]).map(([k,name])=>[k,{name,sha:hashes[k]}]);
+    },
+    insertMedia(key){
+      const name=this.media.find(([id])=>id===key)?.[1].name;
+      if(name)return addImage({name,bytes:assets[key]});
+    },
+    async restoreProject(next){
+      stop();
+      await restore({project:next,selection:selection(),frame:Math.min(frame,duration(next)-1),assets:{...assets}});
+      selected??=layout(p).find(s=>frame<=s.end)?.shot??p.layers[0];
+      render();
+    },
+    dispose(){disposed=true;cancel=true;stop();engine.dispose();window.removeEventListener('keydown',onKey,true);}
+  };
 }

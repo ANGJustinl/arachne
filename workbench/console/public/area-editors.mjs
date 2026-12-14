@@ -100,6 +100,7 @@ function materialPreviewText(frame,inspection,preview,revision){
 // Scoped controls let the existing surface painter serve independent editor instances.
 export function registerAreaEditors(registry,bridge){
   const animation=registerAnimation(registry,bridge);
+  for(const kind of ['composite','sequence'])registry.register(kind,ctx=>bridge.film.mount(ctx,kind));
   const viewportControllers=new Map();
   registry.register('viewport',ctx=>{
     const {host,project,state,onChange}=ctx,lifecycle=new AbortController(),signal=lifecycle.signal;
@@ -2195,7 +2196,10 @@ export function registerAreaEditors(registry,bridge){
   registry.register('imageLayers',ctx=>createImagePanel('layers',{...ctx,busy:bridge.busy,openImageText:bridge.openImageText,
     imageAdjustment:bridge.imageAdjustment,imageSelection:bridge.imageSelection,sampleLayerSelection:bridge.sampleLayerSelection}));
   registry.register('imageProperties',ctx=>createImagePanel('properties',{...ctx,busy:bridge.busy,openMaterial:bridge.openMaterial,openImageText:bridge.openImageText,imageAdjustment:bridge.imageAdjustment,pickAdjustmentColor:bridge.pickAdjustmentColor}));
-  registry.register('library',ctx=>legacy('library',ctx)||createLibraryEditor(ctx,bridge));
+  registry.register('library',ctx=>{
+    if(ctx.workspaceName==='animation'&&bridge.film?.active)return createLibraryEditor(ctx,bridge,true);
+    return legacy('library',ctx)||createLibraryEditor(ctx,bridge);
+  });
   registry.register('scene',ctx=>createSceneEditor(ctx));
   registry.register('renderResult',ctx=>createRenderResultEditor(ctx,bridge.renderResults));
   registry.register('renderSettings',ctx=>createRenderSettingsEditor(ctx,bridge.renderSettings,{
@@ -2395,14 +2399,18 @@ function createImageEditor(ctx,bridge,uv){
     dispose(){disposed=true;unsub();if(uv)slotView.dispose();lifecycle.abort();resize.disconnect();painter.dispose();brushBinding.dispose();selection?.dispose();releaseRaster();}};
 }
 
-function createLibraryEditor(ctx,bridge){
+function createLibraryEditor(ctx,bridge,film=false){
   const {host,project,state}=ctx,toolbar=el('div','editor-toolbar'),body=el('div','editor-scroll'),status=el('output','editor-message');host.append(toolbar,body,status);
-  let key='',kind=state.kind||'materials',query=state.query||'',scope=state.scope==='personal'?'personal':'project',pickedAsset=null,personal,scopeSelect,createResource,savePersonal,selectionGeneration=0,viewGeneration=0,disposed=false;
+  let key='',kind=film&&!state.scope?'plates':state.kind||'materials',query=state.query||'',scope=state.scope==='personal'?'personal':'project',pickedAsset=null,personal,scopeSelect,createResource,savePersonal,selectionGeneration=0,viewGeneration=0,disposed=false;
   enableResourceGridKeys(body);
   const search=el('input','editor-search-field');search.type='search';search.placeholder='搜索资源';search.setAttribute('aria-label','搜索资源');search.value=query;search.oninput=()=>{query=search.value;key='';sync();ctx.onChange();};toolbar.append(search);
   enableResourceSearchKeys(search);
   function execute(ops,origin){return project.commands(ops,origin).catch(error=>{status.textContent=error.message;ctx.error(error);return false;});}
   function matching(doc,terms=searchTerms(query)){
+    if(film&&kind==='plates'){
+      const items=bridge.film.current?.media??[];
+      return filterSearch(items,terms,([,item])=>item.name);
+    }
     const entries=Object.entries(doc.paint[kind]||{}).filter(([,item])=>!isSelectionAsset(item));
     return filterSearch(entries,terms,([,item])=>item.name);
   }
@@ -2431,12 +2439,13 @@ function createLibraryEditor(ctx,bridge){
   personal.restoreSelection(state.personalId);
   scopeSelect=choice('资源库范围',[['project','当前项目'],['personal','个人']],scope,value=>{
     scope=value;
+    if(scope!=='project'&&kind==='plates')kind='assets';
     if(scope==='project'&&['smartMaterials','smartMasks'].includes(kind))kind='materials';
     viewGeneration++;key='';sync();ctx.onChange();
   });toolbar.prepend(scopeSelect);enhanceSelectMenu(scopeSelect,{menuIcon:optionIcons({project:'folder',personal:'star'})});
   if(scope==='project'&&['smartMaterials','smartMasks'].includes(kind))kind='materials';
-  const tabs=choice('资源类型',[['materials','材质'],['brushes','笔刷'],['assets','图片'],['smartMaterials','智能材质'],['smartMasks','智能蒙版']],kind,value=>{kind=value;viewGeneration++;key='';sync();ctx.onChange();});toolbar.prepend(tabs);
-  enhanceSelectMenu(tabs,{menuIcon:optionIcons({materials:'material',brushes:'brush',assets:'image',smartMaterials:'fillLayer',smartMasks:'mask'})});
+  const tabs=choice('资源类型',[...(film?[['plates','合成素材']]:[]),['materials','材质'],['brushes','笔刷'],['assets','图片'],['smartMaterials','智能材质'],['smartMasks','智能蒙版']],kind,value=>{kind=value;viewGeneration++;key='';sync();ctx.onChange();});toolbar.prepend(tabs);
+  enhanceSelectMenu(tabs,{menuIcon:optionIcons({plates:'image',materials:'material',brushes:'brush',assets:'image',smartMaterials:'fillLayer',smartMasks:'mask'})});
   createResource=button('＋ 新建',async()=>{
     if(kind==='assets'){file.click();return;}
     const id=crypto.randomUUID(),library=kind,origin=project.origin(),selection=selectionGeneration,view=viewGeneration;
@@ -2469,6 +2478,24 @@ function createLibraryEditor(ctx,bridge){
   const fill=button('创建填充层',()=>applyMaterial(selectedMaterial()));
   const preview=button('查看大图',()=>viewAsset(pickedAsset,preview));
   const browse=libraryBrowseControls(ctx,search,fill,preview);
+  let source;
+  const addToSequence=button('加入序列',async()=>{
+    const studio=bridge.film.current;
+    if(!studio||bridge.busy())return;
+    if(kind==='plates')return studio.insertMedia(source);
+    const doc=project.document,item=doc.paint.assets[pickedAsset];
+    if(!item)return;
+    try{
+      const response=await fetch('/api/projects/'+doc.id+'/paint/assets/'+pickedAsset);
+      if(!response.ok)throw Error('图片读取失败');
+      const bytes=new Uint8Array(await response.arrayBuffer());
+      if(studio===bridge.film.current)await studio.addImage({bytes,name:item.name});
+    }catch(e){ctx.error(e);}
+  });
+  if(film){
+    ctx.root.classList.add('film-library');
+    browse.append(addToSequence);
+  }
   function viewAsset(id,from){
     if(id&&project.document?.paint.assets[id])bridge.viewAsset(id,from,matching(project.document).map(([asset])=>asset));
   }
@@ -2476,20 +2503,23 @@ function createLibraryEditor(ctx,bridge){
   function sync(){
     const doc=project.document;if(!doc)return;
     if(pickedAsset&&!doc.paint.assets[pickedAsset])pickedAsset=null;
-    const projectScope=scope==='project',image=kind==='assets';
+    const projectScope=scope==='project',image=kind==='assets',plates=kind==='plates';
+    if(film)tabs.querySelector('option[value=plates]').hidden=!projectScope;
     const smartOption=tabs.querySelector('option[value=smartMaterials]');
     if(smartOption.hidden!==projectScope||tabs.value!==kind){
       smartOption.hidden=projectScope;tabs.querySelector('option[value=smartMasks]').hidden=projectScope;tabs.value=kind;syncSelectMenu(tabs);
     }
     personal.set({kind:image?'images':kind,query,active:!projectScope});
     body.hidden=!projectScope;
-    createResource.hidden=savePersonal.hidden=!projectScope;
+    createResource.hidden=savePersonal.hidden=!projectScope||plates;
     fromMaps.hidden=!projectScope||kind!=='materials';
     fromMaps.disabled=bridge.busy();
     const terms=projectScope?searchTerms(query):[];
     const entries=projectScope?matching(doc,terms):[];
-    const selected=image?pickedAsset:project.resource?.library===kind?project.resource.id:null;
+    const selected=plates?source:image?pickedAsset:project.resource?.library===kind?project.resource.id:null;
     const visibleSelection=entries.some(([id])=>id===selected);
+    addToSequence.hidden=!projectScope||!image&&!plates;
+    addToSequence.disabled=bridge.busy()||!visibleSelection;
     savePersonal.disabled=bridge.busy()||!visibleSelection;
     fill.hidden=!projectScope||kind!=='materials';syncFillAction(fill,bridge.fillDestination(),!bridge.busy()&&visibleSelection);
     preview.hidden=!projectScope||!image;preview.disabled=!visibleSelection;
@@ -2503,11 +2533,16 @@ function createLibraryEditor(ctx,bridge){
       body.classList.add('library-grid');
       body.replaceChildren(...entries.map(([id,item])=>{
         const card=button('',()=>{
-          if(image){pickedAsset=id;sync();}
+          if(plates){source=id;sync();}
+          else if(image){pickedAsset=id;sync();}
           else project.selectResource({library:kind,id});
         },item.name);
         card.className='library-tile';card.dataset.resourceId=id;card.setAttribute('aria-label',item.name);
-        card.append(resourcePreview(image?'images':kind,item,asset=>'/api/projects/'+doc.id+'/paint/assets/'+asset),el('span','library-name',item.name));
+        if(plates){
+          card.append(resourcePreview('images',item,()=>'/api/projects/'+doc.id+'/composition/'+item.sha),el('span','library-name',item.name));
+          card.ondblclick=()=>bridge.film.current?.insertMedia(id);
+          card.title=item.name+'　双击加入序列';
+        }else card.append(resourcePreview(image?'images':kind,item,asset=>'/api/projects/'+doc.id+'/paint/assets/'+asset),el('span','library-name',item.name));
         if(image){
           card.ondblclick=()=>viewAsset(id,card);
           card.draggable=true;

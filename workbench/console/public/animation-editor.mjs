@@ -387,6 +387,8 @@ function timeline(ctx,s){
 export function registerAnimation(registry,bridge){
   let session;
   for(const [name,mount] of [['timeline',timeline],['motion',inspector]])registry.register(name,ctx=>{
+    if(name==='motion'&&ctx.workspaceName==='animation'&&bridge.film?.active)
+      return bridge.film.mount(ctx,name);
     if(!session||session.disposed)session=createSession(ctx.project,bridge.animationViewport,ctx.error);
     const s=session,update=mount(ctx,s),detach=s.attach(update);
     update('all');

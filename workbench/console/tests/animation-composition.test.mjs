@@ -65,3 +65,14 @@ test('invalid keys and missing or invalid media references cannot be saved',asyn
   item.asset='../img_1';
   assert.throws(()=>validateComposition(project,assets),/图层资源/);
 });
+
+test('film layout is an editable standard workspace and preserves the 3D animation preset',async()=>{
+  const {workspacePreset,leaves,validateLayout,splitArea,changeEditor,editorNames}=await import('../public/workspace-state.mjs');
+  const film=workspacePreset('composition');
+  assert.deepEqual(leaves(validateLayout(film)).map(a=>a.editor),['composite','sequence','library','motion']);
+  assert.equal(editorNames.composite,'合成预览');
+  assert.equal(editorNames.sequence,'视频序列');
+  const bigger=changeEditor(splitArea(film,'preview','x',.5,'second'),'second','sequence');
+  assert.equal(leaves(validateLayout(bigger)).filter(a=>a.editor==='sequence').length,2);
+  assert.deepEqual(leaves(workspacePreset('animation')).map(a=>a.editor),['viewport','timeline','scene','motion']);
+});

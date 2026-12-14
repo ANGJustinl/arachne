@@ -170,7 +170,7 @@ function fileDialog({dialog,input,drop,label,size,choose,clear,close,submit,erro
   return {open,receive,reset,confirm(){if(!submit.disabled)submit.click();}};
 }
 
-export function setupProjectFiles({canOpen,create,restore,notice,activateTemplate}){
+export function setupProjectFiles({canOpen,create,restore,notice,activateTemplate,composition}){
   const byId=id=>document.getElementById(id);
   const name=byId('new-paint-name'),material=byId('new-paint-material'),sourceTextures=byId('new-paint-source-textures');
   const workingSpace=byId('new-paint-working-space');
@@ -347,7 +347,7 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
       if(archive.composition){
         const {width,height,fps,shots,layers}=archive.composition.project;
         area.querySelector('p').textContent=width+' × '+height+'　'+fps+' fps　'+shots.length+' 个镜头　'+layers.length+' 个叠加层';
-        area.querySelector('small').textContent='动画合成将在独立编辑区打开。保存时下载新副本。';
+        area.querySelector('small').textContent='将在动画工作区打开，原文件保持不变。';
         return;
       }
       area.querySelector('p').textContent='格式 v'+p.version+' · '+(p.environment?.application?'Arachne '+p.environment.application:'未记录环境')+
@@ -356,11 +356,7 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
     },
     defaultLabel:'拖入 .arcd 或 .zip 文件',defaultHint:'工程副本或交付包',async commit(archive,error){
       if(!archive.composition)return restore(archive.file,error);
-      try{
-        const {openStudio}=await import('./composition-studio.mjs');
-        await openStudio(archive.composition);
-        return true;
-      }catch(e){error.textContent=e.message;return false;}
+      return composition(archive.composition,error);
     }
   });
 
@@ -408,7 +404,7 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
   byId('new-composition').onclick=async()=>{
     if(!canOpen())return;
     document.querySelectorAll('.paint-menu[open]').forEach(menu=>menu.open=false);
-    try{await (await import('./composition-studio.mjs')).openStudio();}
+    try{await composition();}
     catch(e){notice?.(e.message);}
   };
   byId('open-paint-import').onclick=()=>show('zip');

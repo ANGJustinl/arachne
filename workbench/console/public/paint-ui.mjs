@@ -12,6 +12,7 @@ import {connectDesktopWorkspace} from './paint-desktop-workspace.mjs';
 import {isSelectionAsset} from './uv-selection-region.mjs';
 import {compositionKey} from './text-input.mjs';
 import {connectPaintSettings,policyRevisionKey} from './paint-desktop-settings.mjs';
+import {compositionWorkspace} from './composition-workspace.mjs';
 import {setupProjectFiles} from './paint-project-files.mjs';
 import {textureExportPresets} from './texture-export-presets.mjs';
 import {compareMaterialMask} from './material-mask-compare.mjs';
@@ -2925,7 +2926,10 @@ function applyDocumentUpdate(nextDoc,{checkCheckpoint=false,imageLayout=false}={
     }
   }
   const previousLayers=doc.paint.layers;
+  const changedFilm=!!doc.composition!==!!nextDoc.composition;
   doc=nextDoc;
+  void film.sync(doc);
+  if(changedFilm)areaSystem?.areas.useComposition(!!doc.composition);
   if(changed){
     const active=layer(),parent=active&&layerParent(active);
     const retained=doc.paint.layers.filter(item=>selection.has(item.id)&&(!active||layerParent(item)===parent)).map(item=>item.id);
@@ -3044,7 +3048,7 @@ async function projects(){
 function readSaveCheckpoint(id){
   return api('/api/projects/'+id+'/paint/save-checkpoint',undefined,AbortSignal.timeout(checkpointReadDelay));
 }
-async function load(id,{initialLayer,restoring=false}={}){
+async function load(id,{initialLayer,restoring=false,filmAssets}={}){
   if(checkpointSaving||hasPendingProjectWrites())throw Error('正在保存工程，请稍后再切换');
   if(areaSystem?.strokeSaveStatus().some(item=>item.pending))throw Error('请先保存或放弃待保存的笔触，再切换工程');
   if(maskEditor.isOpen())throw Error('请先保存或取消当前蒙版');
@@ -3088,6 +3092,9 @@ async function load(id,{initialLayer,restoring=false}={}){
   if(initialLayer===undefined&&savedTarget?.target==='mask'&&active&&hasLayerMask(active))paintTarget='mask';
   selectedAsset=null;jobs=[];$('asset-search').value='';setSelectValue($('compare-preview'),'');inspectChannel=false;viewport.setUnlit(false);resetUV();textureKey='';approvedPreviewId=null;
   updateProjectUrl();
+  await film.sync(doc,filmAssets);
+  areaSystem?.areas.useComposition(!!doc.composition);
+  if(doc.composition)areaSystem?.areas.switchWorkspace('animation',{loading:true});
   rememberWorkbenchSession();
   setSelectValue($('source'),'live');surfaceTools.setMode('orbit');
   render();
@@ -3212,7 +3219,54 @@ historyPanel=setupPaintHistory({anchor:$('project-history-button'),trigger:$('op
     return restored;
   },$('history-error')))});
 const newPaintDialog=$('new-paint-dialog'),importDialog=$('paint-import-dialog');
-const newProjectFromTemplate=setupProjectFiles({canOpen:canOpenProjectDialog,notice:message=>$('status').textContent=message,
+async function sendComposition(target,project,assets,upload){
+  const endpoint='/api/projects/'+target.id+'/composition?revision='+target.revision;
+  if(!upload)return api(endpoint,project);
+  const [{encodeComposition},{zipSync}]=await Promise.all([
+    import('./composition-project.mjs'),import('three/addons/libs/fflate.module.js')
+  ]);
+  const body=await encodeComposition(project,assets,zipSync);
+  return responseJson(await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/zip'},body:new Blob([body])}));
+}
+const film=compositionWorkspace({areas:()=>areaSystem.areas,report:message=>$('status').textContent=message,
+  async write(id,p,assets,upload){
+    if(id!==doc?.id)throw Error('工程已切换');
+    let result,problem;
+    const ok=await run(async()=>{
+      try{return result=await sendComposition(doc,p,assets,upload);}
+      catch(error){problem=error;throw error;}
+    });
+    if(!ok)throw problem??Error('请完成当前编辑后再试');
+    return result;
+  }
+});
+async function importFilm(data){
+  const {project,assets}=data;
+  let target;
+  if(project.profile==='interlace'){
+    const {compositionScene}=await import('./composition-scene.mjs');
+    const model=await compositionScene(data);
+    target=await responseJson(await fetch('/api/projects/model-import?name='+encodeURIComponent(project.name)+'&workingColorSpace=srgb',{
+      method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:model}));
+  }else{
+    target=await api('/api/projects',{workflowType:'pbr_paint',name:project.name,projectTemplate:'modeling',workingColorSpace:'srgb'});
+  }
+  await sendComposition(target,project,assets,true);
+  await load(target.id,{filmAssets:assets});
+}
+const newProjectFromTemplate=setupProjectFiles({
+  composition:(data,error)=>run(async()=>{
+    if(data)return importFilm(data);
+    const {blankComposition}=await import('./composition-project.mjs');
+    const blank=blankComposition();
+    if(!doc||doc.composition)return importFilm(blank);
+    blank.project.name=doc.name;
+    const next=await sendComposition(doc,blank.project,blank.assets,false);
+    applyDocumentUpdate(next);
+    areaSystem.areas.switchWorkspace('animation',{loading:true});
+    return next;
+  },error),
+  canOpen:canOpenProjectDialog,notice:message=>$('status').textContent=message,
   activateTemplate(key){
     const {area}=projectTemplates[key],areas=areaSystem.areas;
     if(!areas.switchWorkspace(area))return;
@@ -4542,7 +4596,7 @@ document.querySelector('.canvas-document-icon').innerHTML=workspaceIcons.image;
 for(const id of ['channel','layer-channel'])enhanceSelectMenu($(id),{menuIcon:channelMenuIcon});
 document.querySelectorAll('select').forEach(enhanceSelectMenu);
 
-areaSystem=setupPaintAreas({read:()=>doc,focusMaterial,initial:workArea,restoreActive:preferences.startupArea==='last',legacyCameraProject:restoreWorkbenchSession().projectId,desktopWorkspace,run,api,pngData,importAsset,importProjectMaps,busy:()=>busy,
+areaSystem=setupPaintAreas({film,read:()=>doc,focusMaterial,initial:workArea,restoreActive:preferences.startupArea==='last',legacyCameraProject:restoreWorkbenchSession().projectId,desktopWorkspace,run,api,pngData,importAsset,importProjectMaps,busy:()=>busy,
   readStrokeProject:async id=>{
     if(doc?.id!==id)throw Error('请在原工程中恢复笔触');
     await refresh({signal:AbortSignal.timeout(10000)});
@@ -4764,10 +4818,10 @@ await run(async()=>{
     try{
       const response=await fetch('/api/startup-composition',{headers:{'X-Arachne-Composition':'1'}});
       if(!response.ok)throw Error('请从开始界面打开动画合成工程');
-      const [{openComposition},{openStudio},{unzipSync}]=await Promise.all([
-        import('./composition-project.mjs'),import('./composition-studio.mjs'),import('three/addons/libs/fflate.module.js')
+      const [{openComposition},{unzipSync}]=await Promise.all([
+        import('./composition-project.mjs'),import('three/addons/libs/fflate.module.js')
       ]);
-      await openStudio(await openComposition(await response.blob(),unzipSync));
+      await importFilm(await openComposition(await response.blob(),unzipSync));
       return;
     }catch(error){await welcome.refresh(error.message);return;}
   }
@@ -4787,7 +4841,7 @@ await run(async()=>{
   void welcome.refresh(problem);
 });
 if(!doc)render();
-else if(!launchParams.has('project')||launchParams.get('welcome')==='1')welcome.show(true);
+else if((!launchParams.has('project')&&!launchParams.has('composition'))||launchParams.get('welcome')==='1')welcome.show(true);
 const requestedArea=preferences.startupArea==='last'?rememberedWorkbench.workArea:preferences.startupArea;
 if(!areaSystem&&doc&&Object.hasOwn(areaViews,requestedArea))selectWorkArea(requestedArea);
 areaSystem?.sync();

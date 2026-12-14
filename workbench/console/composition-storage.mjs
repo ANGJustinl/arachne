@@ -1,0 +1,62 @@
+// Media are immutable per-project files. Project history records the edit
+// list and digests, never another copy of the audio, plates or mesh.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {createHash,randomUUID} from 'node:crypto';
+import {unzipSync} from 'three/addons/libs/fflate.module.js';
+import {openComposition,validateComposition,validAsset} from './public/composition-project.mjs';
+import {commit,read,projectDir} from './store.mjs';
+
+const limit=512*1024**2;
+const validDigest=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+const mediaPath=(id,sha)=>path.join(projectDir(id),'assets','composition-'+sha);
+
+export function compositionFile(id,sha){
+  if(validDigest(sha)&&Object.values(read(id).composition?.hashes??{}).includes(sha))return mediaPath(id,sha);
+  throw Object.assign(Error('工程内没有此合成素材'),{status:404});
+}
+
+async function storeMedia(id,bytes){
+  const sha=createHash('sha256').update(bytes).digest('hex');
+  const target=mediaPath(id,sha);
+  if((await fs.stat(target).catch(()=>null))?.size!==bytes.length){
+    const tmp=target+'.'+randomUUID();
+    try{
+      await fs.writeFile(tmp,bytes,{flag:'wx'});
+      await fs.rename(tmp,target);
+    }finally{await fs.rm(tmp,{force:true});}
+  }
+  return sha;
+}
+
+export async function saveComposition(req,id,revision,body){
+  const current=read(id);
+  if(current.revision!==revision)throw Object.assign(Error('工程已更新，请重新载入'),{status:409});
+  let project;
+  const hashes={};
+  if(req.headers['content-type']==='application/zip'){
+    const parts=[];let size=0;
+    for await(const part of req){
+      if((size+=part.length)>limit)throw Error('合成文件超过 512 MiB');
+      parts.push(part);
+    }
+    const result=await openComposition(new Blob(parts),unzipSync);
+    project=result.project;
+    for(const [name,bytes] of Object.entries(result.assets))hashes[name]=await storeMedia(id,bytes);
+  }else{
+    project=await body(req,2*1024**2);
+    const assets={};
+    for(const [name,sha] of Object.entries(current.composition?.hashes??{})){
+      if(!validAsset(name)||!validDigest(sha))throw Error('合成素材登记无效');
+      hashes[name]=sha;
+      const file=mediaPath(id,sha);
+      // Only motion samples need to be read to validate keyframe edits.
+      assets[name]=name.startsWith('motion')?new Uint8Array(await fs.readFile(file)):{length:(await fs.stat(file)).size};
+    }
+    validateComposition(project,assets);
+  }
+  return commit(id,revision,doc=>{
+    doc.composition={...project,hashes};
+    return doc;
+  },current.composition?'编辑视频序列':'创建动画合成');
+}

@@ -319,7 +319,9 @@ const server=http.createServer(async(req,res)=>{
         {slot:params.get('udimSlot'),channel:params.get('udimChannel')}:null;
       send(res,201,await receiveMaterialFiles(req,materialUpload[1],options,stroke));return;
     }
-    if(['POST','PUT','PATCH','DELETE'].includes(req.method)&&!String(req.headers['content-type']).startsWith('application/json')){send(res,415,{error:'写操作需要JSON'});return;}
+    const compositionUpload=req.method==='POST'&&req.headers['content-type']==='application/zip'&&
+      /^\/api\/projects\/[\w-]{1,100}\/composition$/.test(url.pathname);
+    if(!compositionUpload&&['POST','PUT','PATCH','DELETE'].includes(req.method)&&!String(req.headers['content-type']).startsWith('application/json')){send(res,415,{error:'写操作需要JSON'});return;}
     const parts=url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
     if(parts.some(p=>p==='..'||p==='.'||p.includes('/')||p.includes('\\')||p.includes('\0')))throw Error('路径无效');
     if(parts[0]!=='api'){
@@ -426,6 +428,16 @@ const server=http.createServer(async(req,res)=>{
       else send(res,405,{error:'方法不支持'});return;
     }
     const id=parts[2],action=parts[3],operation=parts[4];
+    if(action==='composition'){
+      const {compositionFile,saveComposition}=await import('./composition-storage.mjs');
+      if(req.method==='GET'&&parts.length===5){
+        file(res,compositionFile(id,operation));return;
+      }
+      if(req.method==='POST'&&parts.length===4&&/^\d+$/.test(url.searchParams.get('revision'))){
+        send(res,200,await saveComposition(req,id,Number(url.searchParams.get('revision')),body));return;
+      }
+      send(res,400,{error:'动画合成请求无效'});return;
+    }
     if(action==='ui'&&parts.length===5){
       const {uiChannel}=await import('./ui-channel.mjs');
       await uiChannel({req,res,id,operation,body,send});return;

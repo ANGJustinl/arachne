@@ -352,7 +352,7 @@ fn pack(mut config: PackConfig) -> Result<()> {
     let deflate = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)
         .compression_level(Some(3));
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-    let (mut asset_bytes, mut history_bytes) = (0, 0);
+    let (mut asset_bytes, mut history_bytes, mut media_bytes) = (0, 0, 0);
     let mut hashes = Hashes::new();
     let mut buf = vec![0; MIB as usize];
     for (name, source) in &config.files {
@@ -373,6 +373,13 @@ fn pack(mut config: PackConfig) -> Result<()> {
                 return Err("工程副本的历史投影登记文件超过 1 GiB".into());
             }
         }
+        let media = name.strip_prefix("editable/composition/");
+        if media.is_some() {
+            media_bytes += length;
+            if !(1..=96 * MIB).contains(&length) || media_bytes > ALL_ASSETS_LIMIT {
+                return Err("动画合成素材过大".into());
+            }
+        }
         let asset = name.starts_with("editable/assets/");
         if asset {
             if !(1..=ASSET_LIMIT).contains(&length) {
@@ -383,8 +390,8 @@ fn pack(mut config: PackConfig) -> Result<()> {
                 return Err("工程副本的可编辑素材总计不能超过 512 MiB".into());
             }
         }
-        let digest = write_member(&mut archive, name, &mut file, length, if asset { stored } else { deflate }, &mut buf)?;
-        if expected.get(name).is_some_and(|hash| hash != &digest) {
+        let digest = write_member(&mut archive, name, &mut file, length, if asset || media.is_some() { stored } else { deflate }, &mut buf)?;
+        if media.is_some_and(|id| id != digest) || expected.get(name).is_some_and(|hash| hash != &digest) {
             return Err("打包时交付文件指纹变化".into());
         }
         if asset && *name != format!("editable/assets/paint-{digest}.png") {

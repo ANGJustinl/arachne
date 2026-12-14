@@ -236,6 +236,17 @@ fn execute(projects: &Path, mut request: Request) -> Result<Fork> {
     let assets = stage.directory.as_ref().unwrap().join("assets");
     fs::create_dir(&assets)?;
     materialize_assets(&request, &assets)?;
+    if let Some(raw) = request.snapshot.get("composition") {
+        let value: Value = serde_json::from_str(raw.get()).map_err(|_| "动画合成无效")?;
+        let media = crate::editable_manifest::composition_hashes(&value)?.into_iter()
+            .map(|sha| CopyFile {
+                file: format!("composition-{sha}").into(), sha256: sha.to_owned(), sidecar: false,
+            }).collect::<Vec<_>>();
+        let source = request.restored_paint_source.as_ref().unwrap_or(&request.source_assets);
+        if copy_files(source, &assets, &media).is_some() {
+            return Err("动画合成素材缺失或已改变".into());
+        }
+    }
     if let Some(source) = &request.restored_paint_source {
         crate::restore_archive::copy_assets(source, &assets).map_err(|error| {
             if error.to_string() == crate::restore_archive::RESTORE_ASSET_HASH {

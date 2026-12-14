@@ -53,6 +53,13 @@ fn preset(value: &Value) -> Result<Value> {
         return Err("区域布局编号无效".into());
     };
     let (main, side_top, side_bottom, lower, ratio) = match value["name"].as_str() {
+        Some("composition") => (
+            area("composite", "preview", json!({})),
+            area("library", "sources", json!({"kind":"assets"})),
+            area("motion", "inspector", json!({})),
+            area("sequence", "sequence", json!({})),
+            0.72,
+        ),
         Some("animation") => (
             area("viewport", "main", json!({"mode":"object","overlays":false,"display":"material"})),
             area("scene", "side-top", json!({})),

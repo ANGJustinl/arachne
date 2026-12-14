@@ -125,6 +125,14 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
   const key='arachne-area-workspaces-v1',views=new Map(),layouts={};let name=initial,active=null,gesture=null,maximized=null,timer=null,disposed=false,hoverPoint=null,localSaveError=null;
   try{const saved=desktopWorkspace?.initial||JSON.parse(localStorage.getItem(key));if(restoreActive&&['modeling','material','drawing','animation'].includes(saved?.activeWorkspace))name=saved.activeWorkspace;for(const mode of Object.keys(workspaceNames))if(saved?.[mode])layouts[mode]=saved.layerEditorVersion===2?validateLayout(saved[mode]):migrateLayerEditors(saved[mode],mode);}catch{}
   for(const mode of Object.keys(workspaceNames))layouts[mode]??=workspacePreset(mode);
+  // A film owns a separate animation layout. Never overwrite the user's
+  // ordinary viewport/timeline arrangement when opening a composition.
+  let film=false,ordinaryAnimation,filmAnimation;
+  const filmKey='arachne-composition-layout-v1';
+  try{
+    const tree=JSON.parse(localStorage.getItem(filmKey));
+    if(tree)filmAnimation=validateLayout(tree);
+  }catch{}
   const root=el('div','area-layout'),notice=el('output','area-notice');notice.setAttribute('role','status');host.append(root,notice);host.classList.add('modular-workspace');
   const recovery=el('div','area-layout-save'),saveMessage=el('output'),retry=el('button','','重试保存布局'),
     useSaved=el('button','','使用已保存布局'),replace=el('button','','覆盖保存布局');
@@ -161,7 +169,11 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
   function persist(){
     if(disposed)return false;
     capture();
-    return writeLayouts(layouts);
+    if(film){
+      try{localStorage.setItem(filmKey,JSON.stringify(layouts.animation));}
+      catch{showSaveState('无法保存动画合成布局');return false;}
+    }
+    return writeLayouts(film?{...layouts,animation:ordinaryAnimation}:layouts);
   }
   function flushLocal(){clearTimeout(timer);timer=null;return persist();}
   function replaceLayouts(file){
@@ -169,7 +181,7 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     const incoming=parseWorkspaceLayoutFile(file);
     capture();
     const next=adoptWorkspaceLayouts(incoming,layouts);
-    writeLayouts(next);
+    writeLayouts(film?{...next,animation:ordinaryAnimation}:next);
     Object.assign(layouts,next);
     maximized=null;
     render();
@@ -181,6 +193,7 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     const before=name;
     clearTimeout(timer);
     for(const id of [...views.keys()])disposeView(id);
+    if(film){ordinaryAnimation=next.animation;next.animation=layouts.animation;}
     Object.assign(layouts,next);
     name=saved.activeWorkspace;maximized=null;active=null;
     render({preserveFocus:false});
@@ -260,7 +273,7 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
     select.setAttribute('aria-label','编辑器类型');select.dataset.searchable='false';
     for(const [label,ids] of [
       ['常规',['viewport','image','uv','renderResult']],
-      ['动画',['timeline','motion']],
+      ['动画',['timeline','motion','composite','sequence']],
       ['材质与图层',['shader','textureSets','layers','properties','imageLayers','imageProperties']],
       ['数据',['scene','renderSettings','library','console']]
     ]){
@@ -472,7 +485,24 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
   render();
   return {
     sync(){for(const view of views.values())view.instance.sync?.();},
-    switchWorkspace(next){if(!Object.hasOwn(layouts,next)||next===name)return true;if(!canChange()||[...views.values()].some(v=>v.instance.isEditing?.()))return false;cancelGesture();persist();for(const id of [...views.keys()])disposeView(id);name=next;active=null;maximized=null;render();onWorkspace(next);save();return true;},
+    useComposition(enabled){
+      if(film===enabled)return;
+      cancelGesture();capture();
+      if(enabled){ordinaryAnimation=layouts.animation;layouts.animation=filmAnimation??workspacePreset('composition');}
+      else{persist();filmAnimation=layouts.animation;layouts.animation=ordinaryAnimation;}
+      film=enabled;
+      if(name==='animation'){
+        for(const id of [...views.keys()])disposeView(id);
+        active=null;maximized=null;render();
+      }
+    },
+    switchWorkspace(next,{loading=false}={}){
+      if(!Object.hasOwn(layouts,next)||next===name)return true;
+      if((!loading&&!canChange())||[...views.values()].some(v=>v.instance.isEditing?.()))return false;
+      cancelGesture();persist();
+      for(const id of [...views.keys()])disposeView(id);
+      name=next;active=null;maximized=null;render();onWorkspace(next);save();return true;
+    },
     openEditor(type,{placement}={}){
       const existing=[...views].find(([,view])=>view.type===type);
       if(existing){
@@ -495,7 +525,7 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
       });
       if(changed)activate(id);
     },
-    reset(){mutate(()=>workspacePreset(name));},
+    reset(){mutate(()=>workspacePreset(film&&name==='animation'?'composition':name));},
     exportLayouts:()=>workspaceLayoutFile(layouts),replaceLayouts,
     save:flushLocal,get layoutSaveError(){return localSaveError;},getState(){capture();return {workspace:name,tree:structuredClone(layouts[name]),active};},
     editors:()=>[...views.values()].map(v=>v.instance),

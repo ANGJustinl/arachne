@@ -8,6 +8,8 @@ export const areaIcons={
   image:svg('<rect x="2.5" y="3.5" width="15" height="13" rx="1.6"/><path d="m3 14 4.4-4.8 3.2 3.1 2.4-1.9 4 3.6"/><circle cx="13.1" cy="7.3" r="1.35" fill="currentColor" stroke="none"/>'),
   uv:svg('<path d="m4.2 4.6 10.4-1 1.6 11.8-11.4 1-0.6-11.8Zm.6 11.8 9.8-12.8"/><path d="M4.2 4.6h.01m10.4-1h.01m1.6 11.8h.01m-11.4 1h.01" stroke-width="3"/>'),
   renderResult:svg('<path d="M10.7 4H4a1.5 1.5 0 0 0-1.5 1.5v9A1.5 1.5 0 0 0 4 16h12a1.5 1.5 0 0 0 1.5-1.5V9M6 12.5h8"/><path d="M14.4 2.3 15.7 5l2.7 1.3-2.7 1.3-1.3 2.7-1.3-2.7-2.7-1.3L13.1 5Z" fill="currentColor" stroke="none"/>'),
+  composite:svg('<rect x="2" y="3.5" width="16" height="13" rx="2"/><path d="m8 7 5 3-5 3z" fill="currentColor"/>'),
+  sequence:svg('<rect x="2" y="3" width="16" height="14" rx="1"/><path d="M2 7h16M2 13h16M6 3v4m4-4v4m4-4v4M6 13v4m4-4v4m4-4v4"/>'),
   timeline:svg('<circle cx="10" cy="10" r="7.5"/><path d="M10 5v5l3.5 2"/>'),
   motion:svg('<path d="M2 12h4l5-8 5 8h2M5 15h10"/><circle cx="11" cy="4" r="2"/>'),
   shader:svg('<rect x="2.5" y="3.3" width="6.2" height="5.2" rx="1" fill="currentColor"/><rect x="11.3" y="11.5" width="6.2" height="5.2" rx="1"/><path d="M8.7 6h3.8a2 2 0 0 1 2 2v3.5"/>'),
@@ -32,7 +34,7 @@ export const areaIcons={
   swap:svg('<path d="M3 6h14m-4-4 4 4-4 4M17 14H3m4-4-4 4 4 4"/>'),
   more:svg('<circle cx="4" cy="10" r=".8" fill="currentColor"/><circle cx="10" cy="10" r=".8" fill="currentColor"/><circle cx="16" cy="10" r=".8" fill="currentColor"/>')
 };
-export const areaCaptions={viewport:'三维视图',image:'图像',uv:'UV',renderResult:'渲染结果',timeline:'时间轴',motion:'动画属性',shader:'节点',scene:'大纲',properties:'材质属性',layers:'材质图层',textureSets:'纹理集',imageProperties:'图像属性',imageLayers:'图像图层',library:'资源',renderSettings:'属性',console:'控制台'};
+export const areaCaptions={viewport:'三维视图',image:'图像',uv:'UV',renderResult:'渲染结果',composite:'合成预览',sequence:'视频序列',timeline:'时间轴',motion:'动画属性',shader:'节点',scene:'大纲',properties:'材质属性',layers:'材质图层',textureSets:'纹理集',imageProperties:'图像属性',imageLayers:'图像图层',library:'资源',renderSettings:'属性',console:'控制台'};
 
 export function headerControls(ctx,...nodes){
   for(const node of nodes){if(!node)continue;node.classList.add('area-header-controls');ctx.tools.append(node);}

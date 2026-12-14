@@ -3,7 +3,7 @@
 const manifest='composition.json',MiB=1024*1024;
 const format='arachne-composition';
 const unpack=new TextDecoder(),pack=new TextEncoder();
-const validAsset=name=>/^[a-zA-Z0-9_-]{1,64}$/.test(name)&&!Object.hasOwn(Object.prototype,name);
+export const validAsset=name=>typeof name==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(name)&&!Object.hasOwn(Object.prototype,name);
 const finite=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max;
 const frames=n=>Number.isInteger(n)&&finite(n,0,100000);
 function requireValue(ok,what){
@@ -139,4 +139,24 @@ export function sampleKeys(item,frame){
     }
   }
   return out;
+}
+
+export async function readCompositionMedia(id,hashes,assets){
+  const names=Object.keys(hashes);
+  if(names.length>179)throw Error('合成素材数量过多');
+  let total=0;
+  async function worker(){
+    while(names.length){
+      const name=names.pop(),sha=hashes[name];
+      requireValue(validAsset(name)&&/^[0-9a-f]{64}$/.test(sha),'素材清单');
+      const response=await fetch('/api/projects/'+id+'/composition/'+sha);
+      requireValue(response.ok,'素材 '+name);
+      const bytes=new Uint8Array(await response.arrayBuffer());
+      total+=bytes.length;
+      requireValue(bytes.length<=96*MiB&&total<=512*MiB,'素材大小');
+      requireValue(await digest(bytes)===sha,'素材校验 '+name);
+      assets[name]=bytes;
+    }
+  }
+  await Promise.all(Array.from({length:4},worker));
 }

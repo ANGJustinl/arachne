@@ -1567,8 +1567,9 @@ export async function restorePaint(archive,scratch){
     };
     const doc=paintTemplate(source,paint);
     if(manifest.modeling)doc.modeling=manifest.modeling;
+    if(manifest.composition)doc.composition=manifest.composition;
     return forkProject(source.id,doc,manifest.name,{
-      restoredPaintSource:Object.keys(assets).length?folder:undefined,restoreCheck:{geometry,scene,glbSource}
+      restoredPaintSource:manifest.composition||Object.keys(assets).length?folder:undefined,restoreCheck:{geometry,scene,glbSource}
     });
   };
   if(source)return restore(source);
