@@ -144,6 +144,21 @@ try {
     if (Test-Path -LiteralPath (Join-Path $resources 'runtime\python')) {
         throw 'The installer unexpectedly bundled a standalone Python runtime'
     }
+    # Only download the pinned release on explicitly requested upgrade runs.
+    if ($PortableExecutable -and (git log -1 --format=%s).Contains('[test-upgrade]')) {
+        $baseZip = Join-Path $root 'baseline.zip'
+        $baseline = Join-Path $root 'baseline'
+        curl.exe --fail --location --retry 3 --output $baseZip 'https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64.zip'
+        if ($LASTEXITCODE -ne 0) { throw 'Unable to download the 0.2.0 baseline' }
+        if ((Get-FileHash -LiteralPath $baseZip -Algorithm SHA256).Hash -ne '71f956c74b135b312822f03ad7f0429f69e65e6524459014f0ebf0f69ee32d80') {
+            throw '0.2.0 baseline checksum mismatch'
+        }
+        python -m zipfile -e $baseZip $baseline
+        if ($LASTEXITCODE -ne 0) { throw 'Unable to extract the 0.2.0 baseline' }
+        $old = Get-ChildItem -LiteralPath $baseline -Directory | Select-Object -First 1
+        node tests/update-release-rehearsal.mjs (Join-Path $old.FullName 'resources') $resources
+        if ($LASTEXITCODE -ne 0) { throw 'Windows update rehearsal failed' }
+    }
     $env:ARACHNE_PAINT_KERNEL = Join-Path $resources 'workspace\workbench\console\arachne_paint.dll'
     try {
         $paintTools = Join-Path (Split-Path $env:ARACHNE_PAINT_KERNEL) 'arachne-paint-tools.exe'

@@ -122,7 +122,7 @@ test('automatic policy, rollback after launch error, no unattended downgrade',as
 test('automatic staging survives brief locks on slot and pending state',async t=>{
   await using tmp=await createTestRun('locks-');
   const dir=tmp.path,{host,m,root,archive}=await fixture(dir);
-  const service=updateCenter({host,root,dir,locate:async()=>({m,offline:archive})});
+  const service=updateCenter({host,root,dir,version:host.version,locate:async()=>({m,offline:archive})});
   await service.action({action:'configure',channel:'stable',mode:'auto',mirror:'',backup:'',locked:false});
   const rename=fs.rename,locks=new Map([[path.join(dir,'slots',m.buildId),'EBUSY'],[stateFile(dir),'EPERM']]);
   t.mock.method(fs,'rename',async(from,to)=>{
@@ -144,7 +144,7 @@ test('failed automatic preparation reports the error and permits a retry',async(
   await using tmp=await createTestRun('retry-');
   const dir=tmp.path,{host,m,root,archive}=await fixture(dir);
   let attempts=0;
-  const service=updateCenter({host,root,dir,locate:async()=>({m,offline:archive}),
+  const service=updateCenter({host,root,dir,version:host.version,locate:async()=>({m,offline:archive}),
     transfer:async args=>{if(++attempts===1)throw Error('network interrupted');await stage(args);}});
   await service.action({action:'configure',channel:'stable',mode:'auto',mirror:'',backup:'',locked:false});
   await service.auto();
@@ -160,7 +160,7 @@ test('failed automatic preparation reports the error and permits a retry',async(
 test('status crossing a completed commit never reports idle with a stale slot',async t=>{
   await using tmp=await createTestRun('snapshot-');
   const dir=tmp.path,{host,m,root,archive}=await fixture(dir);
-  const service=updateCenter({host,root,dir,locate:async()=>({m,offline:archive})});
+  const service=updateCenter({host,root,dir,version:host.version,locate:async()=>({m,offline:archive})});
   await service.action({action:'configure',channel:'stable',mode:'auto',mirror:'',backup:'',locked:false});
   const reading=Promise.withResolvers(),resume=Promise.withResolvers(),readdir=fs.readdir;
   t.mock.method(fs,'readdir',async(folder,...args)=>{
