@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import fs from 'node:fs/promises';
@@ -8,6 +8,7 @@ import {createTestRun} from './test-run-directory.mjs';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright-core';
+import {paintToolsExecutable} from '../paint-tools.mjs';
 
 const root=path.resolve(import.meta.dirname,'..');
 await using runDirectory=await createTestRun('arachne-native-render-');
@@ -190,6 +191,12 @@ try{
   const png=Buffer.from(await response.arrayBuffer());
   assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[160,128]);
   assert.equal(hash(png),rendered.render.sha256);
+  const cli=path.join(path.dirname(paintToolsExecutable()),process.platform==='win32'?'arachne.exe':'arachne');
+  const download=path.join(data,'render.png');
+  const receipt=JSON.parse(execFileSync(cli,['render','status','--project',model.id,'--job',rendered.id,
+    '--data-dir',data,'--output',download,'--json'],{encoding:'utf8',windowsHide:true}));
+  assert.equal(route+'/jobs/'+rendered.id+'/files/'+receipt.downloadedArtifact,rendered.renderUrl);
+  assert.deepEqual(await fs.readFile(download),png);
   const renderDialog=page.locator('#paint-render-dialog');
   await page.locator('details.paint-menu').filter({has:page.locator('#open-paint-render')}).locator('summary').click();
   await page.locator('#open-paint-render').click();
