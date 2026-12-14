@@ -59,7 +59,12 @@ test('release version agrees across display, package and lockfile',()=>{
   const pkg=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url))),lock=JSON.parse(fs.readFileSync(new URL('../package-lock.json',import.meta.url)));
   assert.equal(pkg.version,PACKAGE_VERSION);assert.equal(lock.version,PACKAGE_VERSION);assert.equal(lock.packages[''].version,PACKAGE_VERSION);assert.equal(RELEASE_TAG,'v'+APP_VERSION);
   for(const file of ['../../../package.json','../release-support/windows/app.json']){
-    assert.equal(JSON.parse(fs.readFileSync(new URL(file,import.meta.url))).version,PACKAGE_VERSION);
+    assert.equal(JSON.parse(fs.readFileSync(new URL(file,import.meta.url))).version,PACKAGE_VERSION,file);
+  }
+  for(const file of ['../native-paint/cli/Cargo.toml','../native-paint/Cargo.lock']){
+    const source=fs.readFileSync(new URL(file,import.meta.url),'utf8');
+    const cli=/^name = "arachne-cli"\r?\nversion = "([^"]+)"/m.exec(source);
+    assert.equal(cli?.[1],PACKAGE_VERSION,file);
   }
 });
 test('external release data requires explicit absolute opt-in without weakening development guard',()=>{
