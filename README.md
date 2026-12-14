@@ -2,7 +2,12 @@
 
 <img src="docs/images/arachne-banner.jpg" alt="用阿拉克涅绘制的《织造》，丝线与代码碎片串起大理石胸像、瓷瓶和金马" width="100%">
 
-# 阿拉克涅 Arachne
+# <img src="workbench/console/public/arachne-icon.png" alt="" width="48" height="48" align="middle">阿拉克涅 Arachne
+
+[![Release 0.2.0](https://img.shields.io/badge/release-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#安装与更新)
+[![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#安装与更新)
+[![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-3D638C?style=flat-square)](LICENSE)
 
 **免费开源的 3D 创作软件。** 直接在模型上画图案、调材质，做成海报或转台动画。
 
@@ -124,6 +129,9 @@ arachne material preview --project PROJECT_ID --all-slots --channel all --size 2
 [完整研究方案与评价指标](docs/research.zh-CN.md)　[作品级验收示例](docs/design-direction.zh-CN.md)
 
 ### 从源码启动
+
+[![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](workbench/console/package.json)
+[![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-555555?style=flat-square&logo=rust&logoColor=white)](workbench/console/native-paint/Cargo.toml)
 
 在仓库根目录执行对应平台的命令。使用桌面安装包的用户可以跳过本节。
 

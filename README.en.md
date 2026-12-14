@@ -2,7 +2,12 @@
 
 <img src="docs/images/arachne-banner.jpg" alt="Made in Arachne. Threads and fragments of code connect a marble bust, a ceramic vase and a golden horse." width="100%">
 
-# Arachne
+# <img src="workbench/console/public/arachne-icon.png" alt="" width="48" height="48" align="middle">Arachne
+
+[![Release 0.2.0](https://img.shields.io/badge/release-0.2.0-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.0)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#installation-and-updates)
+[![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#installation-and-updates)
+[![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-3D638C?style=flat-square)](LICENSE)
 
 **Free, open-source 3D software for your desktop.** Paint directly on models, change surface finishes and turn your work into posters or turntable animations.
 
@@ -124,6 +129,9 @@ The evaluation tracks geometry errors, texture seams, blind ratings, cache hits,
 [Full research design and metrics](docs/research.en.md)　[Worked acceptance review](docs/design-direction.en.md)
 
 ### Run from source
+
+[![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](workbench/console/package.json)
+[![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-555555?style=flat-square&logo=rust&logoColor=white)](workbench/console/native-paint/Cargo.toml)
 
 Run the commands for your platform from the repository root. You can skip this section if you installed the desktop app.
 
