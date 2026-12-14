@@ -10,9 +10,12 @@ Work by hand or connect an AI assistant and ask it to edit just one layer.
 
 **Download 0.2.0**　[Windows installer](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64-setup.exe)　[Windows portable](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64.zip)　[Mac](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-macos-arm64.zip)
 
-[Installation](#installation-and-updates)　[Manual](https://avroracl.github.io/arachne/en/)　[简体中文](README.md)
+[Installation](#installation-and-updates)　[Technical notes](#technical-notes)　[简体中文](README.md)
 
 </div>
+
+> [!TIP]
+> **New to Arachne? Start with the [online manual](https://avroracl.github.io/arachne/en/).** It walks you through installation, your first project, painting and exporting. You can skip the technical section below.
 
 ## Pick a model from the posters
 
@@ -55,4 +58,94 @@ If you use 0.1.0, install 0.2.0 manually once. Manage future updates and rollbac
 
 ---
 
-[Run from source](docs/development.en.md)　[Workbench guide (Chinese)](WORKBENCH.zh-CN.md)　[CLI (Chinese)](docs/cli-modeling.md)　[Research and experiments](docs/research.en.md)　[GPL-3.0-only](LICENSE)　[Third-party notices](THIRD_PARTY.md)
+## Technical notes
+
+> [!NOTE]
+> **The rest of this page is for developers and researchers.** If you’re here to create something, you can stop here and follow the [online manual](https://avroracl.github.io/arachne/en/).
+
+[Design environment](#the-design-execution-environment)　[CLI walkthrough](#recolor-the-vase-print-with-the-rust-cli)　[Research](#design-intent-and-collaboration)　[Run from source](#run-from-source)
+
+### The design execution environment
+
+A render shows what the vase looks like. It leaves an assistant guessing which layer holds the engraving, which adds the gold trim and which mask the artist just edited. Arachne keeps these objects editable in the project so the artist and the assistant can work on the same data.
+
+| Interface | What it does | How to check the result |
+| --- | --- | --- |
+| Workbench | Select surfaces, paint masks and adjust materials and lights | Check multiple views, refine an edit or undo it |
+| Rust CLI | Address a project, material slot, layer and channel at a specific revision | Inspect JSON receipts, read saved values and export channel previews in batches |
+| UI scripts | Target controls by ID and replay strokes and drags | Assert project state, capture screenshots or record a walkthrough |
+
+A **design primitive** defines the target, inputs and outcome of an operation. For example, changing the material on just one part requires checking which parts share a material slot and deriving a separate material for the target. The tool handles the shared data so an assistant can specify the scope of the edit in one operation. [Part editing tests](workbench/console/native-paint/cli/tests/registered_parts.rs)　[UI automation and replay](https://avroracl.github.io/arachne/en/teaching.html)
+
+### Recolor the vase print with the Rust CLI
+
+Change the engraving from dark blue to ochre while preserving the blue bands, gold trim and glaze. [Install the CLI](https://avroracl.github.io/arachne/en/cli.html#s1) and open a fresh copy of [vase.arcd](examples/poster/vase.arcd?raw=true). Replace `PROJECT_ID` with the ID from File → Project Details (文件 → 工程详情). Keep the Chinese layer name as written.
+
+**1. Inspect the layer and export a baseline.** Check that the slot is 瓷胎 and the layer reports `editability.color.editable` as `true`. Note the value of `revision`.
+
+```sh
+arachne material inspect --project PROJECT_ID --layer "阿拉克涅 铜版画" --json
+arachne material preview --project PROJECT_ID --all-slots --channel all --size 256 --output vase-before
+```
+
+**2. Change only the color and export again.** Replace `REVISION` with the revision you just read. If someone saves another edit in the meantime, the command returns `conflict`. Inspect the layer again and review the change before retrying.
+
+```sh
+arachne material set --project PROJECT_ID --layer "阿拉克涅 铜版画" --color "#824c32" --if-revision REVISION --json
+arachne material preview --project PROJECT_ID --all-slots --channel all --size 256 --output vase-after
+```
+
+**3. Check the result.** In our 0.2.0 test, the receipt listed only `values.color` under `changes`. Of the eight PNG previews, only `color.png` changed. The other seven files were byte-for-byte identical.
+
+| Original `#0e2d62` | Edited `#824c32` |
+| :---: | :---: |
+| ![Original color map with dark blue engraving and bands](docs/images/vase-print-before.png) | ![Edited color map with an ochre engraving and unchanged blue bands](docs/images/vase-print-after.png) |
+
+Use fresh output directories for each run. The receipt verifies the data change. Review the finish in the 3D viewport to judge the color. [Undo, redo and saving](https://avroracl.github.io/arachne/en/cli.html#s3)　[Write verification tests](workbench/console/tests/material-cli-check.mjs)
+
+### Design intent and collaboration
+
+Arachne already supports layer and channel references, revision checks, edit history and command receipts. Three questions remain open.
+
+- **Design intent representation (DIR).** A gold band could be a painted stroke or a line constrained to a fixed distance from the rim. How should each respond when the rim changes shape? We want artists to be able to declare anchors, constraints, dependencies and local overrides.
+- **Semantic three-way merge.** Map edits by an artist and an assistant to objects, surfaces and channels relative to a common revision. Moving the print could cover the trim even when the two edits affect different layers. Detecting this conflict requires a spatial check.
+- **Structured execution traces (SET).** Connect actions to their input and output revisions, dependencies, elapsed time and reasons for rework. This could help distinguish tool failures from aesthetic choices. The proposed cross-interface trace would stay local and require explicit opt-in for each project.
+
+### Measuring design productivity
+
+[Compare Arachne CLI and Blender MCP renders and per-run measurements](https://avroracl.github.io/arachne/en/handoff.html). The H06 and H07 trials used the same brief. The work has yet to undergo blind review, so the token counts alone cannot establish which approach costs less at equal visual quality.
+
+The proposed experiment varies two factors, **model** and **execution environment**. Each model uses both toolsets for paired tasks with fixed briefs, units, budgets, lighting and camera positions. Compare delivery costs between tools within each model, then compare those differences to estimate how model choice affects the benefit of each toolset.
+
+![Proposed two-factor experiment with each model using both toolsets. Symbols denote delivery costs to be estimated.](docs/images/model-harness-design-en.svg)
+
+The evaluation tracks geometry errors, texture seams, blind ratings, cache hits, retries and time spent on manual corrections. A cross-application comparison also changes the host and asset representation. To isolate one optimization, vary a single factor on the same backend, such as whether commands are listed on demand.
+
+[Full research design and metrics](docs/research.en.md)　[Worked acceptance review](docs/design-direction.en.md)
+
+### Run from source
+
+Run the commands for your platform from the repository root. You can skip this section if you installed the desktop app.
+
+#### Apple Silicon macOS
+
+Requires macOS 14 or later, Node.js 24+, stable Rust with Cargo and Xcode Command Line Tools.
+
+```sh
+npm --prefix workbench/console ci
+cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native
+npm start
+```
+
+#### Windows x64
+
+Install Node.js 24+, stable Rust with the MSVC toolchain and Visual Studio C++ Build Tools. Run these commands in PowerShell.
+
+```powershell
+npm.cmd run setup:win
+npm.cmd run start:win
+```
+
+Open the [local workbench](http://127.0.0.1:8766/). Final renders require a separate Chromium installation. OIDN denoising is optional. [Rendering dependencies and batch previews](docs/development.en.md)　[Workbench and packaging guide (Chinese)](WORKBENCH.zh-CN.md)
+
+[Back to top](#arachne)　[CLI reference (Chinese)](docs/cli-modeling.md)　[GPL-3.0-only](LICENSE)　[Third-party notices](THIRD_PARTY.md)

@@ -10,9 +10,12 @@
 
 **下载 0.2.0**　[Windows 安装版](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64-setup.exe)　[Windows 便携版](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-windows-x64.zip)　[Mac 版](https://github.com/AvroraCL/arachne/releases/download/v0.2.0/Arachne-0.2.0-macos-arm64.zip)
 
-[安装说明](#安装与更新)　[使用手册](https://avroracl.github.io/arachne/)　[English](README.en.md)
+[安装说明](#安装与更新)　[技术内容](#技术内容)　[English](README.en.md)
 
 </div>
+
+> [!TIP]
+> **第一次使用阿拉克涅？建议先看[在线说明书](https://avroracl.github.io/arachne/)。** 从安装、打开工程到绘制和导出，都有分步教程。想直接开始创作，可以跳过后半部分的技术内容。
 
 ## 从海报里挑一个模型
 
@@ -55,4 +58,94 @@
 
 ---
 
-[从源码启动](docs/development.zh-CN.md)　[工作台详解](WORKBENCH.zh-CN.md)　[命令行](docs/cli-modeling.md)　[设计研究与实验](docs/research.zh-CN.md)　[GPL-3.0-only](LICENSE)　[第三方声明](THIRD_PARTY.md)
+## 技术内容
+
+> [!NOTE]
+> **以下内容面向开发者和研究者。** 如果你只想使用软件，到这里就可以了。需要查操作步骤时，请看[在线说明书](https://avroracl.github.io/arachne/)。
+
+[设计执行环境](#设计执行环境)　[命令行改色](#用-rust-cli-修改瓷瓶纹样)　[研究与实验](#设计意图与协作)　[从源码启动](#从源码启动)
+
+### 设计执行环境
+
+一张渲染图可以展示瓷瓶的外观，却无法告诉 AI 助手哪一层是铜版画、哪一层是描金，以及作者刚刚修改了哪块蒙版。阿拉克涅把这些可编辑对象留在工程里，让设计师和助手通过不同入口操作同一份数据。
+
+| 入口 | 能做什么 | 如何核对 |
+| --- | --- | --- |
+| 图形工作台 | 选择表面、绘制蒙版、调整材质与灯光 | 在不同机位下检查外观，接手修改或撤销 |
+| Rust 命令行（CLI） | 按工程、材质槽、图层和通道定位目标，指定写入所依据的修订号 | 读取 JSON 回执，检查修改范围和保存值，批量导出通道预览 |
+| UI 操作脚本 | 通过控件标识驱动工作台，回放笔触和拖拽 | 对工程状态做断言，保存截图，或录制操作演示 |
+
+**设计原语**把一项操作的目标、参数和结果定义清楚。例如，只给选中的零件换材质时，需要先识别哪些零件共用材质槽，再为目标零件派生独立材质。把这段逻辑交给底层工具，助手就能用一次明确的操作表达修改范围。[部件操作与回归测试](workbench/console/native-paint/cli/tests/registered_parts.rs)　[UI 编排与回放](docs/ui-flow.md)
+
+### 用 Rust CLI 修改瓷瓶纹样
+
+目标是把《釉彩》的铜版画从深蓝改为赭色，保留蓝线、金边和釉面反光。先[安装命令行工具](https://avroracl.github.io/arachne/cli.html#s1)，打开一份新的 [vase.arcd](examples/poster/vase.arcd?raw=true)，在「文件 → 工程详情」里找到工程 ID，替换下面的 `PROJECT_ID`。
+
+**1. 查询图层并导出原始预览。** 确认材质槽是「瓷胎」，目标图层的 `editability.color.editable` 为 `true`，并记下 `revision`。
+
+```sh
+arachne material inspect --project PROJECT_ID --layer "阿拉克涅 铜版画" --json
+arachne material preview --project PROJECT_ID --all-slots --channel all --size 256 --output vase-before
+```
+
+**2. 只写颜色，再次导出。** 把 `REVISION` 换成上一步读到的修订号。若期间有人保存了修改，命令会返回 `conflict`。此时应重新查询并核对修改范围。
+
+```sh
+arachne material set --project PROJECT_ID --layer "阿拉克涅 铜版画" --color "#824c32" --if-revision REVISION --json
+arachne material preview --project PROJECT_ID --all-slots --channel all --size 256 --output vase-after
+```
+
+**3. 核对结果。** 在 0.2.0 的工程副本上实测，回执中的 `changes` 只有 `values.color` 一项。逐文件比较两次导出的 8 张 PNG，只有 `color.png` 改变，其余 7 张完全一致。
+
+| 原始颜色 `#0e2d62` | 修改后 `#824c32` |
+| :---: | :---: |
+| ![瓷瓶改色前的颜色贴图，版画和双弦纹均为深蓝色](docs/images/vase-print-before.png) | ![瓷瓶改色后的颜色贴图，版画变为赭色，双弦纹仍为深蓝色](docs/images/vase-print-after.png) |
+
+导出目录须使用新名称。回执能核对工程里改了什么，最终配色仍要回到三维视口里判断。[撤销、重做与保存](docs/cli-modeling.md#撤销重做与保存)　[写入验证代码](workbench/console/tests/material-cli-check.mjs)
+
+### 设计意图与协作
+
+目前已经实现了图层与通道引用、修订校验、操作历史和命令回执。下面三项仍在研究中。
+
+- **设计意图表示（DIR）**。同一圈金边，可能是手绘笔触，也可能是离瓶口固定距离的装饰线。瓶口变形时，两者应该怎样跟随？研究目标是让作者显式声明几何锚点、约束、依赖和手工覆写范围。
+- **语义三方合并**。以共同修订为基准，将设计师与助手的修改映射到物体、表面和通道。两人即使修改了不同图层，移动后的版画也可能遮住金边，需要检查空间冲突。
+- **结构化执行轨迹（SET）**。把操作、输入输出修订、依赖、耗时与返工原因串起来，区分工具出错和审美调整。跨入口的统一记录仍在设计中，拟由用户按工程主动开启并保存在本机。
+
+### 怎样衡量设计生产力
+
+[查看 Arachne CLI 与 Blender MCP 的实图和逐轮数据](https://avroracl.github.io/arachne/handoff.html)。H06、H07 使用同一份简报，成品尚未盲评。现有数据能比较各轮 Token 用量，暂时无法证明同等画质下哪种方案成本更低。
+
+原研究方案把**模型**与**执行环境**作为两个独立因素。让每个模型分别使用两套工具完成配对任务，固定简报、单位、预算、灯光和机位。先在同一模型内比较两套工具的交付成本，再对比两组差值，检验模型能力是否改变了工具带来的收益。
+
+![双因素实验设计示意图，每个模型分别使用两套工具。图中符号代表待估计的成本。](docs/images/model-harness-design-zh-CN.svg)
+
+评估同时记录几何误差、纹理接缝、盲评结果、缓存命中、失败重试和人工返工时间。跨软件对比还会混入宿主软件与资产格式的差异。要单独验证某项优化的贡献，需要在同一后端一次只改变一个因素，例如是否按需返回可用命令。
+
+[完整研究方案与评价指标](docs/research.zh-CN.md)　[作品级验收示例](docs/design-direction.zh-CN.md)
+
+### 从源码启动
+
+在仓库根目录执行对应平台的命令。使用桌面安装包的用户可以跳过本节。
+
+#### Apple Silicon macOS
+
+需要 macOS 14 或更新版本、Node.js 24+、稳定版 Rust（含 Cargo）和 Xcode Command Line Tools。
+
+```sh
+npm --prefix workbench/console ci
+cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native
+npm start
+```
+
+#### Windows x64
+
+安装 Node.js 24+、稳定版 Rust MSVC 工具链与 Visual Studio C++ 生成工具，在 PowerShell 中运行以下命令。
+
+```powershell
+npm.cmd run setup:win
+npm.cmd run start:win
+```
+
+启动后打开[本机工作台](http://127.0.0.1:8766/)。正式出图需要额外安装 Chromium，OIDN 降噪可选。[渲染依赖与批量预览](docs/development.zh-CN.md)　[工作台与打包说明](WORKBENCH.zh-CN.md)
+
+[返回顶部](#阿拉克涅-arachne)　[命令行参考](docs/cli-modeling.md)　[GPL-3.0-only](LICENSE)　[第三方声明](THIRD_PARTY.md)
