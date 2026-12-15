@@ -254,3 +254,29 @@ test('新建圆柱体可回改段数和比例，不更改其他实例',async()=>
   near(Math.max(...Array.from(mesh.faces.values()).flat().map(c=>c.p.y)),2);
   near(volume(part(changed.bytes)),8);
 });
+
+test('两个物体一次挤出，各自保持封闭与选区，回改同时生效',async()=>{
+  const {doc,bin}=unpack(cube());
+  doc.nodes.push({mesh:0,name:'第二个',translation:[4,0,0]});doc.scenes[0].nodes.push(1);
+  const op={type:'extrude',mm:100,targets:[0,1].map(node=>({node,primitive:0,triangles:[0]}))};
+  const both=await edit(writer(doc,bin).finish(),op);
+  const next=await edit(both.bytes,{...op,mm:200},0);
+  for(const node of [0,1]){
+    const m=loadPart(unpack(next.bytes),node);
+    near(volume(m),8.8);assert.equal(boundary([...m.faces.values()]).length,0);
+  }
+  assert.deepEqual(next.selection.parts.map(p=>p.node),[0,1]);
+});
+test('不同朝向的面逐面内插，跨材质保留接缝和材质',async()=>{
+  const bytes=cube(),file=unpack(bytes),out=writer(file.doc,file.bin),m=part(bytes),faces=[...m.faces];
+  file.doc.materials.push({...file.doc.materials[0],name:'侧壁'});
+  file.doc.meshes[0].primitives=[faces.slice(0,3),faces.slice(3)].map((rows,i)=>
+    encodeMesh({...m,faces:new Map(rows),material:i},out));
+  const op={type:'inset',mm:50,targets:[0,1].map(primitive=>({node:0,primitive,triangles:[0]}))};
+  const result=await edit(out.finish(),op);
+  const pieces=[0,1].map(i=>loadPart(unpack(result.bytes),0,i));
+  assert.deepEqual(pieces.map(p=>p.material),[0,1]);
+  const merged=combinePrimitives(pieces);
+  assert.equal(merged.faces.size,14);near(volume(merged),8);
+  assert.equal(boundary([...merged.faces.values()]).length,0);
+});

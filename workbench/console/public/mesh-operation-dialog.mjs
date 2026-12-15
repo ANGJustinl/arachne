@@ -57,6 +57,10 @@ export function createMeshOperationDialog({request,preview,focus}){
       numeric('mm',label+'（mm）',op.mm==null?(type==='mirror'?0:10):op.mm*(axis==='Y'&&fields.axis?-1:1),'any',
         type==='bevel'||type==='inset'?0.000001:undefined);
     }
+    if(type==='inset'){
+      const individual=document.createElement('input');individual.type='checkbox';individual.checked=!!op.individual;
+      field('individual','逐面内插（非共面时自动启用）',individual);
+    }
     if(type==='weld'){
       numeric('mm','合并距离（局部 mm）',op.mm??studio.weld,'any',0);
       const centroid=document.createElement('input');centroid.type='checkbox';centroid.checked=op.centroid===true;
@@ -73,7 +77,7 @@ export function createMeshOperationDialog({request,preview,focus}){
     if(type==='bevel')numeric('segments','段数',op.segments??1,1,1,32);
     if(type==='loop')numeric('count','切割次数',op.count??1,1,1,64);
     if(type==='loop')numeric('factor','沿边位置（%）',100*(op.factor??.5),'any',.001,99.999);
-    if(index==null&&['extrude','inset','loop','bevel'].includes(type))
+    if(index==null&&!op.targets&&['extrude','inset','loop','bevel'].includes(type))
       select('scope','编辑范围',[['result','当前网格'],['source','原件及其镜像、阵列副本']],'result');
     if(index!=null&&['array','mirror','difference','union','intersection'].includes(type)){
       const enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=!op.disabled;
@@ -91,6 +95,7 @@ export function createMeshOperationDialog({request,preview,focus}){
     if(axis)op.axis={X:'X',Y:'Z',Z:'Y'}[axis];
     if(fields.mm)op.mm=fields.mm.valueAsNumber*(axis==='Y'?-1:1);
     if(op.type==='weld'&&!(op.mm>0))throw Error('合并距离必须大于零');
+    if(fields.individual)op.individual=fields.individual.checked;
     if(fields.centroid)op.centroid=fields.centroid.checked;
     if(fields.sharpEdges)op.sharpEdges=fields.sharpEdges.checked;
     if(fields.useUnselected)op.useUnselected=fields.useUnselected.checked;

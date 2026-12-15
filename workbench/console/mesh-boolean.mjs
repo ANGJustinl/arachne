@@ -8,12 +8,14 @@ import {paintToolsExecutable} from './paint-tools.mjs';
 
 let kernel;
 export function combinePrimitives(parts){
-  const faces=new Map(),slots=new Map(),seams=new Map();
+  const faces=new Map(),slots=new Map(),seams=new Map(),bindings=[];
   let nextVertex=0;
   for(const [slot,part] of parts.entries()){
     const local=new Map(),added=new Map();
-    for(const face of part.faces.values()){
-      const id=faces.size;slots.set(id,slot);
+    const ids=new Map();
+    bindings.push({ids,local});
+    for(const [source,face] of part.faces){
+      const id=faces.size;slots.set(id,slot);ids.set(source,id);
       const merged=face.map(c=>{
         const key=c.p.toArray().join(',');
         if(!local.has(c.id)){
@@ -26,7 +28,7 @@ export function combinePrimitives(parts){
     }
     for(const [key,id] of added)seams.set(key,id);
   }
-  return {faces,slots};
+  return {faces,slots,bindings,nextVertex,nextFace:faces.size};
 }
 function checkIntersectionsNative(tris){
   const count=tris.length;

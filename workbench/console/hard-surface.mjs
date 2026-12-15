@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto';
 import {unpack,writer,loadPart,encodeMesh,worldMatrix,triangles,occupiedUv} from './mesh-glb.mjs';
 import {deletionStep,deleteMeshParts} from './mesh-delete.mjs';
 import {assemblyTypes,assemblyStep,assembleMesh} from './mesh-assembly.mjs';
+import {editAcrossMeshes} from './mesh-multi-edit.mjs';
 import {editMesh} from './mesh-operators.mjs';
 import {combinePrimitives,booleanMesh} from './mesh-boolean.mjs';
 import {primitiveGlb} from './primitive-model.mjs';
@@ -86,6 +87,20 @@ function changeSteps(previous,request,nextNode){
   if(type==='weld'&&(!vertices?.length||!Number.isFinite(mm)||mm<=0))throw Error('请选择顶点并输入大于零的合并距离');
   const uniqueMaterial=operation.uniqueMaterial===true;
   const op={type,node,primitive,triangles:selection,edge,vertices,mm,factor,count,axis,cutter,segments,uniqueMaterial,uvLayout:2};
+  if(type==='inset')op.individual=operation.individual===true;
+  if(operation.targets!=null){
+    const targets=operation.targets;
+    if(!['bevel','extrude','inset','loop'].includes(type)||!Array.isArray(targets)||!targets.length||targets.length>1024||
+      targets[0]?.node!==node||targets[0]?.primitive!==primitive)throw Error('多网格选区无效');
+    const field=type==='bevel'||type==='loop'?'edge':'triangles';
+    let total=0;
+    op.targets=targets.map(({node,primitive,[field]:rows})=>{
+      if(!Number.isSafeInteger(node)||node<0||node>=nextNode||!Number.isSafeInteger(primitive)||primitive<0||
+        !Array.isArray(rows)||!rows.length||(total+=rows.length)>250000||rows.some(i=>!Number.isSafeInteger(i)||i<0))
+        throw Error('多网格选区无效');
+      return {node,primitive,[field]:rows};
+    });
+  }
   if(type==='weld'){
     op.centroid=operation.centroid===true;
     op.useUnselected=operation.useUnselected===true;
@@ -103,6 +118,7 @@ function changeSteps(previous,request,nextNode){
       if(assemblyTypes.has(later.type)&&later.nodes.some(id=>unstable.has(id))&&
         !['parentObjects','unparentObjects'].includes(later.type))
         throw Error('后续物体操作使用了此网格，请先撤销相关操作');
+      if(later.targets?.some(t=>unstable.has(t.node)))throw Error('后续多网格编辑依赖此拓扑');
       if(unstable.has(later.node)&&(later.edge||later.triangles||later.vertices||later.parts))
         throw Error('后续步骤引用了可能改变的网格选区，请先调整该步骤');
       if(booleans.includes(later.type)&&(changed.has(later.cutter)||changed.has(later.node))){
@@ -111,6 +127,7 @@ function changeSteps(previous,request,nextNode){
       if(changed.has(later.node)&&later.type==='bevel')unstable.add(later.node);
     }
     steps[index]={...old,mm,factor,count,axis,cutter,segments,uniqueMaterial};
+    if(type==='inset')steps[index].individual=op.individual;
     if(modifiers.includes(type)){
       steps[index].disabled=operation.disabled===true;
       const move=request.move??0;
@@ -220,6 +237,7 @@ export async function evaluateMesh(bytes,request,bakedBytes){
   let insert=-1;
   if(request.beforeModifiers&&request.index==null){
     const op=steps.at(-1);
+    if(op.targets)throw Error('多网格编辑请使用当前网格范围');
     if(!op.triangles&&!op.edge)throw Error('仅面和边编辑可放在修改器前');
     insert=steps.findIndex(s=>s.node===op.node&&['array','mirror'].includes(s.type));
     if(insert>=0){
@@ -390,6 +408,11 @@ export async function evaluateMesh(bytes,request,bakedBytes){
     }
     if(op.type==='deleteObjects'||op.type==='deleteElements'){
       selection=deleteMeshParts(op,{doc,changed,hidden,part,primitiveCount,indexSelection});
+      continue;
+    }
+    if(op.targets){
+      const parts=editAcrossMeshes(op,{doc,primitiveCount,part,transform,reserveAtlas,indexSelection});
+      if(step===steps.length-1)selection={node:op.node,parts};
       continue;
     }
     let target=part(op.node,op.primitive);

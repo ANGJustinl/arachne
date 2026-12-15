@@ -61,10 +61,20 @@ export function chartFaces(mesh,faces,{flipV=false}={}){
   });
 }
 
-function region(mesh,op){
+function region(mesh,op,pending){
   const rows=[...new Set(op.triangles?.map(i=>mesh.triFaces[i])??[])];
   if(!rows.length||rows.includes(undefined))throw Error('请先选择有效的面');
   const faces=rows.map(i=>mesh.faces.get(i)),rim=boundary(faces),amount=distance(op.mm);
+  if(op.type==='inset'&&faces.length>1){
+    const first=polygonNormal(faces[0]);
+    if(op.individual||faces.some(f=>polygonNormal(f).dot(first)<.99999)){
+      if(mesh.faces.size+faces.reduce((n,f)=>n+f.length,0)>250000)throw Error('内插结果超过 25 万个面');
+      const walls=[],indices=new Map(mesh.triFaces.map((id,i)=>[id,i]));
+      for(const id of rows)region(mesh,{...op,triangles:[indices.get(id)]},walls);
+      chartFaces(mesh,walls);
+      return;
+    }
+  }
   if(!rim.length)throw Error('选区需要开放的外轮廓');
   const n=faces.reduce((sum,f)=>sum.add(polygonNormal(f)),new Vector3()).normalize();
   if(n.lengthSq()<.5)throw Error('选区的平均法线不唯一');
@@ -104,6 +114,7 @@ function region(mesh,op){
   }
   const walls=rim.map(([a,b])=>[flat(a),flat(b),top(b),top(a)]);
   for(const wall of walls)mesh.faces.set(mesh.nextFace++,isolated&&amount<0?wall.reverse():wall);
+  if(pending){pending.push(...walls);return;}
   chartFaces(mesh,isolated?[...walls,...rows.map(id=>mesh.faces.get(id))]:walls);
 }
 
