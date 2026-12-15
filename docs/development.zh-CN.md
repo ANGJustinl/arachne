@@ -68,3 +68,12 @@ Linux 安装器使用 `curl` 和 `unzip`，按 Playwright 锁定的版本下载�
 安装 DEB 后，从应用菜单或用 `arachne-desktop` 启动，也可直接打开 `.arcd` 文件。包内自带 Node、绘制引擎、CLI 和渲染浏览器。桌面程序与 `arachne project list` 共用 `$XDG_DATA_HOME/arachne/data`，默认目录为 `~/.local/share/arachne/data`。已有的源码工程保留在原位置，可通过导出、打开 `.arcd` 转入桌面版。
 
 开发者安装 DEB 后可在图形会话中运行 `npm --prefix workbench/console run verify:linux-desktop`。测试用独立的 XDG 目录打开瓷瓶示例，校验 PNG 和 GLB，并在退出桌面程序后离线导入工程。
+
+## 内置智能体
+
+内置智能体不需要额外的 Python 环境，直接由 `workbench/console` 的 Node 服务提供。使用说明见[内置智能体](agent.zh-CN.md)。
+
+- 单元测试：`npm --prefix workbench/console test`（新增 `tests/agent-*.test.mjs`，使用临时数据目录和本地假 OpenAI 兼容服务，不访问外网、不需要 API key）。
+- 端到端浏览器测试：`npm --prefix workbench/console run verify:agent`（需要已构建原生 CLI 与 Playwright Chromium，启动隔离工作台并用假模型服务完成审批、时间线、设置与回滚流程）。
+- 修改 `native-paint/desktop_preferences.rs` 的编辑器目录后，需要重新生成 `public/project-transaction-kernel.wasm` 与 `public/uv-selection-kernel.wasm`（命令见 [WORKBENCH.zh-CN.md](../WORKBENCH.zh-CN.md) 的 WebAssembly 说明）。
+- 智能体配置与事件保存在工作台数据目录的 `agent-config.json` 与 `agent/projects/<id>.jsonl`；可分别用环境变量 `ARACHNE_AGENT_CONFIG` 之外的 `ARACHNE_LLM_*` / `ARACHNE_AGENT_*` 覆盖，或设置 `ARACHNE_CLI` 指向额外构建的 `arachne` 可执行文件。

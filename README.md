@@ -53,7 +53,7 @@
 - **做自己的模型**　从立方体开始建模，或导入已有的 GLB、OBJ 模型。[建模入门](https://avroracl.github.io/arachne/model.html)
 - **画一套涂装**　直接在模型上画，给不同部位加图案、划痕和磨损，再导出贴图。[材质绘制](https://avroracl.github.io/arachne/materials.html)
 - **让作品转起来**　在「动画」里点「创建 360° 转台」，按空格预览，再导出视频。[动画与导出](https://avroracl.github.io/arachne/workspace.html#s6)
-- **和 AI 一起改稿**　接入能运行命令的 AI 助手，让它只改指定图层。你可以在工作台里检查、接着画或撤销。[配置 AI 协作](https://avroracl.github.io/arachne/cli.html)
+- **和 AI 一起改稿**　接入能运行命令的 AI 助手，让它只改指定图层。你可以在工作台里检查、接着画或撤销。[配置 AI 协作](https://avroracl.github.io/arachne/cli.html)　开发版可在「设置 → 插件与工具」启用[内置智能体](docs/agent.zh-CN.md)，再从「窗口」打开。
 
 ## 安装与更新
 

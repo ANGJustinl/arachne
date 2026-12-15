@@ -22,6 +22,7 @@
     "verify:preferences": "node tests/studio-preferences-integration.mjs",
     "verify:gestures": "node scripts/ui-run.mjs --gestures",
     "verify:ui": "node scripts/ui-run.mjs --verify",
+    "verify:agent": "node tests/agent-ui-integration.mjs",
     "verify:demo": "node tests/demo-integration.mjs",
     "verify:welcome": "node tests/project-welcome-integration.mjs",
     "verify:native-render": "node tests/native-render-integration.mjs",

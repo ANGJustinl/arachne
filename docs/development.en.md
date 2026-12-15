@@ -68,3 +68,12 @@ To build on Ubuntu 26.04 x86_64, use the official Node.js 24 binary, stable Rust
 After installing the DEB, open Arachne from the applications menu, run `arachne-desktop` or open an `.arcd` file. The package includes Node, the paint engine, the CLI and the render browser. The desktop and `arachne project list` share `$XDG_DATA_HOME/arachne/data`, which defaults to `~/.local/share/arachne/data`. To copy an existing project from the source workbench, export it as an `.arcd` file and open it in the desktop app.
 
 Developers can test the installed DEB in a graphical session with `npm --prefix workbench/console run verify:linux-desktop`. The test uses an isolated XDG directory to open the vase sample, verify PNG and GLB exports, and import a project offline after closing the desktop app.
+
+## Built-in agent
+
+The built-in agent runs inside the `workbench/console` Node service and needs no separate Python runtime. See [Built-in agent](agent.en.md) for usage.
+
+- Unit tests: `npm --prefix workbench/console test` (new `tests/agent-*.test.mjs` files use temporary data directories and a local fake OpenAI-compatible server; no network or API key is required).
+- Browser integration test: `npm --prefix workbench/console run verify:agent` (requires the built native CLI and Playwright Chromium; starts an isolated workbench and exercises approval, task timeline, settings and rollback against a fake model server).
+- After changing the editor catalogue in `native-paint/desktop_preferences.rs`, rebuild `public/project-transaction-kernel.wasm` and `public/uv-selection-kernel.wasm` (see the WebAssembly notes in [WORKBENCH.zh-CN.md](../WORKBENCH.zh-CN.md)).
+- Agent configuration and events are stored in the workbench data directory under `agent-config.json` and `agent/projects/<id>.jsonl`. Override configuration with `ARACHNE_LLM_*` / `ARACHNE_AGENT_*` environment variables, and point `ARACHNE_CLI` at an `arachne` executable when testing a tree that is not next to the native tools.

@@ -101,7 +101,7 @@ if(process.env.ARACHNE_CAMO_SMOKE==='1'||
       <div id="panel"></div><script type="module">
       import {texturePanel} from './texture-panel.mjs';
       import {connectExtensions} from './extension-center.mjs';
-      document.body.insertAdjacentHTML('beforeend','<div id="window-menu"><div class="paint-menu-content"></div></div><button id="new-composition"></button>');
+      // Standalone texture panels must work without any workbench menu controls.
       await connectExtensions({changed(){},report:e=>{throw Error(e);}});
       const tiles=[1001,1002].map((number,i)=>({number,color:i?'#0d9488':'#ef4444',
         maps:{metallic:{color:'#141414'},roughness:{color:'#727272'},normal:{color:'#8040ed'}}}));

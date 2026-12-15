@@ -35,6 +35,7 @@ export async function openExtensions(root,data){
     const row=state.installed[id];
     if(!row?.active)continue;
     if(row.active.source==='bundled'||row.active.digest!==d.digest){
+      if(id==='agent'&&row.active.source!=='bundled')row.enabled=false;
       if(d.available)row.active=d;
       else {delete row.active;row.enabled=false;}
     }
@@ -50,7 +51,7 @@ export async function openExtensions(root,data){
   const setup=!!catalog&&!state.configured&&!hasProfile
     &&!(await fs.readdir(path.join(data,'projects')).catch(missing))?.some(id=>/^[a-f0-9-]{36}$/.test(id));
   const own=(obj,id)=>Object.hasOwn(obj,id)?obj[id]:undefined;
-  const get=id=>own(state.installed,id)??(defaults.get(id)?.available?{active:defaults.get(id),enabled:true}:undefined);
+  const get=id=>own(state.installed,id)??(defaults.get(id)?.available?{active:defaults.get(id),enabled:id!=='agent'}:undefined);
   const enabled=id=>!damaged&&!!get(id)?.enabled;
   function list(ui=true){
     const ids=new Set([...defaults.keys(),...Object.keys(state.installed),...Object.keys(state.pending)]);
@@ -118,7 +119,10 @@ export async function openExtensions(root,data){
     let receipt;
     if(action==='setup'){
       ensure(ui&&setup&&!state.configured&&Array.isArray(input.ids));
-      for(const [id,entry] of defaults)if(entry.available)next.installed[id]=input.ids.includes(id)?{active:entry,enabled:true}:{enabled:false};
+      for(const [id,entry] of defaults)if(entry.available){
+        const enabled=input.ids.includes(id);
+        next.installed[id]=enabled||id==='agent'?{active:entry,enabled}:{enabled:false};
+      }
       next.configured=true;
     }else if(action==='install'||action==='update'){
       if(action==='update'){
@@ -169,6 +173,7 @@ export async function openExtensions(root,data){
           [row.active,row.previous]=[row.previous,row.active];row.locked=true;break;
         case 'enable':case 'disable':
           ensure(row.active,'请先安装插件');
+          if(action==='enable'&&id==='agent')ensure(ui,'请在插件中心手动启用智能体');
           if(action==='enable')await bytes(row.active);
           row.enabled=action==='enable';break;
         default:throw Error('未知插件操作');
