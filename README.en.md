@@ -9,6 +9,7 @@
 [![Release 0.2.5](https://img.shields.io/badge/release-0.2.5-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#installation-and-updates)
 [![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#installation-and-updates)
+[![Linux x64 (source)](https://img.shields.io/badge/Linux%20x64-source-586575?style=flat-square&logo=linux&logoColor=white)](#run-from-source)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-3D638C?style=flat-square)](LICENSE)
 
 **Free, open-source 3D software for your desktop.** Paint directly on models, change surface finishes and turn your work into posters or turntable animations.
@@ -58,7 +59,7 @@ Press `Ctrl + S` (`⌘ + S` on Mac) to save your local copy. Opening a project c
 
 - **Windows x64** — Run the installer or extract the entire portable ZIP and launch `Arachne.exe`. Both builds are unsigned.
 - **Mac** — Requires Apple Silicon and macOS 14 or later. Extract the ZIP and drag 阿拉克涅 to Applications. The app is ad hoc signed and has not been notarized by Apple.
-- **Linux** — [Start the browser workbench from source](#linux). Tested on Ubuntu 26.04 x86_64.
+- **Linux x64** — [Run the browser workbench from source](#run-from-source). Tested on Ubuntu 26.04.
 
 From 0.1.0, install 0.2.5 manually. From 0.2.0, use Settings → Update Center to update or roll back. App rollbacks preserve project edits. [Export a backup](https://avroracl.github.io/arachne/en/install.html#s4) before switching versions.
 
@@ -134,13 +135,17 @@ The evaluation tracks geometry errors, texture seams, blind ratings, cache hits,
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](workbench/console/package.json)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-555555?style=flat-square&logo=rust&logoColor=white)](workbench/console/native-paint/Cargo.toml)
 
-Run the commands for your platform from the repository root, then open the [local workbench](http://127.0.0.1:8766/). You can skip this section if you installed the desktop app.
+You can skip this section if you installed the desktop app.
 
-Final renders require Chromium or Chrome. OIDN denoising is optional. [Rendering dependencies and batch previews](docs/development.en.md)　[Workbench and packaging guide (Chinese)](WORKBENCH.zh-CN.md)
+Install Node.js 24+ with npm and stable Rust with Cargo. Run the commands for your platform from the repository root.
 
-#### Apple Silicon macOS
+| Platform | Build tools |
+| --- | --- |
+| Apple Silicon Mac (macOS 14+) | Xcode Command Line Tools |
+| Windows x64 | Rust MSVC toolchain and Visual Studio C++ Build Tools |
+| Linux x64 (tested on Ubuntu 26.04) | On Ubuntu, run `sudo apt install build-essential xz-utils` |
 
-Requires macOS 14 or later, Node.js 24+, stable Rust with Cargo and Xcode Command Line Tools.
+**macOS / Linux**
 
 ```sh
 npm --prefix workbench/console ci
@@ -148,43 +153,13 @@ cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-
 npm start
 ```
 
-#### Windows x64
-
-Install Node.js 24+, stable Rust with the MSVC toolchain and Visual Studio C++ Build Tools. Run these commands in PowerShell.
+**Windows PowerShell**
 
 ```powershell
 npm.cmd run setup:win
 npm.cmd run start:win
 ```
 
-#### Linux
-
-On Ubuntu 26.04 x86_64, install Node.js 24+ with npm, stable Rust with Cargo, and a web browser. Run `sudo apt install build-essential xz-utils` to install the build tools and the XZ decompressor.
-
-The pinned Playwright version (1.58.2) cannot install Chromium Headless Shell on Ubuntu 26.04. For PNG renders, use the absolute path to your installed Chrome executable below. For modeling and material editing alone, you can skip the `export ARACHNE_BROWSER` line.
-
-```sh
-npm --prefix workbench/console ci
-cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native
-export ARACHNE_BROWSER=/usr/bin/google-chrome
-npm start
-```
-
-Leave the service running. In a second terminal, return to the repository root. Point the CLI at the workbench’s data directory, open a copy of the vase sample and list the projects.
-
-```sh
-export ARACHNE_DATA_DIR="$PWD/workbench/console/data"
-./workbench/console/arachne project open examples/poster/vase.arcd --json
-./workbench/console/arachne project list --json
-```
-
-Check that `dataDir` matches the directory printed at startup. Replace both occurrences of `PROJECT_ID` with the `project` value returned by `project open`. Export a PNG and a GLB in the same terminal. Use fresh filenames for each run.
-
-```sh
-./workbench/console/arachne render start --project PROJECT_ID --width 256 --height 320 --samples 4 --output vase.png --json
-./workbench/console/arachne export glb --project PROJECT_ID --size 1024 --output vase.glb --json
-```
-
-Press Ctrl+C in the first terminal to stop the service. With `ARACHNE_BROWSER` still set, run `npm --prefix workbench/console run verify:native-render` for an [automated check](docs/development.en.md#linux).
+Open the [local workbench](http://127.0.0.1:8766/). Final renders require Chromium or Chrome. OIDN denoising is optional. [Rendering setup and CLI checks](docs/development.en.md)　[Workbench and packaging guide (Chinese)](WORKBENCH.zh-CN.md)
 
 [Back to top](#arachne)　[CLI reference (Chinese)](docs/cli-modeling.md)　[GPL-3.0-only](LICENSE)　[Third-party notices](THIRD_PARTY.md)

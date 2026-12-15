@@ -4,11 +4,15 @@
 
 The browser workbench connects to a local service. Desktop builds target Apple Silicon Macs and Windows x64. [Source ZIP](https://github.com/AvroraCL/arachne/archive/refs/heads/main.zip) · [Mac packaging guide (Chinese)](../WORKBENCH.zh-CN.md#构建-mac-应用) · [Windows packaging guide (Chinese)](../WORKBENCH.zh-CN.md#windows-x64-桌面版)
 
-Run the commands for your platform from the repository root. [Apple Silicon macOS](#apple-silicon-macos) · [Windows x64](#windows-x64) · [Linux](#linux)
+Install Node.js 24+ with npm and stable Rust with Cargo. Run the commands for your platform from the repository root.
 
-### Apple Silicon macOS
+| Platform | Build tools |
+| --- | --- |
+| Apple Silicon Mac (macOS 14+) | Xcode Command Line Tools |
+| Windows x64 | Rust MSVC toolchain and Visual Studio C++ Build Tools |
+| Linux x64 (tested on Ubuntu 26.04) | On Ubuntu, run `sudo apt install build-essential xz-utils` |
 
-Requires macOS 14+, Node.js 24+, current stable Rust (with Cargo), and Xcode Command Line Tools.
+**macOS / Linux**
 
 ```sh
 npm --prefix workbench/console ci
@@ -16,9 +20,7 @@ cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-
 npm start
 ```
 
-### Windows x64
-
-Install Node.js 24+, the stable Rust MSVC toolchain, and Visual Studio C++ Build Tools, then run in PowerShell:
+**Windows PowerShell**
 
 ```powershell
 npm.cmd run setup:win
@@ -27,34 +29,18 @@ npm.cmd run start:win
 
 Open the [local workbench](http://127.0.0.1:8766/), choose **文件 → 打开工程文件** (File → Open Project File), and select a sample `.arcd` or project ZIP.
 
-Open a second terminal and install Chromium for final renders. For optional OIDN denoising in final renders, also run the second command and enable denoising under Render Properties → Render Sampling.
+## Rendering setup
 
-```sh
-npm --prefix workbench/console exec -- playwright-core install --only-shell chromium
-npm --prefix workbench/console run install:oidn
-```
+The startup commands above are enough for modeling and material editing. Final renders require Chromium or Chrome.
 
-### Linux
+- **Install Chromium.** Leave the service running and run `npm --prefix workbench/console exec -- playwright-core install --only-shell chromium` in a second terminal at the repository root.
+- **Use an installed copy of Chrome.** The pinned Playwright version (1.58.2) cannot install Chromium Headless Shell on Ubuntu 26.04. Run `export ARACHNE_BROWSER=/usr/bin/google-chrome` before `npm start`, adjusting the absolute path to your Chrome executable. If the service is already running, press Ctrl+C, set the variable and restart it.
 
-Tested on Ubuntu 26.04 x86_64. To run the browser workbench, install Node.js 24+ with npm, stable Rust with Cargo, and a web browser. On Ubuntu, `sudo apt install build-essential xz-utils` installs the build tools and the XZ decompressor.
+For optional OIDN denoising, run `npm --prefix workbench/console run install:oidn` and enable denoising under Render Properties → Render Sampling.
 
-**1. Build the native components and CLI from the repository root.**
+## Verify the CLI
 
-```sh
-npm --prefix workbench/console ci
-cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native
-```
-
-**2. Start the workbench.** For modeling and material editing alone, just run `npm start`. The pinned Playwright version (1.58.2) cannot install Chromium Headless Shell on Ubuntu 26.04. To render the PNG below, set `ARACHNE_BROWSER` to the absolute path of your installed Chrome executable before starting the service.
-
-```sh
-export ARACHNE_BROWSER=/usr/bin/google-chrome
-npm start
-```
-
-Open the [local workbench](http://127.0.0.1:8766/) and leave the service running. Press Ctrl+C in this terminal to stop it when you finish.
-
-**3. Verify the CLI in a second terminal.** From the same repository root, point the CLI at the source workbench’s data directory and open a copy of the [vase sample](../examples/poster/vase.arcd).
+Leave the workbench running and open a second terminal at the repository root. Point the CLI at the workbench’s data directory and open a copy of the [vase sample](../examples/poster/vase.arcd). The commands below use sh. In Windows PowerShell, replace the first line with `$env:ARACHNE_DATA_DIR = "$PWD/workbench/console/data"`.
 
 ```sh
 export ARACHNE_DATA_DIR="$PWD/workbench/console/data"
@@ -71,7 +57,7 @@ Replace both occurrences of `PROJECT_ID` with the `project` value returned by `p
 ./workbench/console/arachne export glb --project PROJECT_ID --size 1024 --output vase.glb --json
 ```
 
-**Optional automated check.** Run `npm --prefix workbench/console run verify:native-render` in a terminal with `ARACHNE_BROWSER` set. The test starts a separate service and uses a temporary project to check the viewport, texture baking, and the PNG downloaded by the CLI.
+**Optional automated check.** If you use an installed copy of Chrome, set `ARACHNE_BROWSER` in the test terminal first. Run `npm --prefix workbench/console run verify:native-render`. The test starts a separate service and uses a temporary project to check the viewport, texture baking, and the PNG downloaded by the CLI.
 
 ## Batch material previews
 

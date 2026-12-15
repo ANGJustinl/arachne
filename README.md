@@ -9,6 +9,7 @@
 [![Release 0.2.5](https://img.shields.io/badge/release-0.2.5-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#安装与更新)
 [![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#安装与更新)
+[![Linux x64 (source)](https://img.shields.io/badge/Linux%20x64-source-586575?style=flat-square&logo=linux&logoColor=white)](#从源码启动)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-3D638C?style=flat-square)](LICENSE)
 
 **免费开源的 3D 创作软件。** 直接在模型上画图案、调材质，做成海报或转台动画。
@@ -58,7 +59,7 @@
 
 - **Windows 64 位**　运行安装程序。用便携版时先完整解压，再打开 `Arachne.exe`。两个版本均未签名。
 - **Mac**　需要 Apple 芯片和 macOS 14 或更新版本。解压后将「阿拉克涅」拖进「应用程序」。此版本使用本地签名，未经 Apple 公证。
-- **Linux**　[从源码启动浏览器工作台](#linux)，已在 Ubuntu 26.04 x86_64 上验证。
+- **Linux x64**　[从源码启动浏览器工作台](#从源码启动)。已在 Ubuntu 26.04 上验证。
 
 0.1.0 用户请手动安装 0.2.5。0.2.0 用户可在「设置 → 更新中心」管理更新和回滚。回滚软件会保留工程修改，切换版本前建议[导出工程备份](https://avroracl.github.io/arachne/install.html#s4)。
 
@@ -134,13 +135,17 @@ arachne material preview --project PROJECT_ID --all-slots --channel all --size 2
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](workbench/console/package.json)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-555555?style=flat-square&logo=rust&logoColor=white)](workbench/console/native-paint/Cargo.toml)
 
-在仓库根目录执行对应平台的命令，启动后打开[本机工作台](http://127.0.0.1:8766/)。使用桌面安装包的用户可以跳过本节。
+使用桌面安装包的用户可以跳过本节。
 
-正式出图需要 Chromium 或 Chrome，OIDN 降噪可选。[渲染依赖与批量预览](docs/development.zh-CN.md)　[工作台与打包说明](WORKBENCH.zh-CN.md)
+需要 Node.js 24+（含 npm）和稳定版 Rust（含 Cargo）。在仓库根目录执行对应平台的命令。
 
-#### Apple Silicon macOS
+| 平台 | 编译工具 |
+| --- | --- |
+| Apple Silicon Mac（macOS 14+） | Xcode Command Line Tools |
+| Windows x64 | Rust MSVC 工具链和 Visual Studio C++ 生成工具 |
+| Linux x64（已在 Ubuntu 26.04 验证） | 在 Ubuntu 上运行 `sudo apt install build-essential xz-utils` |
 
-需要 macOS 14 或更新版本、Node.js 24+、稳定版 Rust（含 Cargo）和 Xcode Command Line Tools。
+**macOS / Linux**
 
 ```sh
 npm --prefix workbench/console ci
@@ -148,43 +153,13 @@ cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-
 npm start
 ```
 
-#### Windows x64
-
-安装 Node.js 24+、稳定版 Rust MSVC 工具链与 Visual Studio C++ 生成工具，在 PowerShell 中运行以下命令。
+**Windows PowerShell**
 
 ```powershell
 npm.cmd run setup:win
 npm.cmd run start:win
 ```
 
-#### Linux
-
-在 Ubuntu 26.04 x86_64 上，准备 Node.js 24+（含 npm）、稳定版 Rust（含 Cargo）和浏览器。用 `sudo apt install build-essential xz-utils` 安装编译和解压工具。
-
-当前锁定的 Playwright 1.58.2 无法在 Ubuntu 26.04 上安装 Chromium Headless Shell。渲染 PNG 时，请将下面的路径改为本机 Chrome 可执行文件的绝对路径。只做建模和材质编辑可跳过 `export ARACHNE_BROWSER` 这一行。
-
-```sh
-npm --prefix workbench/console ci
-cargo run --locked --quiet --manifest-path workbench/console/native-paint/build-tools/Cargo.toml -- native
-export ARACHNE_BROWSER=/usr/bin/google-chrome
-npm start
-```
-
-保持服务运行。在第二个终端回到仓库根目录，让 CLI 与工作台共用工程目录，打开《釉彩》副本并查看工程列表。
-
-```sh
-export ARACHNE_DATA_DIR="$PWD/workbench/console/data"
-./workbench/console/arachne project open examples/poster/vase.arcd --json
-./workbench/console/arachne project list --json
-```
-
-确认 `dataDir` 与服务启动时打印的目录一致。将下方两处 `PROJECT_ID` 替换为 `project open` 返回的 `project` 值，在同一终端导出 PNG 和 GLB。再次运行时请换用新的文件名。
-
-```sh
-./workbench/console/arachne render start --project PROJECT_ID --width 256 --height 320 --samples 4 --output vase.png --json
-./workbench/console/arachne export glb --project PROJECT_ID --size 1024 --output vase.glb --json
-```
-
-在第一个终端按 Ctrl+C 停止服务。保留 `ARACHNE_BROWSER` 设置即可运行 `npm --prefix workbench/console run verify:native-render` 做[自动化验证](docs/development.zh-CN.md#linux)。
+启动后打开[本机工作台](http://127.0.0.1:8766/)。正式出图需要 Chromium 或 Chrome，OIDN 降噪可选。[渲染配置与 CLI 验证](docs/development.zh-CN.md)　[工作台与打包说明](WORKBENCH.zh-CN.md)
 
 [返回顶部](#阿拉克涅-arachne)　[命令行参考](docs/cli-modeling.md)　[GPL-3.0-only](LICENSE)　[第三方声明](THIRD_PARTY.md)
