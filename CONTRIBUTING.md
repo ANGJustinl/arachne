@@ -1,0 +1,27 @@
+# 专业顾问与贡献者
+
+**Advisors & Contributors**
+
+感谢每一位用真实项目检验阿拉克涅的创作者。你们的专业经验和审美判断帮助我们发现创作中容易忽略的问题，决定优先改进哪些功能。
+
+Thank you to the artists and designers who put Arachne to the test on real projects. Your experience and eye for detail help us spot problems in everyday workflows and decide what to improve first.
+
+<!-- 经本人同意后在此列出昵称、专业领域、具体贡献和可选的作品集链接。 -->
+
+## 怎样参与
+
+即使没有 GitHub 账号、不会写代码，你也可以为阿拉克涅做贡献。
+
+- **分享工作经验**　告诉我们你想完成什么、哪一步最费时间，以及你希望怎样操作。
+- **反馈问题**　请附上软件版本、操作系统、复现步骤和实际结果。如果方便，可以附上截图或能复现问题的小工程。
+
+你可以在看到阿拉克涅介绍的社区留言，也可以通过 [GitHub Issues](https://github.com/AvroraCL/arachne/issues) 反馈。经你同意，我们会在本页列出你的昵称、专业领域和具体贡献，也可以附上你的作品集链接。
+
+## How to contribute
+
+You can contribute without writing code or having a GitHub account.
+
+- **Share your workflow.** Tell us what you wanted to make, which step took the most time and how you’d like it to work.
+- **Report a problem.** Include your Arachne version, operating system, steps to reproduce the issue and what happened. A screenshot or a small sample project can help.
+
+Leave a comment where you first heard about Arachne or use [GitHub Issues](https://github.com/AvroraCL/arachne/issues). With your permission, we’ll list your preferred name, area of expertise and contributions here. We can also link to your portfolio if you’d like.

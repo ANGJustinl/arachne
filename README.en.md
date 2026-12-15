@@ -17,7 +17,7 @@ Work by hand or connect an AI assistant and ask it to edit just one layer.
 
 **Download 0.2.5**　[Windows installer](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-windows-x64-setup.exe)　[Windows portable](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-windows-x64.zip)　[Mac](https://github.com/AvroraCL/arachne/releases/download/v0.2.5/Arachne-0.2.5-macos-arm64.zip)
 
-[Installation](#installation-and-updates)　[Technical notes](#technical-notes)　[简体中文](README.md)
+[Installation](#installation-and-updates)　[Advisors & Contributors](CONTRIBUTING.md)　[Technical notes](#technical-notes)　[简体中文](README.md)
 
 </div>
 
@@ -62,12 +62,6 @@ Press `Ctrl + S` (`⌘ + S` on Mac) to save your local copy. Opening a project c
 From 0.1.0, install 0.2.5 manually. From 0.2.0, use Settings → Update Center to update or roll back. App rollbacks preserve project edits. [Export a backup](https://avroracl.github.io/arachne/en/install.html#s4) before switching versions.
 
 [Release notes](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)　[Features and shortcuts](docs/features.en.md)　[Report an issue](https://github.com/AvroraCL/arachne/issues)
-
-## Advisors & Contributors
-
-Thank you to the artists and designers who put Arachne to the test on real projects. Your experience and eye for detail help us spot problems in everyday workflows and decide what to improve first.
-
-You can contribute without writing code or having a GitHub account. With your permission, we’ll list your preferred name, area of expertise and contributions here. We can also link to your portfolio if you’d like.
 
 ---
 
