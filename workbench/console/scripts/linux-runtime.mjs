@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {registry} from 'playwright-core/lib/server/registry/index';
-import {digest,ensure} from '../update-format.mjs';
+import {digest,ensure,readJson} from '../update-format.mjs';
 
 const cache=path.join(process.env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'arachne/linux');
 
@@ -35,9 +35,10 @@ export function linuxBrowser(shell){
 
 export async function installLinuxBrowser(destination){
   ensure(process.platform==='linux'&&process.arch==='x64','需要 Linux x86_64');
-  const shell=registry.findExecutable('chromium-headless-shell');
+  const {browsers}=await readJson(new URL('browsers.json',import.meta.resolve('playwright-core/package.json')));
+  const shell=browsers.find(b=>b.name==='chromium-headless-shell');
   const {version,name,url,hash}=linuxBrowser(shell);
-  const folder=destination||path.dirname(shell.executablePath());
+  const folder=destination||path.dirname(registry.findExecutable(shell.name).executablePath());
   const executable=path.join(folder,'chrome-headless-shell');
   if(!await fs.stat(executable).catch(()=>null)){
     const zip=await archive(name,url,hash);
