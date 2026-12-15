@@ -15,6 +15,11 @@ test('Linux desktop and CLI agree on XDG paths and explicit profile overrides',{
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   const bin=path.join(path.dirname(paintToolsPath()),'arachne');
   const custom=path.join(root,'profile'),fallback=path.join(os.homedir(),'.local/share/arachne');
+  const cliData=(env,args=[])=>{
+    const result=spawnSync(bin,['project','list','--json',...args],{encoding:'utf8',env:{...env,HOME:root}});
+    assert.equal(result.status,0,result.stderr);
+    return JSON.parse(result.stdout).dataDir;
+  };
   for(const [env,expected] of [
     [{},fallback],
     [{XDG_DATA_HOME:'relative'},fallback],
@@ -22,11 +27,13 @@ test('Linux desktop and CLI agree on XDG paths and explicit profile overrides',{
     [{XDG_DATA_HOME:root,ARACHNE_USER_DATA_DIR:custom},custom]
   ]){
     assert.equal(desktopUserRoot(env),expected);
-    const result=spawnSync(bin,['project','list','--json'],{encoding:'utf8',env:{...env,HOME:root}});
-    assert.equal(result.status,0,result.stderr);
     const cliRoot=expected===fallback?path.join(root,'.local/share/arachne'):expected;
-    assert.equal(JSON.parse(result.stdout).dataDir,path.join(cliRoot,'data'));
+    assert.equal(cliData(env),path.join(cliRoot,'data'));
   }
+  const env={XDG_DATA_HOME:root,ARACHNE_USER_DATA_DIR:custom,ARACHNE_DATA_DIR:path.join(root,'old')};
+  assert.equal(cliData(env),env.ARACHNE_DATA_DIR);
+  const explicit=path.join(root,'specified');
+  assert.equal(cliData(env,['--data-dir',explicit]),explicit);
   assert.deepEqual(fs.readdirSync(root),[]);
 });
 
