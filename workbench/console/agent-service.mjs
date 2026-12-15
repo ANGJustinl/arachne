@@ -416,14 +416,17 @@ export function createAgentService({
           task.tokens.completionTokens += Number(reply.usage.completionTokens) || 0;
           task.tokens.totalTokens += Number(reply.usage.totalTokens) || 0;
         }
-        const toolCalls = Array.isArray(reply?.toolCalls) ? reply.toolCalls : [];
+        const toolCalls = (Array.isArray(reply?.toolCalls) ? reply.toolCalls : []).map(call => ({
+          ...call,
+          id: call.id || 'call_' + randomUUID().replaceAll('-', '').slice(0, 12),
+        }));
         if (content) {
           emitTranscript(state, task, {role: 'assistant', content, messageId});
         }
         const assistantMessage = {role: 'assistant', content};
         if (toolCalls.length) {
           assistantMessage.tool_calls = toolCalls.map(call => ({
-            id: call.id || 'call_' + randomUUID().slice(0, 8),
+            id: call.id,
             type: 'function',
             function: {name: call.name, arguments: call.error ? '{}' : JSON.stringify(call.arguments ?? {})},
           }));
