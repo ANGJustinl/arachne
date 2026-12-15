@@ -44,30 +44,31 @@ test('slider edit inputs match their field height and override inspector input m
 });
 
 test('SP-style material channel texture slots align left and keep map actions inline',async()=>{
-  const [propsCss,chromeCss,uiJs]=await Promise.all([
+  const [propsCss,chromeCss,controlsJs,panelJs]=await Promise.all([
     readCss('paint-properties.css'),
     readCss('paint-chrome.css'),
-    fs.readFile(path.join(publicDir,'paint-ui.mjs'),'utf8')
+    fs.readFile(path.join(publicDir,'material-property-controls.mjs'),'utf8'),
+    fs.readFile(path.join(publicDir,'material-properties-panel.mjs'),'utf8')
   ]);
   assert.match(propsCss,/\.property-slot-card>button\.property-image-slot\{[^}]*justify-content:flex-start/);
   assert.match(chromeCss,/\.property-slot-card>button\.property-image-slot\{[^}]*justify-content:flex-start/);
-  assert.match(uiJs,/function propertySlotCard\(/);
-  assert.match(uiJs,/property-slot-clear/);
-  assert.match(uiJs,/property-channel-uniform/);
+  assert.match(controlsJs,/function propertySlotCard\(/);
+  assert.match(controlsJs,/property-slot-clear/);
+  assert.match(panelJs,/property-channel-uniform/);
 });
 
 test('layer mask thumbnails, folder badges, and checkboxes avoid chalky wireframes and odd-pixel scaling',async()=>{
-  const [chromeCss,metricsCss,iconsJs,uiJs]=await Promise.all([
+  const [chromeCss,metricsCss,iconsJs,stackJs]=await Promise.all([
     readCss('paint-chrome.css'),
     readCss('paint-metrics.css'),
     fs.readFile(path.join(publicDir,'workspace-icons.mjs'),'utf8'),
-    fs.readFile(path.join(publicDir,'paint-ui.mjs'),'utf8')
+    fs.readFile(path.join(publicDir,'material-layer-stack.mjs'),'utf8')
   ]);
   assert.match(chromeCss,/#workspace #layers \.layer-mask canvas\{[^}]*border:0;[^}]*background:#141414/);
   assert.doesNotMatch(chromeCss,/#workspace #layers \.layer-mask canvas\{[^}]*#ffffff18/);
   assert.match(chromeCss,/#workspace #layers \.layer-thumb\.folder-thumb\{[^}]*linear-gradient/);
   assert.match(iconsJs,/folderThumb:/);
-  assert.match(uiJs,/workspaceIcons\.folderThumb/);
+  assert.match(stackJs,/workspaceIcons\.folderThumb/);
   assert.match(chromeCss,/center\/12px 12px no-repeat/);
   assert.match(metricsCss,/input\[type=checkbox\]\{width:14px;height:14px;flex:none\}/);
 });
