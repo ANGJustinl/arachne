@@ -161,7 +161,13 @@ pub(super) fn wait_for_job(workbench: &Workbench, project_id: &str, job_id: &str
     }
 }
 
-fn find_render_artifact(job: &Value) -> Option<String> {
+fn find_render_artifact(job: &Value, files_prefix: &str) -> Option<String> {
+    if let Some(name) = job["renderUrl"]
+        .as_str()
+        .and_then(|url| url.strip_prefix(files_prefix))
+    {
+        return Some(name.to_owned());
+    }
     if let Some(files) = job["artifacts"].as_array() {
         for item in files {
             if let Some(name) = item["name"].as_str().or_else(|| item.as_str()) {
@@ -200,11 +206,10 @@ fn download_job_output(
         return Err(Error::new("render_failed", msg).into());
     }
     let job_id = job["id"].as_str().ok_or("缺少任务 ID")?;
-    let artifact = find_render_artifact(job).ok_or("渲染任务没有可下载的成品文件")?;
-    let bytes = workbench.get_bytes(
-        &format!("/api/projects/{project_id}/jobs/{job_id}/files/{artifact}"),
-        MAX_DOWNLOAD_BYTES,
-    )?;
+    let files_prefix = format!("/api/projects/{project_id}/jobs/{job_id}/files/");
+    let artifact =
+        find_render_artifact(job, &files_prefix).ok_or("渲染任务没有可下载的成品文件")?;
+    let bytes = workbench.get_bytes(&format!("{files_prefix}{artifact}"), MAX_DOWNLOAD_BYTES)?;
     if let Some(parent) = output.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent)?;
     }
@@ -215,6 +220,32 @@ fn download_job_output(
     };
     file.write_all(&bytes)?;
     Ok(artifact)
+}
+
+#[test]
+fn render_url_keeps_the_path_relative_to_the_current_job() {
+    let prefix = "/api/projects/p/jobs/a/files/";
+    let job = json!({"renderUrl":"/api/projects/p/jobs/a/files/path-tracing/render.png"});
+    assert_eq!(
+        find_render_artifact(&job, prefix).as_deref(),
+        Some("path-tracing/render.png")
+    );
+    let other = "/api/projects/p/jobs/b/files/";
+    assert_eq!(find_render_artifact(&job, other), None);
+}
+
+#[test]
+fn render_artifacts_and_outputs_still_work_without_a_render_url() {
+    let prefix = "/api/projects/p/jobs/a/files/";
+    for job in [
+        json!({"artifacts":[{"name":"report.json"},{"name":"render.png"}]}),
+        json!({"outputs":{"png":"render.png"}}),
+    ] {
+        assert_eq!(
+            find_render_artifact(&job, prefix).as_deref(),
+            Some("render.png")
+        );
+    }
 }
 
 pub fn run(project: Option<&str>, configured: Option<PathBuf>, command: Render) -> Result<Value> {
