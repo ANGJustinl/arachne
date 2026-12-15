@@ -154,6 +154,18 @@ export function texturePanel(root,project,bridge){
       status.textContent='导出完成';window.dispatchEvent(new Event('texture-cache-change'));
     });
   };
+  // Camo Translator · source extension
+  const camoLine=document.createElement('div'),camoButton=document.createElement('button');
+  camoLine.className='texture-line';camoButton.type='button';camoButton.textContent='Camo Translator';
+  camoButton.dataset.flow='texture.camo';camoLine.append(camoButton);body.append(camoLine);
+  camoButton.onclick=async()=>{
+    if(locked||bridge.busy()||dead)return;
+    try{
+      await brush.flush();
+      const {camoDialog}=await import('./camo-bridge.mjs');
+      if(!dead&&read())await camoDialog({read:()=>dead?null:read(),slot,run});
+    }catch(e){status.textContent=e.message;}
+  };
   find('[data-clear]').onclick=()=>run(async()=>{
     const r=await fetch('/api/texture-cache',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const result=await r.json();

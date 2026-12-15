@@ -1,0 +1,6 @@
+# Merge this section into your existing config, after replacing the example paths.
+[mcp_servers.camo_arachne]
+command = 'D:\arachne\examples\camo-translator\.venv\Scripts\python.exe'
+args = ['D:\arachne\examples\camo-translator\camo_mcp.py']
+startup_timeout_sec = 30
+tool_timeout_sec = 1200
