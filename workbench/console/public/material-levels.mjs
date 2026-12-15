@@ -1,3 +1,4 @@
+import {pbrStride} from './material-frame.mjs';
 import {requestMaterial} from './material-preview-requests.mjs';
 import {materialHistogram} from './uv-selection-geometry.mjs';
 import {channelSpecs} from './paint-channels.mjs';
@@ -28,17 +29,17 @@ function load(doc,layer,prop,index){
     headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(async response=>{
     if(!response.ok||response.status===204)throw Error('直方图未更新');
     const buffer=await response.arrayBuffer();
-    if(buffer.byteLength!==256*256*15)throw Error('预览尺寸无效');
+    if(buffer.byteLength!==256*256*pbrStride)throw Error('预览尺寸无效');
     return buffer;
   }).catch(error=>{cache.delete(key);throw error;});
   if(cache.size>=6)cache.delete(cache.keys().next().value);
   cache.set(key,result);
   return result;
 }
-const offsets={color:0,red:0,green:1,blue:2,metallic:3,roughness:4,height:9,emission:10,alpha:13,ao:14,mask:0};
+const componentOffsets={red:0,green:1,blue:2,mask:0};
 function plot(canvas,buffer,channel,effect){
-  const count=['color','emission'].includes(channel)?3:1;
-  const bins=materialHistogram(buffer,offsets[channel],count,rgb.includes(channel)||channel==='emission');
+  const spec=channelSpecs[channel],count=spec?.type==='color'?3:1;
+  const bins=materialHistogram(buffer,spec?.offset??componentOffsets[channel],count,spec?.srgb??rgb.includes(channel));
   const peak=Math.max(...bins);
   if(!peak)throw Error('当前 UV 没有可用采样');
   const ctx=canvas.getContext('2d');

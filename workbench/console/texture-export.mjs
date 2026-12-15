@@ -1,3 +1,4 @@
+import {paintChannels} from './public/paint-channels.mjs';
 import {spawn} from 'node:child_process';
 import {pipeline} from 'node:stream/promises';
 import fs from 'node:fs';
@@ -13,7 +14,7 @@ let running=false;
 export async function exportChannel(doc,body,res,current){
   if(running)throw Error('另一个 8K 导出仍在进行');
   if(body.revision!==doc.revision)throw Error('工程已更新，请重新导出');
-  if(!['color','metallic','roughness','normal','height','emission','alpha','ao'].includes(body.channel))
+  if(!paintChannels.includes(body.channel))
     throw Error('无效的贴图通道');
   if(doc.paint.textureLayout?.[body.textureSet??doc.source.material]?.size!==8192)throw Error('请先选择 8K 纹理集');
   if(doc.source.format!=='glb'||doc.source.preservedSurface)throw Error('8K 烘焙需要已登记的 GLB 模型');

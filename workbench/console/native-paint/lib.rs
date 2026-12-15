@@ -237,7 +237,8 @@ mod material_mask_stack;
 mod material_stack;
 mod material_images;
 mod material_bake_output;
-pub use material_bake_output::baked_material_files;
+mod material_channels;
+pub use material_channels::baked_material_files;
 mod material_bake_job;
 pub use material_bake_job::{preview_cached_material, OfflinePreviews};
 mod model_cache_report;
@@ -249,6 +250,9 @@ mod material_rules {
     mod material_graph;
     pub(crate) mod material_stack;
     mod texture_sets;
+    pub(crate) fn channel_catalog() -> &'static serde_json::Map<String, serde_json::Value> {
+        material_graph::paint_channels()
+    }
     pub(crate) use material_graph::paint::{asset_metadata, process as compile};
 }
 pub use material_rules::material_stack::{fill::append_registered_fill,LAYER_LIMIT};

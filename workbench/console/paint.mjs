@@ -1203,7 +1203,7 @@ export async function importPaintMaps(id,revision,files,scratch,stroke=null){
     // Install every affected tile in one revision, including reused asset IDs.
     if(stroke){
       const {slot,channel}=stroke;
-      if(!slot||!['color','metallic','roughness','normal','height','emission','alpha','ao'].includes(channel))
+      if(!slot||!paintChannels.includes(channel))
         throw Error('无效的 UDIM 绘制目标');
       const layout=textureLayout(next,slot),numbers=tileFiles(uploaded);
       const patches=uploaded.map(({id},i)=>{

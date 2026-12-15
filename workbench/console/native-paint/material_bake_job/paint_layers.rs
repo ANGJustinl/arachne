@@ -4,7 +4,7 @@ use super::mask_strokes::StrokeGeometry;
 use super::mask_surface::MaskSurfaces;
 use super::{channel_value, srgb, Layer, Result, TileCoordinates, ValueInput};
 use crate::material_atlas::MaterialAtlas;
-use crate::material_bake_output::CHANNELS;
+use crate::material_channels::CHANNELS;
 use crate::material_mix::{PaintAnchors, WorkingPixel};
 use crate::paint_batch::{Ink, PaintSamples, SparsePaint};
 use crate::paint_sample::{AffineUv, AuthoredTransform, PaintFrame, VirtualFrame};
@@ -65,7 +65,6 @@ impl PaintLayer {
         atlas: &MaterialAtlas,
         surfaces: &mut MaskSurfaces<'_>,
         channels: &[f64; 8],
-        defaults: &Value,
         changes: &[(usize, std::sync::Arc<super::uv_transfer::Lookup>)],
     ) -> Result<Self> {
         let Self::Authored(strokes) = self else {
@@ -190,7 +189,7 @@ impl PaintLayer {
                     let value = stroke
                         .values
                         .get(channel.name)
-                        .unwrap_or(&defaults[channel.name]["value"]);
+                        .unwrap_or(channel.default);
                     match channel_value(channel, value)? {
                         ValueInput::Srgb(pixel) => (srgb(pixel), true),
                         ValueInput::Normal(pixel) => {

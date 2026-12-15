@@ -418,14 +418,13 @@ pub(crate) fn import_paint(
     base: impl Serialize,
     material: Option<&str>,
 ) -> Result<ImportedPaint> {
-    let catalog: serde_json::Value = serde_json::from_str(
-        include_str!("uv-selection-wasm/src/material_graph/catalog.json"),
-    )?;
     let mut maps = IndexMap::new();
     let mut assets = IndexMap::new();
     let mut enabled = IndexMap::from([("color", false), ("metallic", false), ("roughness", false)]);
     for &channel in channels {
-        let label = catalog["channels"][channel]["name"].as_str().ok_or("源贴图通道无效")?;
+        let label = crate::material_channels::channel(channel)
+            .ok_or("源贴图通道无效")?
+            .label;
         let source = out.join(format!("{channel}.png"));
         let mut input = BufReader::new(File::open(&source)?);
         if input.get_ref().metadata()?.len() > 64 * 1024 * 1024 {

@@ -1,3 +1,4 @@
+import {bandRows,readFrameBytes,readMaterialBands,validMaterialStride} from './material-frame.mjs';
 import {requestMaterial} from './material-preview-requests.mjs';
 import {createImageOpacityPreview} from './image-opacity-preview.mjs';
 import {matchesLayerPatch} from './image-layout.mjs';
@@ -10,39 +11,21 @@ import {renderChannel,renderUVGuide} from './paint-live-raster.mjs';
 import {canDisplayLiveFrame,classifyLiveFrameReply,createLivePreviewTransport,liveBoundedWindow,liveMoveWindow,liveStrokeWindow,liveTileRows,planImageFrameHandoff,planLiveFrameRequest,preferredLivePreviewSize,sampleLiveMaterialValues,validLiveFrameBytes} from './uv-selection-geometry.mjs';
 const workingSize=256,detailSize=4096;
 
-// Count decoded bytes, not Content-Length (the transfer is gzip compressed).
-// Write chunks directly into the final buffer instead of retaining two frames.
 export async function readDetailPixels(stream,length,progress,target=detailSize,source=detailSize){
-  const reduced=target<source;
-  const scale=source/target;
-  const band=reduced?new Uint8Array(length/source*32):null;
-  const pixels=new Uint8Array(length/(scale*scale));
-  const reader=stream.getReader();
-  let offset=0,last=-1;
-  try{
-    for(;;){
-      const {done,value}=await reader.read();
-      if(done)break;
-      if(value.length>length-offset)throw Error('实时贴图尺寸无效');
-      if(!band){
-        pixels.set(value,offset);offset+=value.length;
-      }else for(let i=0;i<value.length;){
-        const start=offset%band.length,count=Math.min(value.length-i,band.length-start);
-        band.set(value.subarray(i,i+count),start);i+=count;offset+=count;
-        if(start+count===band.length){
-          const strip=reduceMaterial(band,source,target,32);
-          pixels.set(strip,offset/(scale*scale)-strip.length);
-        }
-      }
-      const step=Math.floor(offset*10/length);
-      if(step!==last){last=step;progress(step*10);}
-    }
-    if(offset!==length)throw Error('实时贴图接收不完整');
+  if(target>=source){
+    const pixels=new Uint8Array(length);
+    await readFrameBytes(stream,length,(chunk,offset)=>pixels.set(chunk,offset),progress);
     return pixels;
-  }catch(error){
-    await reader.cancel().catch(()=>{});
-    throw error;
-  }finally{reader.releaseLock();}
+  }
+  const stride=length/(source*source);
+  const pixels=new Uint8Array(target*target*stride);
+  let offset=0;
+  await readMaterialBands(stream,source,stride,band=>{
+    const reduced=reduceMaterial(band,source,target,bandRows);
+    pixels.set(reduced,offset);
+    offset+=reduced.length;
+  },progress);
+  return pixels;
 }
 
 export function detailProgressText(preview){
@@ -57,7 +40,7 @@ const wrapRGBA=(pixels,width,height,colorSpace)=>new ImageData(
 export function sampleMaterialFrame(frame,u,v){
   if(!frame||frame.request.operation||frame.request.inspectMask||!Number.isFinite(u)||!Number.isFinite(v))return null;
   const {pixels,request:{size}}=frame,stride=liveStride(pixels,size);
-  if(!Number.isInteger(size)||size<1||stride!==6&&stride!==15)return null;
+  if(!Number.isInteger(size)||size<1||!validMaterialStride(stride))return null;
   return sampleLiveMaterialValues(pixels,size,stride,u,v);
 }
 

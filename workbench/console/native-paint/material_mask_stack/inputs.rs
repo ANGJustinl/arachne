@@ -1,6 +1,6 @@
 use super::{mask_component, Anchor, Coverage, Deserialize, MaskPlan, Op, Scene};
 use crate::{
-    material_bake_output::CHANNELS, material_cache::MaterialImage, material_mix::WorkingPixel,
+    material_channels::CHANNELS, material_cache::MaterialImage, material_mix::WorkingPixel,
 };
 use std::sync::Arc;
 pub(super) type Image = Arc<MaterialImage>;

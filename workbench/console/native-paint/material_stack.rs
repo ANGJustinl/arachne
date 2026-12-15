@@ -1,5 +1,6 @@
 //! Resolve the ordered material stack before opening images or evaluating tiles.
 
+use crate::material_channels::{CHANNELS, CHANNEL_COUNT};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::slice::{from_raw_parts, from_raw_parts_mut};
@@ -10,16 +11,6 @@ pub(crate) fn anchor_index(channel: &str) -> Option<usize> {
     EXTRA_ANCHORS.iter().position(|&key| key == channel)
 }
 
-const CHANNELS: [&str; 8] = [
-    "color",
-    "metallic",
-    "roughness",
-    "normal",
-    "height",
-    "emission",
-    "alpha",
-    "ao",
-];
 pub(crate) const SKIP: u8 = 0;
 pub(crate) const DRAW: u8 = 1;
 pub(crate) const ANCHOR_INPUT: u8 = 2;
@@ -75,7 +66,7 @@ struct Stack {
 
 #[repr(C)]
 pub struct PlannedLayer {
-    pub(crate) channels: [f64; CHANNELS.len()],
+    pub(crate) channels: [f64; CHANNEL_COUNT],
     pub(crate) effects: u64,
     pub(crate) scope_from: isize,
     pub(crate) action: u8,
@@ -96,7 +87,7 @@ pub(crate) fn plan_material(
 impl Default for PlannedLayer {
     fn default() -> Self {
         Self {
-            channels: [0.0; CHANNELS.len()],
+            channels: [0.0; CHANNEL_COUNT],
             effects: 0,
             scope_from: -1,
             action: SKIP,
@@ -215,7 +206,8 @@ fn plan(stack: Stack, output: &mut [PlannedLayer]) -> Result<(), &'static str> {
             }
             DRAW
         };
-        for (value, name) in row.channels.iter_mut().zip(CHANNELS) {
+        for (value, channel) in row.channels.iter_mut().zip(CHANNELS.iter()) {
+            let name = channel.name;
             if layer.channels.get(name) == Some(&true) {
                 *value = layer.channel_opacity.get(name).copied().unwrap_or(1.0);
             }

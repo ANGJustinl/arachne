@@ -1,3 +1,4 @@
+import {bandRows,pbrStride,readMaterialBands} from './material-frame.mjs';
 import {requestMaterial} from './material-preview-requests.mjs';
 import {renderChannel} from './paint-live-raster.mjs';
 import {liveChannelFormat,rasterLiveChannel} from './uv-selection-geometry.mjs';
@@ -13,30 +14,15 @@ const box=[[-1,0],[0,-1],[1,0],[0,1]];
 
 // Keep one strip instead of retaining a second 240 MiB PBR frame in the UI.
 async function readBackdrop(stream){
-  const side=4096,rows=32,stride=15;
-  const reader=stream.getReader(),tile=new Uint8Array(rows*side*stride);
+  const side=4096;
   const canvas=document.createElement('canvas');canvas.width=canvas.height=side;
-  const ctx=canvas.getContext('2d'),strip=ctx.createImageData(side,rows);
+  const ctx=canvas.getContext('2d'),strip=ctx.createImageData(side,bandRows);
   const [offset,components,fill]=liveChannelFormat('color',false);
-  let top=0,used=0;
-  try{
-    for(;;){
-      const {value,done}=await reader.read();if(done)break;
-      let start=0;
-      while(start<value.length){
-        if(top===side)throw Error('底图尺寸无效');
-        const n=Math.min(tile.length-used,value.length-start);
-        tile.set(value.subarray(start,start+n),used);used+=n;start+=n;
-        if(used===tile.length){
-          rasterLiveChannel(strip.data,tile,stride,0,rows*side,offset,components,fill,0,0);
-          ctx.putImageData(strip,0,top);top+=rows;used=0;
-        }
-      }
-    }
-    if(top!==side)throw Error('底图数据不完整');
-    return canvas;
-  }catch(e){await reader.cancel().catch(()=>{});throw e;}
-  finally{reader.releaseLock();}
+  await readMaterialBands(stream,side,pbrStride,(band,top)=>{
+    rasterLiveChannel(strip.data,band,pbrStride,0,bandRows*side,offset,components,fill,0,0);
+    ctx.putImageData(strip,0,top);
+  });
+  return canvas;
 }
 
 export function findPanel(islands,point,triangle){
@@ -157,7 +143,7 @@ export function createMarkingPreview({root,project,doc,slot,layer,signal,pick,mo
   }
   async function live(extra,abort){
     const raw=new Uint8Array(await (await request(extra,abort)).arrayBuffer());
-    if(raw.length!==512*512*15)throw Error('未收到完整的材质预览');
+    if(raw.length!==512*512*pbrStride)throw Error('未收到完整的材质预览');
     return raw;
   }
   function completeDetail(){

@@ -1,3 +1,4 @@
+import {validMaterialStride} from './material-frame.mjs';
 import {requestMaterial} from './material-preview-requests.mjs';
 import {channelSpecs,liveStride} from './paint-channels.mjs';
 import {renderChannel} from './paint-live-raster.mjs';
@@ -100,7 +101,7 @@ export function createMaskThumbnails({context,canRun}){
       // The project poll will schedule the new revision; no false error badge.
       if(response.status===204)return;
       if(!response.ok)throw Error('缩略图未更新');
-      const pixels=new Uint8Array(await response.arrayBuffer());if(![6,15].includes(liveStride(pixels,256)))throw Error('缩略图尺寸无效');
+      const pixels=new Uint8Array(await response.arrayBuffer());if(!validMaterialStride(liveStride(pixels,256)))throw Error('缩略图尺寸无效');
       const source=document.createElement('canvas');source.width=source.height=256;
       const sourceContext=source.getContext('2d'),image=sourceContext.createImageData(256,256);
       renderChannel(pixels,256,item.channel,image.data);

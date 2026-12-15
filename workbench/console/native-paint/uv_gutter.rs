@@ -4,7 +4,7 @@ use std::ffi::c_void;
 use std::ptr::copy_nonoverlapping;
 use std::slice::from_raw_parts;
 use crate::material_atlas::MaterialAtlas;
-use crate::material_bake_output::Pixel;
+use crate::material_channels::Pixel;
 
 #[repr(C)]
 pub struct Atlas {
