@@ -70,7 +70,7 @@ const personalLibrary=createPersonalLibrary({root:path.join(DATA,'personal-libra
 const portArg=process.argv.indexOf('--port');const PORT=portArg<0?8766:Number(process.argv[portArg+1]);
 if(!Number.isInteger(PORT)||PORT<1024||PORT>65535)throw Error('端口无效');
 const local=`http://127.0.0.1:${PORT}`;setBaseUrl(local);
-const agentService=createAgentService({dataDir:DATA});
+const agentService=createAgentService({dataDir:DATA,baseUrl:local,buildId:process.env.ARACHNE_BUILD_ID??null});
 // Optional local startup document. Hold only the explicitly selected file
 // open, and never accept a filesystem path from the web client.
 const compositionArg=process.argv.indexOf('--composition');
