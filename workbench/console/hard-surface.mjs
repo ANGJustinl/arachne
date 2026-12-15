@@ -83,7 +83,7 @@ function changeSteps(previous,request,nextNode){
     if(!Number.isInteger(index)||!old||old.type!==type||old.node!==node||old.primitive!==primitive)throw Error('操作记录已变化');
     // Inset width, loop fraction and same-direction extrusion keep face and vertex numbering.
     // A boolean remesh can break that correspondence, including when this node is its cutter.
-    const stable=type==='inset'||type==='loop'||type==='extrude'&&Math.sign(mm)===Math.sign(old.mm);
+    const stable=type==='inset'||type==='loop'&&(count??1)===(old.count??1)||type==='extrude'&&Math.sign(mm)===Math.sign(old.mm);
     const unstable=new Set(stable?[]:[node]),changed=new Set([node]);
     for(const later of steps.slice(index+1)){
       if(assemblyTypes.has(later.type)&&later.nodes.some(id=>unstable.has(id))&&

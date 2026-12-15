@@ -450,6 +450,36 @@ export function createPaintModeling(report, project = {}) {
     }
     return {hit,cursor,camera,width,height};
   }
+  function hoverEdge(event){
+    if(!event||!active||mode!=='edit'||topologyState!=='ready'||!object)return null;
+    const {hit,cursor,camera,width,height}=hitAt(event,true);
+    if(!hit?.face||ownerOf(hit.object)!==object)return null;
+    const mesh=hit.object,t=meshTopology(mesh),edges=t?.faces.get(t.polygonIds[hit.faceIndex])?.edges;
+    if(!edges?.length)return null;
+    const edge=Array.from(queryNearestModelElement(mesh.geometry.attributes.position,edges,true,mesh.matrixWorld,camera,cursor,width,height));
+    const primitive=Number(mesh.userData.original.userData.modelingPrimitive?.split(':')[1]);
+    return edge.length===2&&Number.isInteger(primitive)?{type:'loop',node:object.userData.modelingId,primitive,edge}:null;
+  }
+  function pickLoop(event){
+    if(!canEditSelection()||!hoverEdge(event))return false;
+    const old=event.shiftKey&&element==='edge'?selected.packed():null;
+    selected.clear();element='edge';
+    pick(event);
+    selectNeighborhood('loop');
+    if(old){
+      const key=(i,a,b)=>{
+        const ids=meshTopology(meshes[i]).vertices,x=ids[a],y=ids[b];
+        return Math.min(x,y)+','+Math.max(x,y);
+      };
+      const existing=new Set(Array.from(selected.values(),({mesh,indices})=>key(mesh.userData.modelingMesh,...indices)));
+      for(let j=0;j<old.length;j+=4){
+        const i=old[j],a=old[j+2],b=old[j+3],ids=meshTopology(meshes[i]).vertices;
+        if(!existing.has(key(i,a,b)))selected.pick(i,object.id,1,a,b,ids[a],undefined,ids[b]);
+      }
+      updateSelection();
+    }
+    return true;
+  }
   function pick(event, contextMenu=false) {
     if (!active || saving || (mode==='edit'&&topologyState==='loading')) return;
     // TransformControls can grab a tap over a nearby part before its handle moves.
@@ -1725,13 +1755,28 @@ export function createPaintModeling(report, project = {}) {
       const parts=componentParts();
       return parts?.length?{type:'deleteElements',node:object.userData.modelingId,mode:element,parts}:null;
     },
-    meshOperation(type){
+    meshOperation(type,implicit=false){
       if(!active||!object||gesture||saving||pendingOperation)return null;
       const node=object.userData.modelingId;
       if(node<0)return null;
       if(['mirror','array','difference'].includes(type)){
         const parts=meshes.filter(m=>ownerOf(m)===object);
         return mode==='object'&&parts.length>0?{type,node,primitive:0}:null;
+      }
+      if(implicit&&type==='bevel'&&element!=='edge'&&canEditSelection()&&selected.size){
+        const parts=editMeshes().map(mesh=>({mesh:mesh.userData.modelingMesh,topology:meshTopology(mesh)}));
+        const saved=selected.packed();
+        try{
+          if(!selected.neighborhood(parts,object.id,element,'edge'))return null;
+          const entries=Array.from(selected.values()),mesh=entries[0]?.mesh;
+          if(!mesh||entries.some(e=>e.mesh!==mesh))return null;
+          const primitive=Number(mesh.userData.original.userData.modelingPrimitive?.split(':')[1]);
+          return {type,node,primitive,edge:entries.flatMap(entry=>Array.from(entry.indices))};
+        }finally{
+          selected.clear();
+          const previous=pendingElements;
+          pendingElements={id:node,element,rows:saved};recallElements();pendingElements=previous;
+        }
       }
       const edge=type==='bevel'||type==='loop';
       if(mode!=='edit'||element!==(type==='weld'?'vertex':edge?'edge':'face')||!selected.size||topologyState!=='ready')return null;
@@ -1817,7 +1862,7 @@ export function createPaintModeling(report, project = {}) {
       Object.assign(sculpt.settings,options);
     },
     clearSculptMask:()=>sculpt?.clear(),
-    replayTransform,open,close,pick,boxSelect,selectAll,selectLinked,selectNeighborhood,selectSameMaterial,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!sculpt?.active()||!!gesture||saving||!!pendingOperation,
+    replayTransform,open,close,pick,pickLoop,hoverEdge,boxSelect,selectAll,selectLinked,selectNeighborhood,selectSameMaterial,invertSelection,selectObject,frameSelection,frameObjects,setObjectVisibility,toggleVisibility,hideSelection,showAll,toggleLocalView,setSceneRestrictions,applyNumeric,inspectObject,inspectItem,beginItemField,transformObject,canSmooth,smooth,travel,cancelTransform,transformKey,isDragging:()=>!!sculpt?.active()||!!gesture||saving||!!pendingOperation,
     setDisplayHelpers({overlays,transform,wire}){
       showOverlays=overlays;showGizmo=transform;showWire=wire;
       if(!active)return;

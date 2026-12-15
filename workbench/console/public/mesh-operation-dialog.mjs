@@ -65,6 +65,7 @@ export function createMeshOperationDialog({request,preview,focus}){
       field('sharpEdges','锐边',sharp);
     }
     if(type==='bevel')numeric('segments','段数',op.segments??1,1,1,32);
+    if(type==='loop')numeric('count','切割次数',op.count??1,1,1,64);
     if(type==='loop')numeric('factor','沿边位置（%）',100*(op.factor??.5),'any',.001,99.999);
     if(index==null&&['extrude','inset','loop','bevel'].includes(type))
       select('scope','编辑范围',[['result','当前网格'],['source','原件及其镜像、阵列副本']],'result');

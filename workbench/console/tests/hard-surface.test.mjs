@@ -43,6 +43,14 @@ test('内插后下挤形成凹槽，倒角和环切保持封闭',async()=>{
   }
   await assert.rejects(edit(bytes,{type:'inset',mm:1200,triangles:[0]}));
 });
+test('多次环切保持封闭，滑移与数量可重算',async()=>{
+  const op={type:'loop',edge:[0,2],factor:.3,count:3};
+  const result=await edit(cube(),op),mesh=part(result.bytes);
+  assert.equal(mesh.faces.size,18);near(volume(mesh),8);
+  assert.equal(boundary([...mesh.faces.values()]).length,0);
+  assert.equal(part((await edit(result.bytes,{...op,count:2},0)).bytes).faces.size,14);
+  await assert.rejects(edit(cube(),{...op,count:65}));
+});
 test('保存后修改阵列，镜像和间距随输入重新求值',async()=>{
   const array={type:'array',axis:'X',mm:3000,count:4},bytes=cube();
   const row=await edit(bytes,array),both=await edit(row.bytes,{type:'mirror',axis:'Z',mm:2000});
