@@ -7,7 +7,7 @@ import {unpack,writer,loadPart,encodeMesh,worldMatrix,triangles,occupiedUv} from
 import {deletionStep,deleteMeshParts} from './mesh-delete.mjs';
 import {assemblyTypes,assemblyStep,assembleMesh} from './mesh-assembly.mjs';
 import {editMesh} from './mesh-operators.mjs';
-import {combinePrimitives,subtractMesh} from './mesh-boolean.mjs';
+import {combinePrimitives,booleanMesh} from './mesh-boolean.mjs';
 import {primitiveGlb} from './primitive-model.mjs';
 
 import {prepareScenePrimitives,appendScenePrimitive,primitiveKey} from './mesh-primitives.mjs';
@@ -15,7 +15,9 @@ import {modelTemplates} from './public/model-templates.mjs';
 import {applyUVFrame,planUVEdit,planUVAtlas,writeUVLayout,uvCorrespondence,editCorrespondence} from './mesh-uv.mjs';
 
 const key='arachneHardSurface';
-const types=new Set(['extrude','inset','bevel','loop','mirror','array','difference','weld']);
+const booleans=['difference','union','intersection'];
+const modifiers=['mirror','array',...booleans];
+const types=new Set(['extrude','inset','bevel','loop',...modifiers,'weld']);
 function sceneDigest(doc,parts){
   const hash=createHash('sha256');
   const json=JSON.stringify(doc,(k,v)=>{
@@ -57,11 +59,23 @@ function changeSteps(previous,request,nextNode){
     return steps;
   }
   if(operation?.type==='addPrimitive'){
-    if(index!=null||request.preview||request.beforeModifiers)throw Error('新增物体只支持直接添加');
+    const {scale,segments}=operation;
+    if(scale!=null&&(!Number.isFinite(scale)||scale<.0001||scale>10000)||
+       segments!=null&&(!Number.isInteger(segments)||segments<3||segments>128||operation.shape==='torus'&&segments%2))throw Error('几何体参数无效');
+    if(index!=null){
+      const old=steps[index];
+      if(!Number.isInteger(index)||old?.type!=='addPrimitive'||old.node!==operation.node||old.shape!==operation.shape)
+        throw Error('新增几何体记录已变化');
+      if(steps.slice(index+1).some(s=>s.node===old.node||s.cutter===old.node||s.nodes?.includes(old.node)))
+        throw Error('后续步骤已引用此几何体，请先撤销相关编辑');
+      Object.assign(old,{scale,segments});
+      return steps;
+    }
+    if(request.preview||request.beforeModifiers)throw Error('新增物体只支持直接添加');
     const {shape,position=[0,0,0],node}=operation;
     if(typeof shape!=='string'||!Object.hasOwn(modelTemplates,shape)||!Array.isArray(position)||position.length!==3||!position.every(Number.isFinite))throw Error('几何体类型或位置无效');
     if(node!=null&&(!Number.isSafeInteger(node)||node<0||node>=nextNode))throw Error('添加网格的目标物体无效');
-    steps.push({type:'addPrimitive',node:node??nextNode,...node!=null&&{editObject:true},shape,position,uvLayout:3});
+    steps.push({type:'addPrimitive',node:node??nextNode,...node!=null&&{editObject:true},shape,position,scale,segments,uvLayout:3});
     return steps;
   }
   if(!operation||!types.has(operation.type)||!Number.isSafeInteger(operation.node)||operation.node<0)throw Error('建模操作或物体无效');
@@ -91,12 +105,22 @@ function changeSteps(previous,request,nextNode){
         throw Error('后续物体操作使用了此网格，请先撤销相关操作');
       if(unstable.has(later.node)&&(later.edge||later.triangles||later.vertices||later.parts))
         throw Error('后续步骤引用了可能改变的网格选区，请先调整该步骤');
-      if(later.type==='difference'&&(changed.has(later.cutter)||changed.has(later.node))){
+      if(booleans.includes(later.type)&&(changed.has(later.cutter)||changed.has(later.node))){
         changed.add(later.node);unstable.add(later.node);
       }
       if(changed.has(later.node)&&later.type==='bevel')unstable.add(later.node);
     }
     steps[index]={...old,mm,factor,count,axis,cutter,segments,uniqueMaterial};
+    if(modifiers.includes(type)){
+      steps[index].disabled=operation.disabled===true;
+      const move=request.move??0;
+      if(move!==0){
+        const other=steps[index+move];
+        if(![-1,1].includes(move)||!modifiers.includes(other?.type)||other.node!==node)
+          throw Error('只能与相邻的同物体修改器交换顺序');
+        [steps[index],steps[index+move]]=[other,steps[index]];
+      }
+    }
     if(type==='weld')Object.assign(steps[index],{centroid:op.centroid,useUnselected:op.useUnselected,sharpEdges:op.sharpEdges});
   }
   return steps;
@@ -187,6 +211,12 @@ export async function evaluateMesh(bytes,request,bakedBytes){
   const file=previous?.base??current,{doc}=file,baseMetadata=Buffer.from(JSON.stringify(doc));
   const baseBinLength=file.bin.length,templates=await prepareScenePrimitives(file,steps.filter(op=>op.editObject==null));
   const frames=previous?.frames??[],changed=new Map(),hidden=new Set();
+  if(request.index!=null){
+    const old=previous?.steps[request.index];
+    if(old&&(old.type==='addPrimitive'||modifiers.includes(old.type))&&
+       (bakedBytes||frames.some(f=>f.at>Math.min(request.index,request.index+(request.move??0))&&f.changes.some(c=>c.node===old.node))))
+      throw Error('修改器之后已有变换或 UV 编辑，请先撤销相关操作');
+  }
   let insert=-1;
   if(request.beforeModifiers&&request.index==null){
     const op=steps.at(-1);
@@ -237,14 +267,14 @@ export async function evaluateMesh(bytes,request,bakedBytes){
     const k=node+':'+i;
     if(!changed.has(k)){
       const first=steps.find(op=>{
-        if(op.type==='difference'&&op.cutter===node)return true;
+        if(booleans.includes(op.type)&&op.cutter===node)return true;
         if(assemblyTypes.has(op.type))return op.nodes.includes(node)&&!['duplicateObjects','parentObjects','unparentObjects'].includes(op.type);
         if(op.node!==node)return false;
         if(op.type==='deleteElements')return op.parts.some(p=>p.primitive===i);
-        return op.primitive===i||['mirror','array','difference'].includes(op.type);
+        return op.primitive===i||modifiers.includes(op.type);
       });
       const assembly=assemblyTypes.has(first?.type);
-      changed.set(k,{node,i,mesh:loadPart(file,node,i,assembly||['weld','deleteElements'].includes(first?.type),assembly||first?.type==='deleteElements')});
+      changed.set(k,{node,i,mesh:loadPart(file,node,i,assembly||['weld','deleteElements'].includes(first?.type),assembly||first?.type==='deleteElements'||steps.some(s=>s.type==='addPrimitive'&&!s.editObject&&s.node===node))});
     }
     return changed.get(k).mesh;
   }
@@ -299,6 +329,11 @@ export async function evaluateMesh(bytes,request,bakedBytes){
   const requestedStep=request.index??steps.length-1;
   for(const [step,op] of steps.entries()){
     applyFrames(step);
+    if(op.disabled&&modifiers.includes(op.type)){
+      for(let i=0;i<primitiveCount(op.node);i++)part(op.node,i);
+      if(step===steps.length-1)selection={node:op.node,object:true};
+      continue;
+    }
     if(assemblyTypes.has(op.type)){
       const result=assembleMesh(op,{file,doc,changed,hidden,part,primitiveCount,indexSelection,transform,reserveAtlas});
       if(step===steps.length-1){
@@ -314,13 +349,14 @@ export async function evaluateMesh(bytes,request,bakedBytes){
     }
     if(op.type==='addPrimitive'&&op.editObject==null){
       op.nodeName=appendScenePrimitive(doc,templates,op);
+      if(request.preview&&step===requestedStep)part(op.node,0);
       if(step===steps.length-1)selection={node:op.node,object:true};
       continue;
     }
     if(op.type==='addPrimitive'){
       const label=modelTemplates[op.shape];
       const templateKey=primitiveKey(op);
-      if(!editableTemplates.has(templateKey))editableTemplates.set(templateKey,unpack(await primitiveGlb(op.shape,op.uvLayout===3)));
+      if(!editableTemplates.has(templateKey))editableTemplates.set(templateKey,unpack(await primitiveGlb(op.shape,op.uvLayout===3,op)));
       const mesh=loadPart(editableTemplates.get(templateKey),0,0,false,true);
       // Scene cursors use Blender Z-up coordinates; registered GLBs use Y-up.
       const [x,y,z]=op.position,offset=new Vector3(x,z,-y);
@@ -373,7 +409,7 @@ export async function evaluateMesh(bytes,request,bakedBytes){
       if((op.triangles??op.edge).includes(undefined))throw Error('请选择原件上的面或边，再同步修改副本');
     }
     target.legacyAtlas=op.uvLayout!==2;
-    if(['extrude','inset','bevel','difference'].includes(op.type))reserveAtlas(op.node,op.primitive,target);
+    if(['extrude','inset','bevel',...booleans].includes(op.type))reserveAtlas(op.node,op.primitive,target);
     if(step===steps.length-1&&op.triangles)selectedFaces=new Set(op.triangles.map(i=>target.triFaces[i]));
     if(op.type==='weld'){
       const counting=step===requestedStep&&request.preview&&request.countOnly;
@@ -388,7 +424,7 @@ export async function evaluateMesh(bytes,request,bakedBytes){
         }
       }
       if(!target.faces.size)throw Error('合并后没有剩余面，请缩小距离');
-    }else if(op.type==='difference'){
+    }else if(booleans.includes(op.type)){
       const cutter=doc.nodes[op.cutter];
       if(!Number.isInteger(op.cutter)||op.cutter===op.node||!cutter||cutter.children?.length||
         cutter.mesh==null)throw Error('请选择独立实体和叶节点切割体');
@@ -397,11 +433,11 @@ export async function evaluateMesh(bytes,request,bakedBytes){
       const inputs=gather(op.node),cutters=gather(op.cutter);
       const cutterMesh=cutters.length===1?cutters[0]:combinePrimitives(cutters);
       const matrix=world.clone().invert().multiply(worldMatrix(doc,op.cutter));
-      if(inputs.length===1)await subtractMesh(target,cutterMesh,matrix);
+      if(inputs.length===1)await booleanMesh(target,cutterMesh,matrix,0,op.type);
       else{
         const merged=combinePrimitives(inputs);
         merged.materials=inputs.map(m=>m.material);merged.legacyAtlas=target.legacyAtlas;merged.reservedUv=target.reservedUv;
-        await subtractMesh(merged,cutterMesh,matrix,op.primitive);
+        await booleanMesh(merged,cutterMesh,matrix,op.primitive,op.type);
         const outputs=inputs.map(m=>({...m,faces:new Map(),affected:new Set(),nextFace:merged.nextFace,nextVertex:merged.nextVertex}));
         for(const [id,face] of merged.faces){
           const slot=outputs[merged.slots.get(id)];slot.faces.set(id,face);if(merged.affected.has(face))slot.affected.add(face);
@@ -446,7 +482,7 @@ export async function evaluateMesh(bytes,request,bakedBytes){
       transform(target,metric);editMesh(target,edit);transform(target,metric.invert());
     }
     if(target.faces.size>250000)throw Error('结果超过 25 万个面');
-    if(op.type!=='difference')target.affected=new Set([...target.faces.values()].filter(face=>!beforeFaces.has(face)));
+    if(!booleans.includes(op.type))target.affected=new Set([...target.faces.values()].filter(face=>!beforeFaces.has(face)));
     indexSelection(target);
     if(step===steps.length-1){
       const selected=[];

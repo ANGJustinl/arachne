@@ -1759,7 +1759,7 @@ export function createPaintModeling(report, project = {}) {
       if(!active||!object||gesture||saving||pendingOperation)return null;
       const node=object.userData.modelingId;
       if(node<0)return null;
-      if(['mirror','array','difference'].includes(type)){
+      if(['mirror','array','difference','union','intersection'].includes(type)){
         const parts=meshes.filter(m=>ownerOf(m)===object);
         return mode==='object'&&parts.length>0?{type,node,primitive:0}:null;
       }
@@ -1829,7 +1829,7 @@ export function createPaintModeling(report, project = {}) {
         ghost.matrix.copy(mesh.matrix);ghost.matrixAutoUpdate=false;mesh.parent.add(ghost);hidden.set(mesh,mesh.visible);
       }
       if(!ghosts.length)throw Error('当前视口没有可预览的物体');
-      if(op.type==='difference')for(const m of meshes)if(ownerOf(m)?.userData.modelingId===op.cutter)hidden.set(m,m.visible);
+      if(!op.disabled&&['difference','union','intersection'].includes(op.type))for(const m of meshes)if(ownerOf(m)?.userData.modelingId===op.cutter)hidden.set(m,m.visible);
       for(const m of hidden.keys())m.visible=false;
       context.request();
       return ()=>{for(const ghost of ghosts){ghost.removeFromParent();for(const line of ghost.children){line.geometry.dispose();line.material.dispose();}ghost.geometry.dispose();}

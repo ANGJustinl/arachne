@@ -224,3 +224,33 @@ test('吸附到中线以后按原顶点编号焊接，保留两侧 UV',async()=>
   const [a,b]=[...loadPart(unpack(result.bytes),0,0,true).faces.values()];
   assert.equal(a.filter(x=>b.some(y=>x.id===y.id&&!x.uv.equals(y.uv))).length,2);
 });
+
+test('布尔并集和交集保留封闭边界，停用恢复两件原模型',async()=>{
+  const {doc,bin}=unpack(cube());
+  doc.nodes.push({mesh:0,name:'工具体',translation:[1,0,0]});doc.scenes[0].nodes.push(1);
+  const bytes=writer(doc,bin).finish();
+  for(const [type,expected] of [['union',12],['intersection',4]]){
+    const op={type,cutter:1},result=await edit(bytes,op),mesh=part(result.bytes);
+    near(volume(mesh),expected);assert.equal(boundary([...mesh.faces.values()]).length,0);
+    const reset=await edit(result.bytes,{...op,disabled:true},0);
+    near(volume(part(reset.bytes)),8);assert.deepEqual(unpack(reset.bytes).doc.scenes[0].nodes,[0,1]);
+  }
+});
+test('相邻阵列和镜像可重新排序，重开顺序与几何一致',async()=>{
+  const row=await edit(cube(),{type:'array',count:2,axis:'X',mm:3000});
+  const mirror={type:'mirror',axis:'X',mm:-2000,node:0};
+  const both=await edit(row.bytes,mirror);
+  const moved=await evaluateMesh(both.bytes,{operation:mirror,index:1,move:-1});
+  assert.deepEqual(meshHistory(moved.bytes).map(s=>s.type),['mirror','array']);
+  near(volume(part(moved.bytes)),32);
+  await assert.rejects(evaluateMesh(moved.bytes,{operation:mirror,index:0,move:-1}));
+});
+test('新建圆柱体可回改段数和比例，不更改其他实例',async()=>{
+  const op={type:'addPrimitive',shape:'cylinder'};
+  const first=await evaluateMesh(cube(),{operation:op});
+  const changed=await evaluateMesh(first.bytes,{index:0,operation:{...op,node:1,segments:12,scale:2}});
+  const mesh=loadPart(unpack(changed.bytes),1,0,false,true);
+  assert.equal(mesh.faces.size,14);
+  near(Math.max(...Array.from(mesh.faces.values()).flat().map(c=>c.p.y)),2);
+  near(volume(part(changed.bytes)),8);
+});
