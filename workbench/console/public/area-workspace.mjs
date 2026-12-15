@@ -275,7 +275,8 @@ export function createAreaWorkspace({host,registry,project,initial='material',re
       ['常规',['viewport','image','uv','renderResult']],
       ['动画',['timeline','motion','composite','sequence']],
       ['材质与图层',['shader','textureSets','layers','properties','imageLayers','imageProperties']],
-      ['数据',['scene','renderSettings','library','console']]
+      ['数据',['scene','renderSettings','library','console']],
+      ['协作',['agent']]
     ]){
       const group=el('optgroup');group.label=label;
       for(const id of ids)group.append(new Option(editorNames[id],id));
