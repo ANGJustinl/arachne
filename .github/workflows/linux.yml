@@ -74,3 +74,35 @@ jobs:
         run: |
           npm run verify:cli-delivery
           npm run verify:native-render
+      - name: Build and install the DEB
+        run: |
+          npm run package:linux
+          cd release
+          sha256sum -c ./*.deb.sha256
+          sudo apt-get install -y ./*.deb
+          desktop-file-validate /usr/share/applications/com.arachne.Workbench.desktop
+          gio mime application/x-arachne-project | grep -F com.arachne.Workbench.desktop
+          arachne --version
+      - name: Verify the installed desktop, PNG, GLB and offline CLI
+        run: |
+          export ARACHNE_DESKTOP_SCREENSHOTS="$RUNNER_TEMP/screenshots"
+          mkdir -p "$ARACHNE_DESKTOP_SCREENSHOTS"
+          xvfb-run -a -s '-screen 0 1640x1040x24' npm run verify:linux-desktop
+      - name: Upload verified package and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: arachne-${{ matrix.os }}-amd64
+          path: |
+            workbench/console/release/*.deb
+            workbench/console/release/*.deb.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+      - name: Upload desktop screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-desktop-${{ matrix.os }}
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
