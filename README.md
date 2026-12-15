@@ -9,6 +9,7 @@
 [![Release 0.2.5](https://img.shields.io/badge/release-0.2.5-586575?style=flat-square&logo=github&logoColor=white)](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4?style=flat-square)](#安装与更新)
 [![macOS on Apple Silicon](https://img.shields.io/badge/macOS-Apple%20Silicon-333333?style=flat-square&logo=apple&logoColor=white)](#安装与更新)
+[![Linux x64 DEB](https://img.shields.io/badge/Linux%20x64-DEB-586575?style=flat-square&logo=linux&logoColor=white)](#安装与更新)
 [![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-3D638C?style=flat-square)](LICENSE)
 
 **免费开源的 3D 创作软件。** 直接在模型上画图案、调材质，做成海报或转台动画。
@@ -58,8 +59,9 @@
 
 - **Windows 64 位**　运行安装程序。用便携版时先完整解压，再打开 `Arachne.exe`。两个版本均未签名。
 - **Mac**　需要 Apple 芯片和 macOS 14 或更新版本。解压后将「阿拉克涅」拖进「应用程序」。此版本使用本地签名，未经 Apple 公证。
+- **Linux x64**　使用[本地构建的 DEB 包](docs/development.zh-CN.md#桌面打包)。在安装包所在目录运行 `sudo apt install ./arachne_0.2.5_amd64.deb`，然后从应用菜单打开「阿拉克涅」。更新时安装新版 DEB。
 
-0.1.0 用户请手动安装 0.2.5。0.2.0 用户可在「设置 → 更新中心」管理更新和回滚。回滚软件会保留工程修改，切换版本前建议[导出工程备份](https://avroracl.github.io/arachne/install.html#s4)。
+Windows 和 Mac 用户从 0.1.0 升级时请手动安装 0.2.5。0.2.0 用户可在「设置 → 更新中心」管理更新和回滚。回滚软件会保留工程修改，切换版本前建议[导出工程备份](https://avroracl.github.io/arachne/install.html#s4)。
 
 [发布说明](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)　[功能与快捷键](docs/features.zh-CN.md)　[反馈问题](https://github.com/AvroraCL/arachne/issues)
 
