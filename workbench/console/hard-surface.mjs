@@ -1,4 +1,5 @@
-import {appendRetopology} from './mesh-retopology.mjs';
+import {surfaceGeometry,editNormals,refineStroke,subdivideSlots} from './mesh-refinement.mjs';
+import {appendRetopology,appendGenerated} from './mesh-retopology.mjs';
 import {Matrix3,Matrix4,Vector3} from 'three';
 import {spawnSync} from 'node:child_process';
 import {paintToolsExecutable} from './paint-tools.mjs';
@@ -17,8 +18,8 @@ import {applyUVFrame,planUVEdit,planUVAtlas,writeUVLayout,uvCorrespondence,editC
 
 const key='arachneHardSurface';
 const booleans=['difference','union','intersection'];
-const modifiers=['mirror','array',...booleans];
-const types=new Set(['extrude','inset','bevel','loop',...modifiers,'weld']);
+const modifiers=['mirror','array','subdivide','weightedNormals',...booleans];
+const types=new Set(['extrude','inset','bevel','loop',...modifiers,'weld','setNormals','dynamic','voxel']);
 function sceneDigest(doc,parts){
   const hash=createHash('sha256');
   const json=JSON.stringify(doc,(k,v)=>{
@@ -87,6 +88,16 @@ function changeSteps(previous,request,nextNode){
   if(type==='weld'&&(!vertices?.length||!Number.isFinite(mm)||mm<=0))throw Error('请选择顶点并输入大于零的合并距离');
   const uniqueMaterial=operation.uniqueMaterial===true;
   const op={type,node,primitive,triangles:selection,edge,vertices,mm,factor,count,axis,cutter,segments,uniqueMaterial,uvLayout:2};
+  if(type==='setNormals'&&(!Array.isArray(axis)||axis.length!==3||!axis.every(Number.isFinite)))throw Error('法线方向无效');
+  if(type==='dynamic'){
+    if(index!=null||!vertices?.length||!Array.isArray(operation.positions)||operation.positions.length!==3*vertices.length||
+       !operation.positions.every(Number.isFinite))throw Error('动态雕刻数据无效');
+    op.positions=operation.positions;
+  }
+  if(type==='voxel'){
+    if(index!=null||!Number.isInteger(count)||count<8||count>128)throw Error('体素分辨率无效');
+    op.output=nextNode;
+  }
   if(type==='inset')op.individual=operation.individual===true;
   if(operation.targets!=null){
     const targets=operation.targets;
@@ -112,8 +123,8 @@ function changeSteps(previous,request,nextNode){
     if(!Number.isInteger(index)||!old||old.type!==type||old.node!==node||old.primitive!==primitive)throw Error('操作记录已变化');
     // Inset width, loop fraction and same-direction extrusion keep face and vertex numbering.
     // A boolean remesh can break that correspondence, including when this node is its cutter.
-    const stable=type==='inset'||type==='loop'&&(count??1)===(old.count??1)||type==='extrude'&&Math.sign(mm)===Math.sign(old.mm);
-    const unstable=new Set(stable?[]:[node]),changed=new Set([node]);
+    const stable=type==='setNormals'||type==='weightedNormals'&&!request.move||type==='inset'&&!!old.individual===!!op.individual||type==='loop'&&(count??1)===(old.count??1)||type==='extrude'&&Math.sign(mm)===Math.sign(old.mm);
+    const changed=new Set(old.targets?.map(t=>t.node)??[node]),unstable=new Set(stable?[]:changed);
     for(const later of steps.slice(index+1)){
       if(assemblyTypes.has(later.type)&&later.nodes.some(id=>unstable.has(id))&&
         !['parentObjects','unparentObjects'].includes(later.type))
@@ -447,6 +458,27 @@ export async function evaluateMesh(bytes,request,bakedBytes){
         }
       }
       if(!target.faces.size)throw Error('合并后没有剩余面，请缩小距离');
+    }else if(op.type==='dynamic'){
+      refineStroke(target,op);
+    }else if(op.type==='voxel'){
+      const result={...target};
+      if(primitiveCount(op.node)!==1)throw Error('体素重构请先选择单材质网格');
+      surfaceGeometry(result,op);
+      transform(result,world);
+      let min=Infinity,max=-Infinity;
+      for(const face of result.faces.values())for(const {p} of face){min=Math.min(min,p.x);max=Math.max(max,p.x);}
+      transform(result,new Matrix4().makeTranslation((max-min)*1.15,0,0));
+      indexSelection(result);
+      appendGenerated(doc,op.output,changed,'体素重构 '+op.output,result);
+      if(step===steps.length-1)selection={node:op.output,object:true};
+      continue;
+    }else if(op.type==='subdivide'||op.type==='weightedNormals'||op.type==='setNormals'){
+      const inputs=op.type==='setNormals'?[target]:Array.from({length:primitiveCount(op.node)},(_,i)=>part(op.node,i));
+      if(op.type==='subdivide')subdivideSlots(inputs,op);
+      for(const input of inputs){
+        if(op.type!=='subdivide')editNormals(input,op);
+        indexSelection(input);
+      }
     }else if(booleans.includes(op.type)){
       const cutter=doc.nodes[op.cutter];
       if(!Number.isInteger(op.cutter)||op.cutter===op.node||!cutter||cutter.children?.length||

@@ -10,7 +10,7 @@ export const objectEditLabels={
   flipNormals:'翻转法线',normalsOutside:'重新计算外侧',normalsInside:'重新计算内侧',
   triangulateFaces:'面三角化',joinTriangles:'三角面转四边面',markSeam:'标记缝合边',clearSeam:'清除缝合边'
 };
-export const meshLabels={...objectEditLabels,deleteObjects:'删除物体',deleteElements:'删除网格元素',addPrimitive:'添加网格',extrude:'挤出面区域',inset:'内插面',bevel:'边倒角',loop:'环切并滑移',mirror:'镜像',array:'线性阵列',difference:'布尔差集',union:'布尔并集',intersection:'布尔交集',retopology:'重拓扑',weld:'按距离合并'};
+export const meshLabels={...objectEditLabels,deleteObjects:'删除物体',deleteElements:'删除网格元素',addPrimitive:'添加网格',extrude:'挤出面区域',inset:'内插面',bevel:'边倒角',loop:'环切并滑移',mirror:'镜像',array:'线性阵列',difference:'布尔差集',union:'布尔并集',intersection:'布尔交集',retopology:'重拓扑',voxel:'体素重构副本',subdivide:'细分曲面',weightedNormals:'面积加权法线',setNormals:'设置面角法线',dynamic:'动态拓扑雕刻',weld:'按距离合并'};
 
 export function createMeshOperationDialog({request,preview,focus}){
   const dialog=document.createElement('dialog');dialog.className='paint-form-dialog mesh-smoothing-dialog';
@@ -49,6 +49,21 @@ export function createMeshOperationDialog({request,preview,focus}){
     const {type}=op;
     // UI axes follow Blender's Z-up frame. The project file uses glTF Y-up.
     const axis={X:'X',Y:'Z',Z:'Y'}[op.axis]??'X';
+    if(type==='subdivide'){
+      numeric('count','细分级别',op.count??1,1,1,3);
+      if(op.edge)numeric('crease','选中边折痕',op.factor??1,'any',0,1);
+    }
+    if(type==='voxel'){
+      numeric('count','最长轴体素数',op.count??32,1,8,128);
+      status.textContent='在原件右侧生成独立网格和新 UV，保留原件及其贴图';
+      form.elements.preview.hidden=true;
+    }
+    if(type==='weightedNormals')status.textContent='按相邻面的面积计算顶点法线';
+    if(type==='setNormals'){
+      numeric('nx','局部 X',op.axis?.[0]??0,'any');
+      numeric('ny','局部 Y',-(op.axis?.[2]??0),'any');
+      numeric('nz','局部 Z',op.axis?.[1]??1,'any');
+    }
     if(type==='mirror'||type==='array')select('axis','局部轴',[['X','X'],['Y','Y'],['Z','Z']],axis);
     if(type==='array')numeric('count','数量',op.count??4,1,2,128);
     if(type==='array'||type==='mirror')select('material','副本材质',[['shared','共享材质'],['unique','独立材质槽']],op.uniqueMaterial?'unique':'shared');
@@ -79,7 +94,7 @@ export function createMeshOperationDialog({request,preview,focus}){
     if(type==='loop')numeric('factor','沿边位置（%）',100*(op.factor??.5),'any',.001,99.999);
     if(index==null&&!op.targets&&['extrude','inset','loop','bevel'].includes(type))
       select('scope','编辑范围',[['result','当前网格'],['source','原件及其镜像、阵列副本']],'result');
-    if(index!=null&&['array','mirror','difference','union','intersection'].includes(type)){
+    if(index!=null&&['array','mirror','difference','union','intersection','weightedNormals','subdivide'].includes(type)){
       const enabled=document.createElement('input');enabled.type='checkbox';enabled.checked=!op.disabled;
       field('enabled','启用修改器',enabled);
       select('move','顺序',[[0,'保持位置'],[-1,'上移一层'],[1,'下移一层']],0);
@@ -99,6 +114,8 @@ export function createMeshOperationDialog({request,preview,focus}){
     if(fields.centroid)op.centroid=fields.centroid.checked;
     if(fields.sharpEdges)op.sharpEdges=fields.sharpEdges.checked;
     if(fields.useUnselected)op.useUnselected=fields.useUnselected.checked;
+    if(fields.crease)op.factor=fields.crease.valueAsNumber;
+    if(fields.nx)op.axis=[fields.nx.valueAsNumber,fields.nz.valueAsNumber,-fields.ny.valueAsNumber];
     if(fields.factor)op.factor=fields.factor.valueAsNumber/100;
     if(fields.scale)op.scale=fields.scale.valueAsNumber;
     if(fields.enabled)op.disabled=!fields.enabled.checked;
@@ -175,7 +192,7 @@ export function createMeshOperationDialog({request,preview,focus}){
           const selector=select('step','操作',steps.map((s,i)=>[i,(i+1)+'  '+(s.disabled?'[停用] ':'')+meshLabels[s.type]+'  '+(items.find(o=>o.id===s.node)?.label??s.nodeName??'物体 '+s.node)]),steps.length-1);
           selector.closest('label').dataset.history='';
           const choose=()=>{
-            resetPreview();index=Number(selector.value);const step=steps[index],added=step.type==='addPrimitive',fixed=step.type==='retopology'||Object.hasOwn(objectEditLabels,step.type)||['deleteObjects','deleteElements'].includes(step.type);
+            resetPreview();index=Number(selector.value);const step=steps[index],added=step.type==='addPrimitive',fixed=['dynamic','voxel','retopology'].includes(step.type)||Object.hasOwn(objectEditLabels,step.type)||['deleteObjects','deleteElements'].includes(step.type);
             controls(fixed?null:step);
             form.elements.preview.disabled=form.querySelector('[type="submit"]').disabled=fixed;
             if(fixed&&!added)status.textContent=meshLabels[step.type]+' · 可通过工程历史撤销';

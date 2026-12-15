@@ -2,6 +2,7 @@ mod aep;
 mod icc_profiles;
 mod local_workbench;
 mod mesh_delete;
+mod mesh_surface;
 mod mesh_intersect;
 mod mesh_weld;
 mod model_build_request;
@@ -59,6 +60,7 @@ fn main() -> ExitCode {
         });
     }
     let result = match args.as_slice() {
+        [command] if command == "model-surface" => mesh_surface::run(),
         [command] if command == "aep" => aep::run(),
         [command, input, output] if command == "edit-project-parts" =>
             arachne_paint::part_edit::run(Path::new(input), Path::new(output), io::stdin().lock(), io::stdout().lock()),

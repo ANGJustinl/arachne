@@ -1795,7 +1795,12 @@ export function createPaintModeling(report, project = {}) {
       if(!active||!object||gesture||saving||pendingOperation)return null;
       const node=object.userData.modelingId;
       if(node<0)return null;
-      if(['mirror','array','difference','union','intersection'].includes(type)){
+      if(type==='voxel'&&mode==='sculpt')return {type,node,primitive:0};
+      if(type==='subdivide'&&mode==='edit'&&element==='edge'){
+        const op=this.meshOperation('bevel');
+        return op&&(op.targets?.length??1)===1?{type,node:op.node,primitive:op.primitive,edge:op.edge}:null;
+      }
+      if(['mirror','array','difference','union','intersection','subdivide','weightedNormals','voxel'].includes(type)){
         const parts=meshes.filter(m=>ownerOf(m)===object);
         return mode==='object'&&parts.length>0?{type,node,primitive:0}:null;
       }
@@ -1823,6 +1828,7 @@ export function createPaintModeling(report, project = {}) {
         }
       }
       const multi=targets.length>1||meshes.some(m=>ownerOf(m)===ownerOf(entries[0].mesh)&&m!==entries[0].mesh);
+      if(type==='setNormals')return targets.length===1?{type,...targets[0]}:null;
       return {type,...targets[0],...multi&&{targets}};
     },
     previewMesh(op,parts){
@@ -1890,8 +1896,14 @@ export function createPaintModeling(report, project = {}) {
         const owner=ownerOf(mesh);
         if(!owner)throw Error('请选择可编辑网格');
         if(owner!==object)selectObject(owner.userData.modelingId);
-        return {object:owner,parts:editMeshes()};
+        return {object:owner,parts:editMeshes().filter(m=>ownerOf(m)===owner)};
       },edit:editMeshGeometry,busy:()=>saving||pendingOperation||gesture,save:commitDeformation,
+      refine(step,radius,restore){
+        const target=step.targets[0],mesh=meshes[target.mesh],node=ownerOf(mesh).userData.modelingId;
+        const primitive=Number(mesh.userData.original.userData.modelingPrimitive?.split(':')[1]);
+        const operation={type:'dynamic',node,primitive,vertices:target.vertices,positions:target.positions,mm:radius*250};
+        trackOperation(project.refine(operation).catch(e=>{if(active){restore();context.request();}throw e;}));
+      },
         report:e=>{error=e.message;notify();}});
       Object.assign(sculpt.settings,options);
     },

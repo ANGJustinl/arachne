@@ -280,3 +280,42 @@ test('不同朝向的面逐面内插，跨材质保留接缝和材质',async()=>
   assert.equal(merged.faces.size,14);near(volume(merged),8);
   assert.equal(boundary([...merged.faces.values()]).length,0);
 });
+
+test('原生细分保留 UV 和封闭性，指定折痕改变边界轮廓',async()=>{
+  const op={type:'subdivide',count:1};
+  const smooth=part((await edit(cube(),op)).bytes);
+  const sharp=part((await edit(cube(),{...op,edge:[0,2],factor:1})).bytes);
+  assert.equal(sharp.faces.size,24);assert.equal(boundary([...sharp.faces.values()]).length,0);
+  assert.ok(volume(sharp)>volume(smooth));
+  assert.ok([...sharp.faces.values()].flat().every(c=>Number.isFinite(c.uv.x+c.uv.y)));
+});
+test('体素化生成独立副本，未改动原件',async()=>{
+  const result=await edit(cube(),{type:'voxel',count:10});
+  const m=loadPart(unpack(result.bytes),1);
+  near(volume(part(result.bytes)),8);
+  assert.equal(m.faces.size,600);assert.ok(volume(m)>7);
+  assert.equal(boundary([...m.faces.values()]).length,0);
+});
+test('自定义法线、加权法线和动态拓扑长边切分可重开',async()=>{
+  const bytes=cube(),m=part(bytes);
+  const set=await edit(bytes,{type:'setNormals',axis:[0,1,0],triangles:[0]});
+  assert.deepEqual([...part(set.bytes).faces.values()][0][0].n.toArray(),[0,1,0]);
+  const weighted=await edit(bytes,{type:'weightedNormals'});
+  near(Math.abs([...part(weighted.bytes).faces.values()][0][0].n.x),Math.sqrt(1/3));
+  const p=[...m.faces.values()][0].find(c=>c.id===m.renderIds[0]).p;
+  const dynamic=await edit(bytes,{type:'dynamic',vertices:[0],positions:p.clone().multiplyScalar(1.05).toArray(),mm:500});
+  const out=part(dynamic.bytes);
+  assert.ok(out.faces.size>6);assert.equal(boundary([...out.faces.values()]).length,0);
+});
+
+test('多材质网格整壳细分并继承缝合边',async()=>{
+  const bytes=cube(),file=unpack(bytes),out=writer(file.doc,file.bin),m=part(bytes),faces=[...m.faces];
+  file.doc.materials.push({...file.doc.materials[0],name:'侧面'});
+  file.doc.meshes[0].primitives=[faces.slice(0,3),faces.slice(3)].map((rows,i)=>
+    encodeMesh({...m,faces:new Map(rows),material:i,seams:[rows[0][1].slice(0,2).map(c=>c.id)]},out));
+  const result=await edit(out.finish(),{type:'subdivide',count:2});
+  const pieces=[0,1].map(i=>loadPart(unpack(result.bytes),0,i));
+  assert.deepEqual(pieces.map(p=>p.faces.size),[48,48]);
+  assert.ok(pieces.every(p=>p.seams.length>=4));
+  assert.equal(boundary([...combinePrimitives(pieces).faces.values()]).length,0);
+});

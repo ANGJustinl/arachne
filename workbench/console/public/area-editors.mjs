@@ -475,7 +475,7 @@ export function registerAreaEditors(registry,bridge){
     function meshActions(types){
       return types.map(type=>{
         const op=modeler.meshOperation(type);
-        return {icon:['union','intersection'].includes(type)?'difference':type==='weld'?'vertex':type==='mirror'?'mirrorView':type,label:meshLabels[type]+(type==='weld'?'':'…'),enabled:!!op,
+        return {icon:['voxel','subdivide','weightedNormals','setNormals'].includes(type)?'smooth':['union','intersection'].includes(type)?'difference':type==='weld'?'vertex':type==='mirror'?'mirrorView':type,label:meshLabels[type]+(type==='weld'?'':'…'),enabled:!!op,
           shortcut:{extrude:'E',inset:'I',bevel:'Ctrl B',loop:'Ctrl R'}[type],run:()=>openMesh(op)};
       });
     }
@@ -513,12 +513,12 @@ export function registerAreaEditors(registry,bridge){
     });
     const meshItems=()=>[
       ...objectActions.items(),null,
-      ...(mode==='edit'?[...meshActions(['extrude','inset','bevel','loop','weld']),
+      ...(mode==='edit'?[...meshActions(['extrude','inset','bevel','loop','weld','subdivide','setNormals']),
         {label:'平滑顶点…',icon:'smooth',enabled:modeler.canSmooth(),run:()=>smoothing.open()}]:[
         {label:'隐藏所选物体',icon:'hidden',shortcut:'H',enabled:!!modelState?.selectedIds.length,run:()=>modeler.hideSelection()},
         {label:'隐藏未选物体',icon:'hidden',shortcut:'Shift H',enabled:!!modelState?.selectedIds.length,run:()=>modeler.hideUnselected()},
         {label:'显示全部物体',icon:'eye',shortcut:'Alt H',enabled:!!modelState?.hasHidden,run:()=>modeler.showAll()},null,
-        ...meshActions(['mirror','array','difference','union','intersection'])
+        ...meshActions(['mirror','array','difference','union','intersection','subdivide','weightedNormals','voxel'])
       ]),null,deletionAction(),null,{label:'建模操作栈…',shortcut:'F9',icon:'layers',enabled:project.document?.source.format==='glb',run:()=>openMesh(null)}
     ];
     const meshButton=commandHeading('物体',meshMenu,meshItems);
@@ -653,7 +653,7 @@ export function registerAreaEditors(registry,bridge){
     const sculptBar=el('div','character-sculpt-bar');
     const sculptOptions={tool:0,radius:55,strength:.55,symmetry:true,clip:true};
     const sculptUpdate=()=>{modeler.sculptSettings(sculptOptions);syncMerge();};
-    const sculptChoice=choice('雕刻笔刷',['抓取','黏土','平滑','膨胀','锐化','遮罩'].map((t,i)=>[i,t]),'0',v=>{sculptOptions.tool=+v;sculptUpdate();});
+    const sculptChoice=choice('雕刻笔刷',['抓取','黏土','平滑','膨胀','锐化','遮罩','压平','绘制','扭转'].map((t,i)=>[i,t]),'0',v=>{sculptOptions.tool=+v;sculptUpdate();});
     sculptBar.append(sculptChoice);enhanceSelectMenu(sculptChoice);
     for(const [key,label,max] of [['radius','半径',300],['strength','强度',100]]){
       const field=el('label','',label),input=el('input');
@@ -667,7 +667,15 @@ export function registerAreaEditors(registry,bridge){
       const b=button(label,()=>{sculptOptions[key]=!sculptOptions[key];b.setAttribute('aria-pressed',sculptOptions[key]);sculptUpdate();});
       b.setAttribute('aria-pressed','true');sculptBar.append(b);
     }
-    sculptBar.append(button('清除遮罩',()=>modeler.clearSculptMask()));
+    const dynamic=button('动态拓扑',()=>{
+      sculptOptions.dynamic=!sculptOptions.dynamic;
+      dynamic.setAttribute('aria-pressed',sculptOptions.dynamic);sculptUpdate();
+    });
+    dynamic.title='每笔结束时细分笔触范围内的长边，需要单材质网格';
+    sculptBar.append(button('清除遮罩',()=>modeler.clearSculptMask()),dynamic,button('体素重构',()=>{
+      const op=modeler.meshOperation('voxel');
+      if(op)void openMesh(op);else status.textContent='请先选中封闭网格';
+    }));
     sculptBar.hidden=true;toolbar.insertBefore(sculptBar,component);
     const modeIcons={retopo:'editMode',sculpt:'brush',object:'objectMode',edit:'editMode',paint:'brush',mask:'mask',fill:'paintBucket',place:'image',view:'eye'};
     enhanceSelectMenu(modes,{menuClass:'viewport-mode-menu',optionIcon:option=>workspaceIcons[modeIcons[option.value]]});
@@ -1052,6 +1060,7 @@ export function registerAreaEditors(registry,bridge){
       syncRenderPreview();
       if(next.binding){lastScene=next;if(!project.scene||project.scene.owner===ctx.areaId)publishScene();}
     },{signal,symmetry:()=>mirrorEdit,autoWeld:()=>merge&&!mergeButton.hidden&&!mergeButton.disabled,
+      refine:operation=>bridge.editMesh(project.origin(),{operation},doc=>modeler.reselectMesh(doc)),
       weld:(operation,revision)=>bridge.editMesh(project.origin(),{operation,weldStart:revision}),
       snapping:snapping.read,proportional:proportional.read,rememberRadius:proportional.remember,trackPointer:({clientX,clientY})=>{lastPointer={clientX,clientY};},
       read:()=>project.document,rotationOrder:()=>sidebar?.getState().sidebarEulerOrder,save:(modeling,rev,id)=>bridge.saveModel(modeling,{id,revision:rev}),travel:direction=>project.travel(direction)});
@@ -1505,7 +1514,7 @@ export function registerAreaEditors(registry,bridge){
           items.push({label:'进入编辑模式',icon:'editMode',shortcut:'Tab',run:()=>setMode('edit')},
             ...objectActions.items(),null,
             {label:'聚焦所选物体',icon:'focus',run:()=>navigate('focus')},
-            {label:'隐藏所选物体',icon:'hidden',shortcut:'H',run:()=>modeler.hideSelection()},null,...meshActions(['mirror','array','difference','union','intersection']),null,deletionAction(),null);
+            {label:'隐藏所选物体',icon:'hidden',shortcut:'H',run:()=>modeler.hideSelection()},null,...meshActions(['mirror','array','difference','union','intersection','subdivide','weightedNormals','voxel']),null,deletionAction(),null);
         }
         items.push({label:'显示全部物体',icon:'eye',shortcut:'Alt H',run:()=>modeler.showAll()});
       }else if(mode==='edit'){
