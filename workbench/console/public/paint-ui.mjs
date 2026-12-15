@@ -4,9 +4,7 @@ import {levelsHistogram,levelChannels,anchorChannels,levelLabel} from './materia
 import {materialView,projectDocument,targetMaterialEdit,instanceTargets,instancePeers} from './material-focus.mjs';
 import {createInlineBlendSelect,createInlineOpacityScrub,layerMixControls} from './material-layer-controls.mjs';
 import {imageColorSpaces} from './image-color-spaces.mjs';
-import {fillPngSpaceSelect} from './render-limits.mjs';
 import {legacyBlendNotice,usesLegacyBlend} from './model-compatibility.mjs';
-import {defaultExrSpace,fillExrSpaceSelect} from './render-exr-color.mjs';
 import {menuShortcut} from './menu-shortcut.mjs';
 import {connectDesktopWorkspace} from './paint-desktop-workspace.mjs';
 import {isSelectionAsset} from './uv-selection-region.mjs';
@@ -14,7 +12,6 @@ import {compositionKey} from './text-input.mjs';
 import {connectPaintSettings,policyRevisionKey} from './paint-desktop-settings.mjs';
 import {compositionWorkspace} from './composition-workspace.mjs';
 import {setupProjectFiles} from './paint-project-files.mjs';
-import {textureExportPresets} from './texture-export-presets.mjs';
 import {compareMaterialMask} from './material-mask-compare.mjs';
 import {maskEffectLabels,maskEffectBlends,maskEffectBlendLabel,maskEffectLimit,maskGeneratorFields,newMaskEffect} from './paint-mask-effects.mjs';
 import {setupTaskMonitor} from './paint-task-monitor.mjs';
@@ -23,9 +20,8 @@ import {projectTemplates} from './project-templates.mjs';
 import {setupProjectWelcome} from './paint-project-welcome.mjs';
 import {setupWorkspaceLayouts} from './paint-workspace-layouts.mjs';
 import {setupCommandPicker} from './paint-command-picker.mjs';
-import {setupRenderCameraBatch} from './render-camera-batch.mjs';
 import {setupPaintColorPicker} from './paint-color-picker.mjs';
-import {setupProjectPicker,setupRecentProjectMenu,rememberProjectOpen,removeRecent} from './paint-project-picker.mjs';
+import {rememberProjectOpen,removeRecent} from './paint-project-picker.mjs';
 import {paintChannels,channelSpecs,effectiveValues,channelBlendChoices,layerChannelBlend} from './paint-channels.mjs';
 import {installPaintTooltips} from './paint-tooltips.mjs';
 import {setupPaintAreas} from './paint-area-adapter.mjs';
@@ -35,8 +31,6 @@ import {evaluateBrushGraph} from './paint-library.mjs';
 import {createPaintLibrary} from './paint-library-ui.mjs';
 import {setupPaintHistory} from './paint-history.mjs';
 import {createShaderEditor} from './paint-shader-editor.mjs';
-import {jobViews} from './job-views.mjs';
-import {createRenderPreferences,deliveryEditorValues,updateDeliveryOptions,captureDeliverySettings,captureRenderPreset,sameDeliveryCamera} from './paint-delivery-options.mjs';
 import {createNativeWorkbench,notifyNativeProject} from './native-workbench.mjs';
 import {projectionIsCurrent} from './paint-surface-state.mjs';
 import {showGeometryStatus} from './paint-geometry-status.mjs';
@@ -46,14 +40,6 @@ import {createPaintModeling} from './paint-modeling.mjs';
 import {createModelOutliner} from './paint-model-outliner.mjs';
 import {createMeshMapDialog,bindNormalBakeDialog} from './mesh-map-dialog.mjs';
 import {createMaskEditor} from './paint-mask.mjs';
-import {createPaintRenderResults} from './paint-render-results.mjs';
-import {readViewportSampling,viewportSamplingDefaults,viewportSamplingKey,updateViewportSampling} from './viewport-sampling.mjs';
-import {renderProgressLabel} from './render-progress-ui.mjs';
-import {checkRenderAppearance,matchesRenderAppearance,renderAppearanceDefaults,renderLooks} from './render-appearance.mjs';
-import {checkRenderLighting,renderLightingDefaults} from './render-lighting.mjs';
-import {checkRenderOptics,renderOpticsDefaults} from './render-optics.mjs';
-import {checkRenderRegion,renderRegionPixels} from './render-region.mjs';
-import {renderFormatLabel} from './render-output-ui.mjs';
 import {createImageViewer} from './image-viewer.mjs';
 import {createPaintTextEditor} from './paint-text-editor.mjs';
 import {createLiveView,detailProgressText} from './paint-live-view.mjs';
@@ -72,11 +58,14 @@ import {markingLayer,markKinds} from './marking-layer.mjs';
 import {libraryFill,materialDragType} from './smart-material-placement.mjs';
 import {createEffectDrag} from './material-effect-drag.mjs';
 import {createMaterialLayerDrag,materialLayerDrop} from './material-layer-drag.mjs';
-import {navigationCommand,laptopViewCommand,setNavigationPreferences,projectionCamera} from './viewport-navigation.mjs';
+import {navigationCommand,laptopViewCommand,setNavigationPreferences} from './viewport-navigation.mjs';
 import {canvasZoomPercent,canvasScale,zoomCanvas,resizeCanvas} from './paint-canvas-navigation.mjs';
 import {createPaintColors,maskGray} from './paint-colors.mjs';
 import {createMaskThumbnails} from './paint-mask-thumbnails.mjs';
 import {startAssetDrag,currentAssetDrag,endAssetDrag,hasAssetDrag,readAssetDrag} from './paint-asset-drag.mjs';
+import {setupPaintDelivery} from './paint-delivery.mjs';
+import {blocksAutoPreview,completedPreviews,isPaintExport,previewLabel} from './paint-delivery-jobs.mjs';
+import {setupPaintProjectDialogs} from './paint-project-dialogs.mjs';
 
 const $=id=>document.getElementById(id);
 for(const key of document.querySelectorAll('.app-menus kbd[data-shortcut]'))key.textContent=menuShortcut(key.dataset.shortcut);
@@ -86,7 +75,7 @@ applyAppearance(preferences);
 const names={...Object.fromEntries(paintChannels.map(k=>[k,channelSpecs[k].name])),x:'横向中心',y:'纵向中心',scale:'缩放',rotation:'旋转角度'};
 const geometryStatusNodes={status:$('model-geometry-status'),retry:$('model-geometry-retry'),log:$('model-geometry-log')};
 geometryStatusNodes.retry.onclick=()=>run(async()=>{await post('model-prepare');liveView.refresh();});
-let shaderEditor=null,historyPanel=null,libraryUI=null,areaSystem=null,taskMonitor=null,cameraBatch=null;
+let shaderEditor=null,historyPanel=null,libraryUI=null,areaSystem=null,taskMonitor=null;
 let autoTimer=null,inspectChannel=false,inspectMask=false,isolatedLayerId=null,activeEffect=null;
 const collapsedEffects=new Set();
 let copiedMaskSource=null;
@@ -154,7 +143,7 @@ let snapshotTag=null,projectGeneration=0,refreshSequence=0,appliedRefresh=0;
 let selection=new Set(),selectionAnchor=null,layerRename=null;
 let assetGridKey='';
 const canvasAssetSizes=new Map();
-let approvedPreviewId=null,approvedRenderSettings=null,propertyDraft=null,pendingBackupId=null;
+let propertyDraft=null;
 let collapsedFolders=new Set(),revealedDrop=null;
 const areaButtons=[...document.querySelectorAll('[data-area-mode]')];
 const addLayerControls=['fill','paint-layer','marking','add-folder','decal','uv-text-tool'].map($);
@@ -279,7 +268,7 @@ const modeler=createPaintModeling(state=>{
   read:()=>doc,
   travel:async direction=>{
     try{
-      doc=await api(route()+'/'+direction,{revision:doc.revision});approvedPreviewId=null;
+      doc=await api(route()+'/'+direction,{revision:doc.revision});delivery.invalidatePreview();
       viewport.syncDocument(doc);render();schedulePreview(true);
     }catch(error){if(error.status===409)await refresh();throw error;}
   },
@@ -288,7 +277,7 @@ const modeler=createPaintModeling(state=>{
     try{
       const next=await api(route()+'/model',{revision,modeling});
       if(doc?.id!==id)throw Error('当前工程已切换');
-      doc=next;approvedPreviewId=null;
+      doc=next;delivery.invalidatePreview();
       viewport.syncDocument(doc);render();schedulePreview(true);
     }catch(error){if(error.status===409)await refresh();throw error;}
   }
@@ -440,7 +429,6 @@ async function responseJson(response){
 function element(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function localButton(text,action){const node=element('button',text);node.type='button';node.onclick=action;return node;}
 function button(text,action){return localButton(text,()=>run(action));}
-function link(text,url){const node=element('a',text);node.href=url;return node;}
 function layer(){return doc.paint.layers.find(l=>l.id===selected);}
 function setSelection(ids=[], {current=ids.at(-1)??null,anchor=current,followMaterial=true}={}){
   layerSelectionGeneration++;displacedLayer=null;
@@ -732,7 +720,7 @@ shaderEditor=createShaderEditor({host:$('shader-editor'),read:()=>doc,busy:()=>b
     const edit=origin.target?{op:'library',library:origin.target.library,id:origin.target.id,action:'update',patch:{graph}}:
       basePatch?{op:'base',patch:basePatch}:{op:'shader',graph};
     await api(route()+'/commands',{revision:origin.revision,operations:[edit]});
-    approvedPreviewId=null;
+    delivery.invalidatePreview();
   },$('shader-error'))});
 let placeImage=null,replaceProjection=null;
 const surfaceTools=createSurfaceTools({viewport,host:$('viewport'),uvHost:$('uv-view'),isHandHeld:()=>uvHandHeld||uvZoomTool,onIdle:()=>libraryUI?.sync(),
@@ -1705,14 +1693,8 @@ function layerActions(l,{issue=command,add=addAndSelect}={}){
   bar.append(button(l.kind==='group'?'解散文件夹':'删除层',()=>issue([{op:'remove',id:l.id}])));
   return bar;
 }
-const isPreview=j=>['paint-preview','paint-draft'].includes(j.type);
-const previews=()=>jobs.filter(j=>isPreview(j)&&j.status==='completed')
-  .sort((a,b)=>b.revision-a.revision||Number(a.type==='paint-draft')-Number(b.type==='paint-draft'));
-const current=()=>previews().find(j=>j.revision===doc.revision&&j.type==='paint-preview'&&
-  Object.keys(projectDocument(doc).paint.textureSets??{}).every(name=>Object.hasOwn(j.textureSetBakes??{},name)));
-const previewLabel=j=>j.type==='paint-draft'?'1K 试算':'4K 预览';
-async function renderTexture(){
-  const j=previews()[0],mode=$('source').value,channel=$('channel').value;
+async function renderTexture(previews=completedPreviews(jobs)){
+  const j=previews[0],mode=$('source').value,channel=$('channel').value;
   $('uv-guide-toggle').hidden=mode!=='live';
   $('uv-guide').hidden=mode!=='live'||!showUVGuide||channel==='coverage';
   if(mode==='live'){
@@ -1733,7 +1715,7 @@ async function renderTexture(){
   const url=mode==='original'?original:j?.colorUrl||original;
   const materialUrls=mode==='preview'?j?.materialUrls:null;
   const inspectionUrl=channel==='color'?url:channel==='coverage'?(mode==='preview'?j?.coverageUrl:null):materialUrls?.[channel];
-  const reference=previews().find(job=>job.id===$('compare-preview').value);
+  const reference=previews.find(job=>job.id===$('compare-preview').value);
   const uvUrl=reference?(channel==='color'?reference.colorUrl:channel==='coverage'?reference.coverageUrl:reference.materialUrls?.[channel]):inspectionUrl;
   $('texture').hidden=!uvUrl;
   $('uv-unavailable').hidden=!!uvUrl;
@@ -2731,171 +2713,6 @@ function renderAssets(){
   });
   $('assets').replaceChildren(...(tiles.length?tiles:[element('p',assets.length?'没有匹配的素材':'导入 PNG 素材')]));
 }
-function refreshComparison(){
-  const select=$('compare-preview'),selectedId=select.value;
-  const available=previews();
-  const keys=['',...available.map(j=>j.id)];
-  if(keys.length!==select.options.length||keys.some((key,i)=>select.options[i].value!==key)){
-    select.replaceChildren(new Option('版本对照',''),...available.map(j=>
-      new Option(`${previewLabel(j)} r${j.revision}　${new Date(j.created).toLocaleTimeString()}`,j.id)));
-    select.value=keys.includes(selectedId)?selectedId:'';
-  }
-  select.disabled=!available.length;
-  syncSelectMenu(select);
-}
-const exportLabels={'paint-export':'交付','paint-texture-export':'工程与贴图','paint-glb-export':'GLB'};
-const isPaintExport=job=>Object.hasOwn(exportLabels,job?.type);
-const deliveryJobs=()=>jobs.filter(job=>isPreview(job)||isPaintExport(job));
-function renderJobs(){
-  refreshComparison();
-  const production=deliveryJobs();
-  const j=previews()[0],active=production.find(job=>['queued','running'].includes(job.status));
-  const building=active&&isPreview(active)?active:null;
-  $('preview-state').textContent=building?`正在生成 ${previewLabel(building)} r${building.revision}`:
-    j?.revision===doc.revision?`${previewLabel(j)} r${j.revision}　${current()?'可确认交付':'仅供定位'}`:j?`${previewLabel(j)} r${j.revision}　待重烘焙`:'未烘焙 4K';
-  $('preview-state').dataset.stale=String(j?.revision!==doc.revision);
-  $('preview').disabled=!!active;
-  renderDelivery(j,active,active||production[0]);
-  renderPaintBackups();
-  paintRenderResults.sync();
-  taskMonitor?.sync();
-  cameraBatch?.sync();
-  for(const listener of renderResultsListeners)listener();
-  void renderTexture();
-}
-function renderSamplingProgress(job){
-  paintRenderResults.syncProgress(job);
-  taskMonitor?.sync();
-  for(const listener of renderResultsListeners)listener();
-}
-function renderPaintBackups(){
-  const backups=jobs.filter(job=>job.type==='paint-backup');
-  const active=backups.find(job=>['queued','running'].includes(job.status));
-  const pending=backups.find(job=>job.id===pendingBackupId);
-  const latest=pending?.status==='completed'&&pending.archiveUrl?pending:backups.find(job=>job.status==='completed'&&job.archiveUrl);
-  const start=$('create-paint-backup'),download=$('download-paint-backup'),log=$('paint-backup-log');
-  start.disabled=!!active;
-  start.querySelector('span').textContent=active?'正在导出…':'导出工程文件 (.arcd)';
-  download.hidden=!latest;
-  if(latest){
-    const safeName=doc.name.replace(/[\\/:*?"<>|]+/g,'-');
-    download.href=latest.archiveUrl;
-    download.download=safeName+'-r'+latest.revision+'.arcd';
-    download.querySelector('span').textContent='下载工程文件　r'+latest.revision;
-    download.title=latest.portable?'含原模型、图层和素材，可在另一台电脑恢复':'恢复时需要本机原登记模型';
-  }
-  const failed=backups[0]&&['failed','cancelled','interrupted'].includes(backups[0].status)?backups[0]:null;
-  log.hidden=!failed;
-  if(failed)log.href='/api/projects/'+doc.id+'/jobs/'+failed.id+'/files/run.log';
-  if(!pending||['queued','running'].includes(pending.status))return;
-  pendingBackupId=null;
-  if(pending.status==='completed'&&pending.archiveUrl){
-    download.click();
-    $('status').textContent='工程文件已生成，可在文件菜单重新下载';
-  }else $('status').textContent=pending.error||pending.stage;
-}
-function renderDelivery(j,active,last){
-  const ready=current(),revision=doc.revision;
-  const choose=$('delivery-preview-slot'),slots=[projectDocument(doc).source.material,...Object.keys(j?.textureSetBakes??{})];
-  const slotKey=JSON.stringify([doc.id,slots]);
-  if(choose.dataset.slots!==slotKey){
-    const selected=choose.dataset.project===doc.id&&choose.value;
-    choose.replaceChildren(...slots.map(name=>new Option(name,name)));
-    choose.value=slots.includes(selected)?selected:slots[0];
-    choose.dataset.slots=slotKey;choose.dataset.project=doc.id;syncSelectMenu(choose);
-  }
-  choose.closest('label').hidden=slots.length<2;
-  const secondary=Object.hasOwn(j?.textureSetBakes??{},choose.value)?j.textureSetBakes[choose.value]:null,r=secondary?.report??j?.paintReport;
-  const setBase=secondary?'/api/projects/'+doc.id+'/jobs/'+j.id+'/files/paint/'+secondary.directory+'/':null;
-  if($('delivery-dialog').open)syncDeliveryControls();
-  if(approvedPreviewId!==ready?.id){approvedPreviewId=null;approvedRenderSettings=null;}
-  $('approved').checked=!!approvedPreviewId;
-  $('approved').disabled=!ready||!!active;
-  $('delivery').disabled=!approvedPreviewId||!approvedRenderSettings||!!active;
-  $('export-textures').disabled=!ready||!!active;
-  $('export-glb').disabled=!ready||!!active;
-  $('export-glb').title='导出建模结果，纯色通道自动使用材质参数';
-  const scope=$('delivery-set-scope');
-  scope.hidden=!Object.keys(projectDocument(doc).paint.textureSets??{}).length;
-  if(!scope.hidden)scope.textContent=`共 ${1+Object.keys(projectDocument(doc).paint.textureSets).length} 套纹理。贴图 ZIP 按材质槽分目录，GLB 和正式出图使用全部已绘制的槽。`;
-  for(const select of [$('delivery-texture-preset'),$('delivery-glb-size')]){
-    select.disabled=isPaintExport(active);
-    syncSelectMenu(select);
-  }
-  for(const control of [...Object.values(deliveryControls),$('delivery-format')]){
-    control.disabled=active?.type==='paint-export';syncSelectMenu(control);
-  }
-  const renderValues=deliveryEditorValues(effectiveDeliveryPreferences());
-  const renderDetail=renderValues.fileFormat==='OPEN_EXR'?renderFormatLabel(renderValues.fileFormat)+' '+(renderValues.bitDepth??16)+' 位 + PNG 预览':'PNG 8 位';
-  const region=renderRegionPixels(doc.paint.renderRegion,renderValues.width,renderValues.height);
-  $('delivery-render-hint').textContent=(renderValues.framing==='saved'?'使用工程渲染相机。':
-    approvedRenderSettings?.camera?'已固定确认时的三维视角。':renderValues.framing==='viewport'?'使用当前三维视角。':'自动取景。')+
-    ` ${renderValues.samples} 次采样　${renderDetail}`+(region?`　${region.crop?'裁切':'区域渲染'} ${region.output.join(' × ')}`:'');
-  $('delivery-revision').textContent='当前修订 r'+revision;
-  $('delivery-preview').textContent=ready?`4K　r${revision}　原 UV 已校验`:j?
-    `${previewLabel(j)}　r${j.revision}　交付需要当前修订的 4K 预览`:'先生成当前修订的 4K 预览';
-  $('diagnostics').textContent=r?`局部涂装写入 ${r.writtenTexels.toLocaleString()}　共享 UV 冲突 ${r.conflictTexels.toLocaleString()}　保护区写入 ${r.protectedTexelsWritten}`:'';
-  $('delivery-preview-button').disabled=!!active;
-  const previewKey=JSON.stringify([j?.id,choose.value]);
-  if($('delivery-channels').dataset.job!==previewKey){
-    $('delivery-channels').dataset.job=previewKey;
-    const [width,height]=r?.resolution||[];
-    $('delivery-channels').replaceChildren(...[
-      ...paintChannels.map(k=>[names[k],setBase?setBase+channelSpecs[k].file:k==='color'?j?.colorUrl:j?.materialUrls?.[k]])
-    ].map(([label,url])=>{
-      const node=url?deliveryLink('',url):element('span');
-      if(url){
-        const thumb=element('img');Object.assign(thumb,{src:url,alt:'',loading:'lazy',decoding:'async'});node.append(thumb);
-      }
-      node.append(element('span',label),element('small',url?`${width}×${height}`:'待生成'));return node;
-    }));
-    $('delivery-reference').replaceChildren(...(j?[deliveryLink('写入诊断图',setBase?setBase+'coverage.png':j.coverageUrl),deliveryLink('预览校验报告',setBase?setBase+'report.json':j.validationUrl)]:[]));
-  }
-  const exportRetry=!active&&isPaintExport(last)&&last.revision===revision&&['failed','cancelled','interrupted'].includes(last.status)
-    ?jobViews([last],{view:'monitor',filter:'stopped',revision}):null;
-  const task=last?[`r${last.revision}　${exportLabels[last.type]||previewLabel(last)}　${last===active&&renderProgressLabel(last.progress)||last.stage}`,
-    last.error,exportRetry?.retryNotice].filter(Boolean).join('　'):'';
-  if($('task').textContent!==task)$('task').textContent=task;
-  $('cancel').hidden=!active;
-  $('retry-preview').hidden=!!active||!isPreview(last||{})||last.revision!==revision||
-    !['failed','cancelled','interrupted'].includes(last.status);
-  $('retry-preview').dataset.type=last?.type||'';
-  $('retry-export').hidden=!exportRetry?.retry;
-  $('retry-export').dataset.job=$('retry-export').hidden?'':last.id;
-  $('log').hidden=!last;
-  if(last){$('log').href='/api/projects/'+doc.id+'/jobs/'+last.id+'/files/run.log';$('log').target='_blank';}
-  const delivered=jobs.find(j=>j.type==='paint-export'&&j.packageUrl&&j.status==='completed');
-  const textures=jobs.find(j=>j.type==='paint-texture-export'&&j.packageUrl&&j.status==='completed');
-  const model=jobs.find(j=>j.type==='paint-glb-export'&&j.glbUrl&&j.status==='completed');
-  const deliveryKey=[delivered?.id,textures?.id,model?.id].join(':');
-  if($('downloads').dataset.job!==deliveryKey){
-    $('downloads').dataset.job=deliveryKey;
-    const entries=[];
-    if(model)entries.push(Object.assign(link('模型 GLB　r'+model.revision,model.glbUrl),
-      {download:'Arachne-r'+model.revision+'.glb'}));
-    if(textures){
-      const packed=textureExportPresets[textures.texturePreset]?.files;
-      entries.push(Object.assign(link('工程与贴图 ZIP　r'+textures.revision+(packed?'　'+textureExportPresets[textures.texturePreset].label:''),
-        textures.packageUrl),{download:'Arachne-r'+textures.revision+'-'+(packed?textures.texturePreset:'textures')+'.zip'}));
-    }
-    if(delivered){
-      const name=`Arachne-r${delivered.revision}`;
-      entries.push(Object.assign(link('交付 ZIP　r'+delivered.revision,delivered.packageUrl),{download:name+'.zip'}));
-      if(delivered.glbUrl)entries.push(Object.assign(link('模型 GLB',delivered.glbUrl),{download:name+'.glb'}));
-      if(delivered.materialUrl)entries.push(deliveryLink('材质清单',delivered.materialUrl));
-      if(delivered.renderUrl)entries.push(deliveryLink('渲染 PNG',delivered.renderUrl));
-      if(delivered.render?.textureSampling?.reduced)
-        entries.push(element('span','贴图已降级至最大 '+delivered.render.textureSampling.atlas.join(' × ')));
-      if(delivered.outputUrl)entries.push(Object.assign(link('OpenEXR',delivered.outputUrl),{download:name+'.exr'}));
-      if(delivered.passesUrl)entries.push(Object.assign(link('通道 EXR',delivered.passesUrl),{download:name+'-Passes.exr'}));
-      entries.push(deliveryLink('交付校验报告',delivered.validationUrl));
-    }
-    $('downloads').replaceChildren(...(entries.length?entries:[element('small','尚无导出')]));
-  }
-}
-function deliveryLink(text,url){
-  const node=link(text,url);node.target='_blank';return node;
-}
 const workbenchStatus=$('status');
 new MutationObserver(()=>{workbenchStatus.title=workbenchStatus.textContent;})
   .observe(workbenchStatus,{childList:true,characterData:true,subtree:true});
@@ -2911,7 +2728,7 @@ function applyDocumentUpdate(nextDoc,{checkCheckpoint=false,imageLayout=false}={
   const changed=doc.revision!==nextDoc.revision;
   if(changed){
     if(doc.untitled&&(!doc.revision||!nextDoc.untitled))void refreshRecentProjects();
-    approvedPreviewId=null;
+    delivery.invalidatePreview();
     snapshotTag=null;
     if(checkCheckpoint&&!checkpointSaving)void refreshSaveCheckpoint();
     // A single image transform changes no geometry, asset list or material
@@ -3075,7 +2892,7 @@ async function load(id,{initialLayer,restoring=false,filmAssets}={}){
   uiFlow?.close();uiFlow=null;
   doc=next;materialSlot=doc.textureSetName?{base:doc.paint.base}:null;projectGeneration++;snapshotTag=null;projectSaveErrors.delete(id);cliFollow.open(names);
   setLayerSearch(false,false);
-  pendingBackupId=null;
+  delivery.resetBackup();
   collapsedFolders=new Set();
   collapsedEffects.clear();
   try{
@@ -3091,7 +2908,7 @@ async function load(id,{initialLayer,restoring=false,filmAssets}={}){
     next.paint.layers.find(item=>item.id===(initialLayer??savedTarget?.layerId));
   setSelection(active?[active.id]:[],{followMaterial:initialLayer!==undefined});
   if(initialLayer===undefined&&savedTarget?.target==='mask'&&active&&hasLayerMask(active))paintTarget='mask';
-  selectedAsset=null;jobs=[];$('asset-search').value='';setSelectValue($('compare-preview'),'');inspectChannel=false;viewport.setUnlit(false);resetUV();textureKey='';approvedPreviewId=null;
+  selectedAsset=null;jobs=[];$('asset-search').value='';setSelectValue($('compare-preview'),'');inspectChannel=false;viewport.setUnlit(false);resetUV();textureKey='';delivery.invalidatePreview();
   updateProjectUrl();
   await film.sync(doc,filmAssets);
   areaSystem?.areas.useComposition(film.active);
@@ -3111,112 +2928,17 @@ function canOpenProjectDialog(){
   if(checkpointSaving||hasPendingProjectWrites()||areaSystem?.strokeSaveStatus().some(item=>item.pending))return false;
   return !busy&&!hasActiveEdits()&&!document.querySelector('dialog[open]');
 }
-const projectDialog=$('project-dialog');
-$('open-project-details').onclick=()=>{
-  if(!doc||!canOpenProjectDialog())return;
-  renderProjectState();document.querySelectorAll('.paint-menu[open]').forEach(menu=>menu.open=false);projectDialog.showModal();
-};
-$('close-project-dialog').onclick=()=>projectDialog.close();
-const projectCopy=$('project-copy-dialog'),copyName=$('project-copy-name'),copySave=$('save-project-copy');
-const copyClose=$('close-project-copy'),copyError=$('project-copy-error');
-let copySource=null,copyId=null,copyPending=false,firstSave=false;
-function openProjectCopy({nameCurrent=false}={}){
-  if(!doc||checkpointSaving||projectCopy.open||(!nameCurrent&&!canOpenProjectDialog()))return false;
-  firstSave=nameCurrent;
-  copySource=doc.id;copyId=null;copyPending=false;
-  $('project-copy-title').textContent=firstSave?'保存工程':'另存为工程';
-  copyName.value=firstSave?doc.name.replace(/^未命名 · /,'')+'工程':doc.name.slice(0,95)+' · 副本';
-  copyName.disabled=copySave.disabled=copyClose.disabled=false;
-  copySave.textContent=firstSave?'保存':'另存并打开';
-  copyError.textContent='';
-  $('project-copy-source').hidden=firstSave;
-  $('project-copy-source').textContent=firstSave?'':'源工程　'+doc.name;
-  document.querySelectorAll('.paint-menu[open]').forEach(menu=>menu.open=false);
-  projectCopy.showModal();copyName.focus();copyName.select();
-  return true;
-}
-$('open-project-copy').onclick=()=>openProjectCopy();
-copyClose.onclick=()=>projectCopy.close();
-projectCopy.addEventListener('cancel',event=>{if(copyPending)event.preventDefault();});
-$('project-copy-form').onsubmit=async event=>{
-  event.preventDefault();
-  if(copyPending||doc?.id!==copySource)return;
-  copyPending=copyName.disabled=copySave.disabled=copyClose.disabled=true;
-  copyError.textContent='';
-  copySave.textContent=firstSave?'正在保存…':copyId?'正在打开…':'正在复制…';
-  try{
-    if(firstSave){
-      const name=copyName.value.trim();
-      if(!name){copyError.textContent='请输入工程名称';return;}
-      if(await saveWorkbench({name}))projectCopy.close();
-      else copyError.textContent=checkpointError||'请完成当前编辑后再保存工程';
-      return;
-    }
-    const success=await run(async()=>{
-      if(!copyId)copyId=(await post('save-copy',{name:copyName.value})).id;
-      await load(copyId);
-    },copyError);
-    if(success)projectCopy.close();
-  }finally{
-    copyPending=copySave.disabled=copyClose.disabled=false;
-    copyName.disabled=!!copyId;
-    copySave.textContent=firstSave?'保存':copyId?'打开副本':'另存并打开';
-    if(projectCopy.open)(copyId?copySave:copyName).focus();
-  }
-};
-const projectNavigation={list:projects,current:()=>doc?.id,open:(id,error)=>run(()=>load(id),error),canOpen:canOpenProjectDialog};
-const projectPicker=setupProjectPicker(projectNavigation);
-const refreshRecentProjects=setupRecentProjectMenu({...projectNavigation,notice:message=>$('status').textContent=message});
-$('open-projects').onclick=projectPicker;
+const {openProjectCopy,refreshRecentProjects}=setupPaintProjectDialogs({
+  project:()=>doc,projects,load,canOpen:canOpenProjectDialog,run,post,responseJson,
+  renderProjectState,saveWorkbench,isSaving:()=>checkpointSaving,saveError:()=>checkpointError
+});
 setupPaintColorPicker();
-document.addEventListener('keydown',event=>{
-  if(event.defaultPrevented||event.repeat||compositionKey(event))return;
-  const picker=event.key==='Escape'&&document.querySelector('.workbench-picker[open]');
-  if(picker){
-    event.preventDefault();event.stopPropagation();
-    if(typeof picker.requestClose==='function')picker.requestClose();
-    else if(picker.dispatchEvent(new Event('cancel',{cancelable:true})))picker.close();
-    return;
-  }
-  if(event.altKey||!(event.metaKey||event.ctrlKey))return;
-  const key=event.key.toLowerCase();
-  if(key==='s'&&!event.shiftKey&&window.arachneNativeHost?.command('save')){
-    event.preventDefault();event.stopPropagation();return;
-  }
-  const opened=event.shiftKey&&key==='s'?openProjectCopy():!event.shiftKey&&key==='o'&&projectPicker();
-  if(opened){event.preventDefault();event.stopPropagation();}
-},true);
-const updatedGlb=$('updated-glb-file');
-let updateOrigin=null;
-$('update-project-model').onclick=()=>{
-  if(!canOpenProjectDialog()){
-    $('status').textContent='请先完成当前编辑或待保存的笔触';return;
-  }
-  document.querySelectorAll('.paint-menu[open]').forEach(menu=>menu.open=false);
-  updateOrigin={id:doc.id,revision:doc.revision};
-  updatedGlb.value='';
-  updatedGlb.click();
-};
-updatedGlb.onchange=async()=>{
-  const file=updatedGlb.files[0],origin=updateOrigin;
-  if(!file||!origin)return;
-  if(origin.id!==doc?.id||!canOpenProjectDialog()){
-    $('status').textContent='请结束当前操作后重新选择模型';return;
-  }
-  const saved=await run(async()=>{
-    $('status').textContent='正在核对模型、材质槽和原 UV…';
-    await responseJson(await fetch('/api/projects/'+origin.id+'/paint/update-glb?revision='+origin.revision,{
-      method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:file
-    }));
-  });
-  if(saved)$('status').textContent='工程模型已更新，可撤销';
-};
 
 historyPanel=setupPaintHistory({anchor:$('project-history-button'),trigger:$('open-history'),panel:$('history-dialog'),read:()=>doc,load:id=>api('/api/projects/'+id+'/paint/history'),canEdit:()=>!busy&&!modeler.isDragging()&&!surfaceTools.isEditing()&&!uvSelection.isDragging()&&!uvSelection.isTransforming(),
   restore:(direction,steps,origin)=>travelWithLayerSelection(()=>run(async()=>{
     if(doc.id!==origin.id)throw Error('当前工程已切换');
     const restored=await api('/api/projects/'+origin.id+'/paint/'+direction,{revision:origin.revision,steps});
-    approvedPreviewId=null;
+    delivery.invalidatePreview();
     return restored;
   },$('history-error')))});
 const newPaintDialog=$('new-paint-dialog'),importDialog=$('paint-import-dialog');
@@ -3305,11 +3027,6 @@ const newProjectFromTemplate=setupProjectFiles({
   },error)
 });
 setupCommandPicker({canOpen:canOpenProjectDialog});
-$('create-paint-backup').onclick=()=>run(async()=>{
-  const job=await post('backup',{requestId:crypto.randomUUID()});
-  pendingBackupId=job.id;
-  $('status').textContent='正在导出工程文件…';
-});
 stackBlank.onclick=()=>{setSelection();render();areaSystem?.materialSelectionChanged();};
 $('exit-mask-inspection').onclick=clearMaterialInspection;
 function saveCollapsedFolders(){
@@ -3544,13 +3261,12 @@ for(const id of ['undo','redo','preview'])$(id).onclick=()=>{
 };
 function schedulePreview(reset=false){
   if(reset){clearTimeout(autoTimer);autoTimer=null;}
-  if(!doc||!$('auto-preview').checked||autoTimer!==null||current()||
-     jobs.some(j=>isPreview(j)&&(j.revision===doc.revision||['queued','running'].includes(j.status))))return;
+  if(!doc||!$('auto-preview').checked||autoTimer!==null||blocksAutoPreview(jobs,doc.revision))return;
   const projectId=doc.id,revision=doc.revision;
   autoTimer=setTimeout(()=>{
     autoTimer=null;
     if(doc?.id!==projectId||doc.revision!==revision||!$('auto-preview').checked||busy||polling||
-       jobs.some(j=>isPreview(j)&&(j.revision===revision||['queued','running'].includes(j.status))))return;
+       blocksAutoPreview(jobs,revision))return;
     void run(()=>post('draft',{requestId:'auto-paint-'+revision}));
   },700);
 }
@@ -3575,7 +3291,7 @@ function navigateViewport(event){
 document.addEventListener('keydown',event=>{
   if(compositionKey(event))return;
   if(areaSystem&&!areaSystem.legacyKeyboard(event))return;
-  if(!doc||historyPanel?.isOpen()||assetViewer.isOpen||paintTextEditor.isOpen||newPaintDialog.open||importDialog.open||$('mask-editor').open||$('delivery-dialog').open||$('settings-dialog').open||projectDialog.open||event.defaultPrevented||
+  if(!doc||historyPanel?.isOpen()||assetViewer.isOpen||paintTextEditor.isOpen||newPaintDialog.open||importDialog.open||$('mask-editor').open||$('delivery-dialog').open||$('settings-dialog').open||$('project-dialog').open||event.defaultPrevented||
      event.target.closest?.('input,textarea,select,.custom-select,[contenteditable]'))return;
   const key=event.key.toLowerCase();
   if(key==='escape'&&locatingUV){event.preventDefault();setUVLocateMode(false);return;}
@@ -3688,285 +3404,15 @@ document.addEventListener('keydown',event=>{
 function releaseUVHand(){uvHandHeld=false;$('uv-view').classList.remove('hand-held');}
 document.addEventListener('keyup',event=>{if(event.code==='Space')releaseUVHand();});
 window.addEventListener('blur',releaseUVHand);
-const deliveryPreferenceKey='arachne-paint-delivery-v1';
-const deliveryControls={framing:$('delivery-framing'),size:$('delivery-size'),quality:$('delivery-quality')};
-const texturePresetKey='arachne-texture-output',texturePresetControl=$('delivery-texture-preset');
-texturePresetControl.replaceChildren(...Object.entries(textureExportPresets).map(([value,{label}])=>new Option(label,value)));
-function syncTexturePreset(value=texturePresetControl.value){
-  const preset=Object.hasOwn(textureExportPresets,value)?value:'separate';
-  setSelectValue(texturePresetControl,preset);
-  $('delivery-texture-hint').textContent='贴图包：'+textureExportPresets[preset].hint+'　GLB 优先用材质参数保存纯色。';
-}
-let savedTexturePreset;
-try{savedTexturePreset=localStorage.getItem(texturePresetKey);}catch{}
-syncTexturePreset(savedTexturePreset??'separate');
-texturePresetControl.onchange=()=>{
-  syncTexturePreset();
-  try{localStorage.setItem(texturePresetKey,texturePresetControl.value);}catch{}
-  $('delivery-error').textContent='';
-};
-function readLocalDeliveryPreferences(){
-  try{return JSON.parse(localStorage.getItem(deliveryPreferenceKey));}catch{return null;}
-}
-const renderPreferences=createRenderPreferences(readLocalDeliveryPreferences());
-const workingDeliveryPreferences=()=>renderPreferences.read(doc);
-const renderSettingsListeners=new Set();
-function readLocalViewportSampling(){
-  try{return readViewportSampling(localStorage);}
-  catch{return viewportSamplingDefaults;}
-}
-let viewportSampling=readLocalViewportSampling();
-function setViewportSampling(value,persist=true){
-  if(JSON.stringify(viewportSampling)===JSON.stringify(value))return;
-  viewportSampling=value;
-  if(persist)try{localStorage.setItem(viewportSamplingKey,JSON.stringify(value));}catch{}
-  for(const listener of renderSettingsListeners)listener();
-}
-const renderResultsListeners=new Set();
-function effectiveDeliveryPreferences(){
-  return renderPreferences.effective(doc);
-}
-fillPngSpaceSelect($('delivery-png-space'));
-fillExrSpaceSelect($('delivery-exr-space'));
-function syncDeliveryPreferences(){
-  const preferences=effectiveDeliveryPreferences(),values=deliveryEditorValues(preferences);
-  const size=deliveryControls.size.querySelector('option[value="custom"]'),quality=deliveryControls.quality.querySelector('option[value="custom"]');
-  size.hidden=preferences.size!=='custom';size.textContent=`${values.width} × ${values.height}　自定义`;
-  quality.hidden=preferences.quality!=='custom';quality.textContent=`${values.samples} 次采样　自定义`;
-  for(const [key,control] of Object.entries(deliveryControls))setSelectValue(control,preferences[key]);
-  $('delivery-png-space').closest('label').hidden=values.fileFormat!=='PNG';
-  setSelectValue($('delivery-png-space'),values.pngSpace??'srgb');
-  $('delivery-exr-space').closest('label').hidden=values.fileFormat!=='OPEN_EXR';
-  setSelectValue($('delivery-exr-space'),values.exrSpace??defaultExrSpace);
-  setSelectValue($('delivery-format'),values.fileFormat==='OPEN_EXR'?'exr'+(values.bitDepth??16):values.bitDepth===16?'png16':'png');
-}
-function changeDeliveryPreferences(change,{refresh=true,persist=true}={}){
-  const before=JSON.stringify(workingDeliveryPreferences()),local=JSON.stringify(renderPreferences.local());
-  change();syncDeliveryPreferences();
-  const changed=before!==JSON.stringify(workingDeliveryPreferences()),next=JSON.stringify(renderPreferences.local());
-  if(persist&&local!==next)try{localStorage.setItem(deliveryPreferenceKey,next);}catch{}
-  if(!changed)return;
-  approvedPreviewId=null;approvedRenderSettings=null;
-  for(const listener of renderSettingsListeners)listener();
-  $('delivery-error').textContent='';if(refresh&&doc)renderJobs();
-}
-function applyDeliveryPreferences(raw,options){changeDeliveryPreferences(()=>renderPreferences.set(doc,raw),options);}
-syncDeliveryPreferences();
-for(const [key,control] of Object.entries(deliveryControls)){
-  control.onchange=()=>applyDeliveryPreferences({...workingDeliveryPreferences(),[key]:control.value});
-}
-$('delivery-png-space').onchange=()=>applyDeliveryPreferences(updateDeliveryOptions(workingDeliveryPreferences(),{pngSpace:$('delivery-png-space').value}));
-$('delivery-exr-space').onchange=()=>applyDeliveryPreferences(updateDeliveryOptions(workingDeliveryPreferences(),{exrSpace:$('delivery-exr-space').value}));
-$('delivery-format').onchange=()=>{
-  const format=$('delivery-format').value;
-  applyDeliveryPreferences(updateDeliveryOptions(workingDeliveryPreferences(),format.startsWith('png')?{fileFormat:'PNG',bitDepth:format==='png16'?16:8}:
-    {fileFormat:'OPEN_EXR',bitDepth:format==='exr32'?32:16}));
-};
-window.addEventListener('storage',event=>{
-  if(event.key===viewportSamplingKey||event.key===null)setViewportSampling(readLocalViewportSampling(),false);
-  if(event.key===deliveryPreferenceKey||event.key===null)
-    changeDeliveryPreferences(()=>renderPreferences.setLocal(readLocalDeliveryPreferences()),{persist:false});
-  if(event.key===texturePresetKey||event.key===null)syncTexturePreset(event.newValue??'separate');
-});
 function deliveryViewport(){return areaSystem?.deliveryViewport()||viewport;}
 function visibleDeliveryCamera(){return areaSystem?!!areaSystem.deliveryViewport():workArea==='material'&&!$('viewport').hidden&&viewportReady();}
-function captureRenderSettings(){
-  const preferences=effectiveDeliveryPreferences();
-  const camera=preferences.framing==='viewport'&&visibleDeliveryCamera()?deliveryViewport().readCamera():null;
-  return captureDeliverySettings(preferences,camera,doc?.paint.renderCamera);
-}
-async function changeProjectCamera(save){
-  if(!doc)throw Error('请先打开工程');
-  if(save&&!visibleDeliveryCamera())throw Error('请先打开三维视口');
-  const camera=save?deliveryViewport().readCamera():null;
-  if(save&&!camera)throw Error('请等待三维模型载入');
-  if(!save&&!doc.paint.renderCamera)return;
-  if(save&&sameDeliveryCamera(camera,doc.paint.renderCamera)){
-    applyDeliveryPreferences({...workingDeliveryPreferences(),framing:'saved'});
-    return;
-  }
-  if(await run(()=>command([{op:'renderCamera',camera}]))&&save)
-    applyDeliveryPreferences({...workingDeliveryPreferences(),framing:'saved'});
-}
-async function editProjectCameraLens(patch){
-  const saved=doc?.paint.renderCamera;
-  if(!saved)throw Error('请先保存工程的渲染相机');
-  let camera=saved;
-  if(patch.projection&&patch.projection!==saved.projection)camera=projectionCamera(saved,patch.projection==='orthographic');
-  if(patch.fov!==undefined)camera={...camera,fov:patch.fov};
-  if(patch.orthoHeight!==undefined)camera={...camera,orthoHeight:patch.orthoHeight};
-  if(!sameDeliveryCamera(camera,saved))await run(()=>command([{op:'renderCamera',camera}]));
-}
-function renderPresetStatus(){
-  if(!doc)return {saved:false,changed:false,savable:false};
-  const preferences=effectiveDeliveryPreferences(),saved=doc.paint.renderPreset;
-  if(preferences.framing==='viewport')return {saved:!!saved,changed:true,savable:false};
-  const preset=captureRenderPreset(preferences),changed=JSON.stringify(preset)!==JSON.stringify(saved);
-  return {saved:!!saved,changed,savable:changed};
-}
-async function changeRenderPreset(save){
-  if(!doc)throw Error('请先打开工程');
-  const origin=doc.id,preset=save?captureRenderPreset(effectiveDeliveryPreferences()):null;
-  if(JSON.stringify(preset)===JSON.stringify(doc.paint.renderPreset??null))return;
-  if(await run(()=>command([{op:'renderPreset',preset}]))&&doc?.id===origin)
-    changeDeliveryPreferences(()=>renderPreferences.reset(doc));
-}
-async function changeRenderAppearance(patch){
-  if(!doc)throw Error('请先打开工程');
-  const previous=doc.paint.renderAppearance||null;
-  if(patch===null&&!previous)return;
-  let appearance=null;
-  if(patch!==null){
-    const next={...(previous||renderAppearanceDefaults),...patch};
-    if(patch.viewTransform&&!renderLooks(next.viewTransform).includes(next.look))next.look='None';
-    appearance=checkRenderAppearance(next);
-    if(matchesRenderAppearance(appearance,previous))return;
-  }
-  await run(()=>command([{op:'renderAppearance',appearance}]));
-}
-async function changeRenderLighting(patch){
-  if(!doc)throw Error('请先打开工程');
-  const current=doc.paint.renderLighting||null;
-  const lighting=patch===null?null:checkRenderLighting({...(current||renderLightingDefaults),...patch});
-  if(JSON.stringify(lighting)===JSON.stringify(current))return;
-  await run(()=>command([{op:'renderLighting',lighting}]));
-}
-async function changeRenderOptics(patch){
-  if(!doc)throw Error('请先打开工程');
-  const current=doc.paint.renderOptics||null;
-  const optics=patch===null?null:checkRenderOptics({...(current||renderOpticsDefaults),...patch});
-  if(JSON.stringify(optics)===JSON.stringify(current))return;
-  await run(()=>command([{op:'renderOptics',optics}]));
-}
-async function changeRenderRegion(patch){
-  if(!doc)throw Error('请先打开工程');
-  const current=doc.paint.renderRegion||null;
-  const region=patch===null?null:checkRenderRegion({...current,...patch});
-  if(JSON.stringify(region)!==JSON.stringify(current))await run(()=>command([{op:'renderRegion',region}]));
-}
-async function projectCameraForViewportTool(){
-  if(!doc||!areaSystem||!visibleDeliveryCamera())throw Error('请先打开三维视口');
-  const projectId=doc.id;
-  if(!doc.paint.renderCamera)await changeProjectCamera(true);
-  if(doc?.id!==projectId||!doc.paint.renderCamera)throw Error('工程相机未保存');
-  return doc.paint.renderCamera;
-}
-async function drawProjectRenderRegion(){
-  const camera=await projectCameraForViewportTool();
-  if(!await areaSystem.drawRenderRegion(camera))throw Error('请先结束当前视口操作');
-  applyDeliveryPreferences({...workingDeliveryPreferences(),framing:'saved'});
-}
-async function pickProjectFocus(){
-  const camera=await projectCameraForViewportTool();
-  if(!await areaSystem.pickRenderFocus(camera))throw Error('请先结束当前视口操作');
-  applyDeliveryPreferences({...workingDeliveryPreferences(),framing:'saved'});
-}
-const paintRenderResults=createPaintRenderResults({
-  read:()=>({doc,jobs,busy}),run,post,settings:()=>deliveryEditorValues(effectiveDeliveryPreferences()),
-  camera:()=>{
-    const {width,height,samples,camera,maxBounces,transparent,device,oidn}=captureRenderSettings();
-    return {width,height,samples,camera,maxBounces,transparent,device,...oidn&&{oidn}};
-  },
-  openSettings:()=>$('open-render-settings').click(),openExport:()=>$('open-delivery').click()
+const delivery=setupPaintDelivery({
+  read:()=>({doc,jobs,busy}),areas:()=>areaSystem,deliveryViewport,visibleDeliveryCamera,
+  canOpen:canOpenProjectDialog,maskOpen:()=>maskEditor.isOpen(),run,command,api,post,
+  renderTexture,syncMonitor:()=>taskMonitor?.sync(),element
 });
-cameraBatch=setupRenderCameraBatch({
-  read:()=>doc,canOpen:canOpenProjectDialog,
-  settings:()=>captureDeliverySettings({...effectiveDeliveryPreferences(),framing:'auto'}),
-  submit:(id,request,error)=>run(()=>api('/api/projects/'+id+'/paint/render-batch',request),error),
-  onSubmitted:()=>$('open-task-monitor').click()
-});
-const renderResultsBridge={
-  read:()=>({doc,jobs}),openJobs:paintRenderResults.open,
-  subscribe(listener){renderResultsListeners.add(listener);return ()=>renderResultsListeners.delete(listener);}
-};
-const renderSettingsBridge={
-  read:()=>deliveryEditorValues(effectiveDeliveryPreferences()),
-  readViewportSampling:()=>viewportSampling,
-  setViewportSampling:patch=>setViewportSampling(updateViewportSampling(viewportSampling,patch)),
-  set:patch=>{
-    if(patch.framing==='viewport'&&!visibleDeliveryCamera())throw Error('请先打开三维视口');
-    if(patch.framing==='saved'&&!doc?.paint.renderCamera)throw Error('请先保存工程的渲染相机');
-    applyDeliveryPreferences(updateDeliveryOptions(workingDeliveryPreferences(),patch));
-  },
-  projectPreset:renderPresetStatus,saveProjectPreset:()=>changeRenderPreset(true),
-  clearProjectPreset:()=>changeRenderPreset(false),
-  restoreProjectPreset:()=>changeDeliveryPreferences(()=>renderPreferences.reset(doc)),
-  projectCamera:()=>doc?.paint.renderCamera||null,
-  viewportCamera:()=>visibleDeliveryCamera()?deliveryViewport().readCamera():null,
-  saveProjectCamera:()=>changeProjectCamera(true),
-  clearProjectCamera:()=>changeProjectCamera(false),
-  setCameraLens:editProjectCameraLens,
-  projectAppearance:()=>doc?.paint.renderAppearance||null,
-  setAppearance:changeRenderAppearance,
-  projectLighting:()=>doc?.paint.renderLighting||null,
-  setLighting:changeRenderLighting,
-  projectOptics:()=>doc?.paint.renderOptics||null,
-  setOptics:changeRenderOptics,pickFocus:pickProjectFocus,
-  projectRegion:()=>doc?.paint.renderRegion||null,
-  setRegion:changeRenderRegion,drawRegion:drawProjectRenderRegion,
-  viewProjectCamera:()=>{
-    const camera=doc?.paint.renderCamera;
-    if(!camera||!visibleDeliveryCamera())return;
-    if(areaSystem)areaSystem.showRenderCamera(camera);
-    else deliveryViewport().applyCamera(camera);
-  },
-  viewBookmark:camera=>areaSystem?.showRenderCamera(camera,false)??false,
-  subscribe:listener=>{renderSettingsListeners.add(listener);return ()=>renderSettingsListeners.delete(listener);},
-  canUseViewport:visibleDeliveryCamera,openExport:()=>$('open-delivery').click(),openRender:paintRenderResults.open,
-  openBatch:cameraBatch.open
-};
-function syncDeliveryControls(){
-  const available=visibleDeliveryCamera();
-  if(deliveryControls.framing.options[1].disabled===available)deliveryControls.framing.options[1].disabled=!available;
-  deliveryControls.framing.options[2].disabled=!doc?.paint.renderCamera;
-  if(!available&&workingDeliveryPreferences().framing==='viewport')applyDeliveryPreferences({...workingDeliveryPreferences(),framing:'auto'},{refresh:false});
-  setSelectValue(deliveryControls.framing,effectiveDeliveryPreferences().framing);syncSelectMenu(deliveryControls.framing);
-}
-$('open-delivery').onclick=()=>{
-  if(maskEditor.isOpen())return;
-  if(areaSystem?.strokeSaveStatus().some(item=>item.pending)){
-    $('status').textContent='请先保存或放弃待保存的笔触，再导出工程';
-    return;
-  }
-  syncDeliveryControls();$('delivery-dialog').showModal();
-};
-$('close-delivery').onclick=()=>$('delivery-dialog').close();
-$('delivery-dialog').onclose=()=>{approvedPreviewId=null;approvedRenderSettings=null;renderJobs();};
-$('delivery-preview-slot').onchange=renderJobs;
-$('delivery-preview-button').onclick=()=>run(()=>post('preview',{requestId:crypto.randomUUID()}));
-$('retry-preview').onclick=()=>run(()=>post($('retry-preview').dataset.type==='paint-draft'?'draft':'preview',{requestId:crypto.randomUUID()}));
-$('retry-export').onclick=()=>run(async()=>{
-  const jobId=$('retry-export').dataset.job;
-  if(!jobId)return;
-  await post('export-retry',{jobId,requestId:crypto.randomUUID()});
-  approvedPreviewId=null;approvedRenderSettings=null;
-},$('delivery-error'));
-$('cancel').onclick=()=>run(()=>{
-  const active=deliveryJobs().find(job=>['queued','running'].includes(job.status));
-  if(active)return post('cancel',{jobId:active.id});
-});
-$('export-textures').onclick=()=>run(async()=>{
-  const previewId=current()?.id;
-  if(previewId)await post('export-textures',{confirmed:true,previewId,texturePreset:texturePresetControl.value,requestId:crypto.randomUUID()});
-},$('delivery-error'));
-$('export-glb').onclick=()=>run(async()=>{
-  const previewId=current()?.id;
-  if(previewId)await post('export-glb',{confirmed:true,previewId,textureSize:Number($('delivery-glb-size').value),requestId:crypto.randomUUID()});
-},$('delivery-error'));
-$('delivery').onclick=()=>run(async()=>{
-  if(!approvedPreviewId||approvedPreviewId!==current()?.id||!approvedRenderSettings)return;
-  await post('export',{confirmed:true,previewId:approvedPreviewId,texturePreset:texturePresetControl.value,
-    requestId:crypto.randomUUID(),settings:approvedRenderSettings});
-  approvedPreviewId=null;
-});
-$('approved').onchange=()=>{
-  approvedPreviewId=null;approvedRenderSettings=null;
-  if($('approved').checked)try{
-    approvedRenderSettings=captureRenderSettings();approvedPreviewId=current()?.id;
-    $('delivery-error').textContent='';
-  }catch(error){$('delivery-error').textContent=error.message;}
-  renderJobs();
-};
+const {renderJobs,renderSamplingProgress,syncDeliveryPreferences,renderSettingsBridge,renderResultsBridge}=delivery;
+
 function fitView(){
   if(modeler.isDragging()||surfaceTools.isEditing()||modelMarquee)return;
   if(view==='uv')resetUV();
@@ -4083,9 +3529,7 @@ $('model-export').onclick=async()=>{
 $('viewport').addEventListener('viewport-camera',()=>{
   $('model-ortho').setAttribute('aria-pressed',String($('viewport').dataset.projection==='orthographic'));
   modeler.syncCamera();
-  if(approvedPreviewId&&approvedRenderSettings?.camera&&visibleDeliveryCamera()&&!sameDeliveryCamera(approvedRenderSettings.camera,viewport.getRenderSettings().camera)){
-    approvedPreviewId=null;approvedRenderSettings=null;renderJobs();
-  }
+  delivery.checkApprovedCamera(()=>viewport.getRenderSettings().camera);
 });
 function showView(id){
   if(modeler.isDragging()||surfaceTools.isEditing()||modelMarquee)return;
@@ -4632,7 +4076,7 @@ areaSystem=setupPaintAreas({film,read:()=>doc,focusMaterial,initial:workArea,res
   releaseImage:()=>{surfaceTools.cancel();uvSelection.stop();},
   imageEditing:()=>surfaceTools.isEditing()||uvSelection.isDragging()||uvSelection.isTransforming()||!!propertyDraft,
   getImageState:()=>({pose:{...uvPose},zoomMode:uvZoomMode,channel:$('channel').value}),
-  cameraChanged:()=>{if(workingDeliveryPreferences().framing==='viewport'&&approvedPreviewId&&approvedRenderSettings?.camera&&visibleDeliveryCamera()&&!sameDeliveryCamera(approvedRenderSettings.camera,deliveryViewport().readCamera())){approvedPreviewId=null;approvedRenderSettings=null;renderJobs();}},
+  cameraChanged:delivery.cameraChanged,
   restoreImageState:state=>{if(state.pose)uvPose={...state.pose};if(state.zoomMode)uvZoomMode=state.zoomMode;if(state.channel)setSelectValue($('channel'),state.channel);renderUV();}
 });
 // The native host asks before quitting; no project command or direct disk
