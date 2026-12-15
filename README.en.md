@@ -52,7 +52,7 @@ Press `Ctrl + S` (`⌘ + S` on Mac) to save your local copy. Opening a project c
 - **Model an object.** Start with a cube or import an existing GLB or OBJ file. [Modeling basics](https://avroracl.github.io/arachne/en/model.html)
 - **Paint a custom finish.** Add graphics, scratches and wear to individual parts, then export texture maps. [Material painting](https://avroracl.github.io/arachne/en/materials.html)
 - **Show every angle.** In Animation (动画), choose 创建 360° 转台, press Space to preview the turntable and export a video. [Animation and export](https://avroracl.github.io/arachne/en/workspace.html#s6)
-- **Work with AI.** Connect an assistant that can run commands. Ask it to change a specific layer, then review, refine or undo the edit in the workbench. [Set up an assistant](https://avroracl.github.io/arachne/en/cli.html)
+- **Work with AI.** Connect an assistant that can run commands. Ask it to change a specific layer, then review, refine or undo the edit in the workbench. [Set up an assistant](https://avroracl.github.io/arachne/en/cli.html)　Or use the [built-in agent](docs/agent.en.md) from Window → 智能体 (bring your own OpenAI-compatible endpoint).
 
 ## Installation and updates
 

@@ -2262,7 +2262,7 @@ document.querySelector('.canvas-document-icon').innerHTML=workspaceIcons.image;
 for(const id of ['channel','layer-channel'])enhanceSelectMenu($(id),{menuIcon:channelMenuIcon});
 document.querySelectorAll('select').forEach(enhanceSelectMenu);
 
-areaSystem=setupPaintAreas({film,read:()=>doc,focusMaterial,initial:workArea,restoreActive:preferences.startupArea==='last',legacyCameraProject:restoreWorkbenchSession().projectId,desktopWorkspace,run,api,pngData,importAsset,importProjectMaps,busy:()=>busy,
+areaSystem=setupPaintAreas({film,read:()=>doc,focusMaterial,initial:workArea,restoreActive:preferences.startupArea==='last',legacyCameraProject:restoreWorkbenchSession().projectId,desktopWorkspace,run,api,pngData,importAsset,importProjectMaps,busy:()=>busy,flowQueue:()=>lightRunQueue,
   readStrokeProject:async id=>{
     if(doc?.id!==id)throw Error('请在原工程中恢复笔触');
     await refresh({signal:AbortSignal.timeout(10000)});
@@ -2299,6 +2299,10 @@ areaSystem=setupPaintAreas({film,read:()=>doc,focusMaterial,initial:workArea,res
   getImageState:()=>({pose:{...uvPose},zoomMode:uvZoomMode,channel:$('channel').value}),
   cameraChanged:delivery.cameraChanged,
   restoreImageState:state=>{if(state.pose)uvPose={...state.pose};if(state.zoomMode)uvZoomMode=state.zoomMode;if(state.channel)setSelectValue($('channel'),state.channel);renderUV();}
+});
+$('open-agent')?.addEventListener('click',()=>{
+  const menu=$('open-agent').closest('details');if(menu)menu.open=false;
+  areaSystem?.areas.openEditor('agent',{placement:'sidebar'});
 });
 // The native host asks before quitting; no project command or direct disk
 // access is exposed to it. Active edits and pending writes must finish first.

@@ -3,6 +3,7 @@ import {installedProfileCatalog} from './installed-color-profiles.mjs';
 import {createGeometryQueue} from './geometry-queue.mjs';
 import {importModelProject,updateProjectGlb} from './model-registration.mjs';
 import {cliActivity} from './cli-activity.mjs';
+import {createAgentService} from './agent-service.mjs';
 import {editProjectMesh,stopMeshWorker} from './mesh-edit.mjs';
 import {createPersonalLibrary} from './personal-library-store.mjs';
 import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
@@ -69,6 +70,7 @@ const personalLibrary=createPersonalLibrary({root:path.join(DATA,'personal-libra
 const portArg=process.argv.indexOf('--port');const PORT=portArg<0?8766:Number(process.argv[portArg+1]);
 if(!Number.isInteger(PORT)||PORT<1024||PORT>65535)throw Error('端口无效');
 const local=`http://127.0.0.1:${PORT}`;setBaseUrl(local);
+const agentService=createAgentService({dataDir:DATA,baseUrl:local,buildId:process.env.ARACHNE_BUILD_ID??null});
 // Optional local startup document. Hold only the explicitly selected file
 // open, and never accept a filesystem path from the web client.
 const compositionArg=process.argv.indexOf('--composition');
@@ -234,6 +236,7 @@ const server=http.createServer(async(req,res)=>{
     if(![`127.0.0.1:${PORT}`,`localhost:${PORT}`].includes(req.headers.host)){send(res,403,{error:'仅限本地访问'});return;}
     if(req.headers.origin&&![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'拒绝跨来源访问'});return;}
     const url=new URL(req.url,local);
+    if(url.pathname.startsWith('/api/agent/')){await agentService.handleGlobal(req,res,url,body,send);return;}
     if(url.pathname==='/api/extensions'){await extensions.handle(req,res);return;}
     if(url.pathname.startsWith('/api/plugins/camo/')){
       if(!extensions.enabled('camo'))throw Error('请先启用 Camo Translator');
@@ -446,6 +449,7 @@ const server=http.createServer(async(req,res)=>{
       else send(res,405,{error:'方法不支持'});return;
     }
     const id=parts[2],action=parts[3],operation=parts[4];
+    if(action==='agent'){await agentService.handleProject(req,res,id,parts.slice(4),url,body,send);return;}
     if(action==='composition'){
       if(req.method!=='GET'&&!extensions.enabled('video'))throw Error('请先启用视频剪辑插件，原有合成仍会保留');
       const {compositionFile,saveComposition}=await import('./composition-storage.mjs');
@@ -874,6 +878,7 @@ async function shutdown(code=0){
   if(stopping)return;
   stopping=true;clearInterval(updateTimer);updates.stop?.();
   await startupComposition?.input.close().catch(()=>{});
+  agentService.shutdown();
   server.close();meshMapQueue.close();meshMapShutdown.abort();
   stopLivePaint();stopViewport();stopModelGeometry();stopMeshWorker();
   try{flushAllProjects();}
