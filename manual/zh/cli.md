@@ -236,6 +236,16 @@ PNG 是合成结果。`arachne project save --project PROJECT_ID --output canvas
 
 {{development}}
 
+## 从命令行调用插件
+
+启动本机工作台，打开工程。用 `arachne plugin list --json` 查看插件，`arachne plugin inspect tint --json` 查看批量调色的参数和权限。
+
+1. 用 `arachne plugin install tint.arcplugin` 暂存本地包，在「设置 → 插件与工具」确认。需要本机程序的插件可访问当前账户下的文件和网络，只信任核实过的版本。
+2. 用 `arachne plugin run tint.layers --project ID --json` 查询图层。把实际槽名和图层 ID 写进 `args.json`，例如 `{"slot":"Porcelain","layers":["图层ID"],"color":"#3274b6"}`。
+3. 用 `arachne plugin run tint.apply --project ID --from args.json --preview --json` 核对变化。将 `--preview` 换成 `--if-revision N`，其中 N 是预览返回的修订号。整批修改可一次撤销。
+
+[下载示例源码及查看打包步骤](https://github.com/AvroraCL/arachne/blob/main/docs/extensions.zh-CN.md)
+
 ## 多材质槽绘制与返工
 
 开发版支持在已登记的 GLB 副材质槽上试绘、添加贴花和修改文字。下例中的 `Latch` 换成实际槽名，每条命令前加 `arachne --project PROJECT_ID`。

@@ -236,6 +236,16 @@ The status is `waiting`, `connected`, `busy`, `cancelling` or `disconnected`.
 
 {{development}}
 
+## Run extensions from the CLI
+
+Start the local workbench and open a project. Use `arachne plugin list --json` to discover extensions and `arachne plugin inspect tint --json` to inspect permissions and parameters.
+
+1. Stage a package with `arachne plugin install tint.arcplugin` and approve it in Settings → Extensions. Only trust verified native programs. They can access files and the network as your OS account.
+2. Run `arachne plugin run tint.layers --project ID --json`. Put the actual slot and layer IDs into `args.json`, for example `{"slot":"Porcelain","layers":["LAYER_ID"],"color":"#3274b6"}`.
+3. Run `arachne plugin run tint.apply --project ID --from args.json --preview --json`. Check the proposed changes and replace `--preview` with `--if-revision N` using the returned revision. Undo restores the entire batch.
+
+[Sample code and packaging instructions](https://github.com/AvroraCL/arachne/blob/main/docs/extensions.en.md)
+
 ## Painting and revising multiple material slots
 
 The development build supports trials, decals and editable text on secondary slots of registered GLB projects. Replace `Latch` with your slot name and prefix each command with `arachne --project PROJECT_ID`.

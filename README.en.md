@@ -70,7 +70,7 @@ From 0.1.0, install 0.2.5 manually. From 0.2.0, use Settings → Update Center t
 > [!NOTE]
 > **The rest of this page is for developers and researchers.** If you’re here to create something, you can stop here and follow the [online manual](https://avroracl.github.io/arachne/en/).
 
-[Design environment](#the-design-execution-environment)　[CLI walkthrough](#recolor-the-vase-print-with-the-rust-cli)　[Research](#design-intent-and-collaboration)　[Run from source](#run-from-source)
+[Design environment](#the-design-execution-environment)　[CLI walkthrough](#recolor-the-vase-print-with-the-rust-cli)　[Research](#design-intent-and-collaboration)　[Run from source](#run-from-source)　[Build and install extensions (development)](docs/extensions.en.md)
 
 ### The design execution environment
 

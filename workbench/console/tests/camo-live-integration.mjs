@@ -11,7 +11,8 @@ import {chromium} from 'playwright-core';
 import {createTestRun} from './test-run-directory.mjs';
 
 const {ARACHNE_CAMO_PYTHON:python,ARACHNE_CAMO_CLI:cli,ARACHNE_BROWSER:executablePath}=process.env;
-assert.ok(python&&cli,'Set ARACHNE_CAMO_PYTHON and ARACHNE_CAMO_CLI to absolute paths');
+const checkOnly=process.argv.includes('--check-only');
+assert.ok(python&&(cli||checkOnly),'Set ARACHNE_CAMO_PYTHON and ARACHNE_CAMO_CLI to absolute paths');
 const root=path.resolve(import.meta.dirname,'..'),example=path.resolve(root,'../../examples/camo-translator');
 await using run=await createTestRun('camo-live-');
 const workspace=path.join(run.path,'swatches'),data=path.join(run.path,'workbench');
@@ -70,6 +71,16 @@ try{
   await dialog.locator('[data-check]').click();
   await dialog.locator('[data-publish]').waitFor();
   assert.match(await status.textContent(),/8 张 PNG 已校验/);
+  const exe=path.join(root,process.platform==='win32'?'arachne.exe':'arachne');
+  const run=async(cmd,args)=>{
+    const file=path.join(workspace,'cli-args.json');
+    await fs.writeFile(file,JSON.stringify(args));
+    return JSON.parse((await promisify(execFile)(exe,['--data-dir',data,'--json','--project',imported.id,'plugin','run','camo.'+cmd,'--from',file])).stdout).data;
+  };
+  const checked=await run('check',{project:'Swatches',selection:['Swatch'],full:true,normal:'flip-green',shared:false});
+  assert.ok(checked.check_id&&checked.package);
+  console.log('PASS Camo CLI handoff checked',checked.package);
+  if(!checkOnly){
   const result=page.waitForResponse(r=>r.url().endsWith('/api/plugins/camo/export'));
   await dialog.locator('[data-publish]').click();
   const receipt=await (await result).json();
@@ -79,8 +90,9 @@ try{
   const pixels=await py('-c','from PIL import Image; import sys,json; im=Image.open(sys.argv[1]); print(json.dumps([im.getpixel((x,256))[:3] for x in (128,384)]))',
     path.join(receipt.skin,'swatch_c.dds'));
   assert.deepEqual(JSON.parse(pixels),[[239,68,68],[13,148,136]]);
-  assert.deepEqual(errors,[]);
   console.log('PASS',receipt.files,JSON.parse(pixels));
+  }
+  assert.deepEqual(errors,[]);
 }catch(error){
   if(page)console.error((await page.locator('body').innerText()).slice(-900));
   throw error;

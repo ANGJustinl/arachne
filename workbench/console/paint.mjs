@@ -801,6 +801,11 @@ async function restoreSlotMaps(doc,revision,operation){
   }finally{if(seeds)await fsp.rm(seeds.folder,{recursive:true,force:true});}
 }
 
+// The AEP policy only emits updates to existing layers, never asset imports.
+export async function previewLayerChanges(doc,operations){
+  const registered=doc.source.format==='glb'?await renderSceneObjects(doc):undefined;
+  return applyOperations(structuredClone(doc),operations,registered,{compact:true});
+}
 export async function runPaintCommands(doc,body,{receipt=false,deferred=false}={}){
   if(receipt&&Array.isArray(body.operations)&&body.operations.length===1&&body.operations[0]?.op==='restoreSlotMaps')
     return restoreSlotMaps(doc,body.revision,body.operations[0]);

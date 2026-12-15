@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {unzipSync} from 'three/addons/libs/fflate.module.js';
 import {pack,plan,readReport} from '../public/camo-bridge.mjs';
-import {textureContext,texturePlugins} from '../public/texture-plugins.mjs';
+import {textureContext} from '../public/texture-plugins.mjs';
 import {paintChannels} from '../public/paint-channels.mjs';
 
 const report={vehicle:'swatch_demo',slots:[{name:'Swatch',game_texture:'swatch_c',tiles:[1001,1002]}]};
@@ -19,7 +19,8 @@ const inputs={report,hash:'test'};
 const context=(doc,read=()=>doc)=>textureContext({read,slot:'Swatch',signal:new AbortController().signal});
 test('texture plugins see only copied metadata and declared export operations',async()=>{
   const doc=fixture(),host=context(doc);
-  assert.equal(texturePlugins.find(p=>p.id==='camo').api,host.api);
+  const manifest=JSON.parse((await import('node:fs')).readFileSync(new URL('../extensions/camo/manifest.json',import.meta.url)));
+  assert.equal(manifest.api,host.api);assert.equal(manifest.texture,true);
   assert.equal(host.paint,undefined);
   assert.equal(host.read,undefined);
   host.layout('Swatch').tiles[0].channels.pop();
@@ -99,6 +100,9 @@ if(process.env.ARACHNE_CAMO_SMOKE==='1'||
       <script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/addons/"}}</script>
       <div id="panel"></div><script type="module">
       import {texturePanel} from './texture-panel.mjs';
+      import {connectExtensions} from './extension-center.mjs';
+      document.body.insertAdjacentHTML('beforeend','<div id="window-menu"><div class="paint-menu-content"></div></div><button id="new-composition"></button>');
+      await connectExtensions({changed(){},report:e=>{throw Error(e);}});
       const tiles=[1001,1002].map((number,i)=>({number,color:i?'#0d9488':'#ef4444',
         maps:{metallic:{color:'#141414'},roughness:{color:'#727272'},normal:{color:'#8040ed'}}}));
       const doc={id:'demo',revision:7,source:{material:'Swatch',format:'glb'},
@@ -108,6 +112,8 @@ if(process.env.ARACHNE_CAMO_SMOKE==='1'||
     await page.route('**/*',async route=>{
       const {pathname}=new URL(route.request().url());
       if(pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+      if(pathname==='/api/extensions')return route.fulfill({json:{plugins:[{id:'camo',enabled:true,official:true,
+        manifest:JSON.parse(await readFile(new URL('../extensions/camo/manifest.json',import.meta.url)))}]}});
       if(pathname==='/api/plugins/camo/list')return route.fulfill({json:{enabled:false}});
       if(pathname==='/api/projects/demo')return route.fulfill({json:{revision}});
       let file;

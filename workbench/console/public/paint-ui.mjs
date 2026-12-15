@@ -10,6 +10,7 @@ import {connectDesktopWorkspace} from './paint-desktop-workspace.mjs';
 import {isSelectionAsset} from './uv-selection-region.mjs';
 import {compositionKey} from './text-input.mjs';
 import {connectPaintSettings,policyRevisionKey} from './paint-desktop-settings.mjs';
+import {connectExtensions,activeExtension} from './extension-center.mjs';
 import {compositionWorkspace} from './composition-workspace.mjs';
 import {setupProjectFiles} from './paint-project-files.mjs';
 import {maskEffectLimit} from './paint-mask-effects.mjs';
@@ -960,7 +961,7 @@ function applyDocumentUpdate(nextDoc,{checkCheckpoint=false,imageLayout=false}={
   const changedFilm=!!doc.composition!==!!nextDoc.composition;
   doc=nextDoc;
   void film.sync(doc);
-  if(changedFilm)areaSystem?.areas.useComposition(!!doc.composition);
+  if(changedFilm)areaSystem?.areas.useComposition(!!doc.composition&&activeExtension('video'));
   if(changed){
     const active=layer(),parent=active&&layerParent(active);
     const retained=doc.paint.layers.filter(item=>selection.has(item.id)&&(!active||layerParent(item)===parent)).map(item=>item.id);
@@ -1121,7 +1122,9 @@ async function load(id,{initialLayer,restoring=false,filmAssets}={}){
   updateProjectUrl();
   await film.sync(doc,filmAssets);
   areaSystem?.areas.useComposition(film.active);
-  if(doc.composition)areaSystem?.areas.switchWorkspace('animation',{loading:true});
+  if(film.active)areaSystem?.areas.switchWorkspace('animation',{loading:true});
+  if(doc.composition&&!activeExtension('video'))$('extension-notice').hidden=false;
+  else $('extension-notice').hidden=true;
   rememberWorkbenchSession();
   setSelectValue($('source'),'live');surfaceTools.setMode('orbit');
   render();
@@ -1173,6 +1176,7 @@ const film=compositionWorkspace({areas:()=>areaSystem.areas,report:message=>$('s
   }
 });
 async function importFilm(data){
+  if(!activeExtension('video'))throw Error('请在设置中启用视频剪辑插件，原文件保持不变');
   const {project,assets}=data;
   let target;
   if(project.profile==='interlace'){
@@ -2469,6 +2473,23 @@ taskMonitor=setupTaskMonitor({project:()=>doc,jobs:()=>jobs,busy:()=>busy,canOpe
   }
 });
 const rememberedWorkbench=restoreWorkbenchSession();
+await connectExtensions({read:()=>doc,refresh,report:message=>$('status').textContent=message,
+  changed(){
+    if(!doc?.composition)return;
+    const enabled=activeExtension('video');
+    $('extension-notice').hidden=enabled;
+    if(!enabled&&film.active){
+      void film.sync(null);
+      areaSystem?.areas.useComposition(false);
+    }else if(enabled&&!film.active&&!film.editingScene){
+      void film.sync(doc).then(()=>areaSystem?.areas.useComposition(film.active));
+    }
+  }
+});
+$('extension-notice').onclick=()=>{
+  $('settings-tab-plugins').click();
+  $('open-settings').click();
+};
 const launchParams=new URLSearchParams(location.search);
 const startWithTemplate=!studio.resume&&!studio.welcome&&!launchParams.size;
 setupLanguage();

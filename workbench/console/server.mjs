@@ -226,17 +226,22 @@ async function verifyExportPreview(res,doc,previewId){
   }finally{res.off('close',disconnect);}
 }
 const updates=await installedUpdates(DATA);
+const {extensionService}=await import('./extension-service.mjs');
+const extensions=await extensionService({root:ROOT,data:DATA,origin:local,read,revision:currentProjectRevision,body,send,
+  notify:(req,id,input,result,primary)=>notifyCli(req,id,'commands',input,result,primary)});
 const server=http.createServer(async(req,res)=>{
   try{
     if(![`127.0.0.1:${PORT}`,`localhost:${PORT}`].includes(req.headers.host)){send(res,403,{error:'仅限本地访问'});return;}
     if(req.headers.origin&&![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'拒绝跨来源访问'});return;}
     const url=new URL(req.url,local);
+    if(url.pathname==='/api/extensions'){await extensions.handle(req,res);return;}
     if(url.pathname.startsWith('/api/plugins/camo/')){
+      if(!extensions.enabled('camo'))throw Error('请先启用 Camo Translator');
       if(req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host){
         send(res,403,{error:'请从当前工作台打开 Camo Translator'});return;
       }
       const {camoRequest}=await import('./camo-service.mjs');
-      send(res,200,await camoRequest(req,url,body,currentProjectRevision));return;
+      send(res,200,await camoRequest(req,url,body,currentProjectRevision,extensions.camoAdapter));return;
     }
     if(req.method==='GET'&&url.pathname==='/api/startup-composition'){
       if(!startupComposition||req.headers['x-arachne-composition']!=='1'){
@@ -366,6 +371,11 @@ const server=http.createServer(async(req,res)=>{
       }
       const name=url.pathname==='/'?'index.html':url.pathname.slice(1);
       if(!/^[\w.-]+$/.test(name)){send(res,404,{error:'页面不存在'});return;}
+      const pluginAsset=await extensions.moduleFile(name);
+      if(pluginAsset){
+        res.writeHead(200,{'Content-Type':mime(name),'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        res.end(pluginAsset);return;
+      }
       file(res,path.join(ROOT,'public',name));return;
     }
     if(parts[1]==='color-profiles'&&req.method==='GET'){
@@ -437,6 +447,7 @@ const server=http.createServer(async(req,res)=>{
     }
     const id=parts[2],action=parts[3],operation=parts[4];
     if(action==='composition'){
+      if(req.method!=='GET'&&!extensions.enabled('video'))throw Error('请先启用视频剪辑插件，原有合成仍会保留');
       const {compositionFile,saveComposition}=await import('./composition-storage.mjs');
       if(req.method==='GET'&&parts.length===5){
         file(res,compositionFile(id,operation));return;

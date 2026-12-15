@@ -1,4 +1,5 @@
 //! Shell entry point. Ownership and project transactions are shared with the GUI.
+mod plugin;
 mod animation_cli;
 mod composition_cli;
 mod archive_parts;
@@ -61,6 +62,8 @@ const ROOT_HELP: &str = r##"Arachne · 离线涂装速查（UV 左上原点，�
   image export --project ID --output canvas.png
   export glb --project ID --size 2048 --output model.glb  贴图上限 512、1024、2048、4096
   ui guide --json  读取 AI 教学模式说明和示例。ui connect --project ID --json 获取一次性协作链接
+  plugin list | inspect ID | install SOURCE | enable ID | disable ID | update ID | rollback ID | remove ID
+  plugin run ID.COMMAND --project ID --from args.json [--preview] [--if-revision N]
   composition --project ID [--shots shots.json --if-revision N] --json  读取视频序列或替换三维镜头
   animation --project ID [--frame 24 | --from clip.json] --json
   material layers --slot Shell --project ID --kind text --fields id,color,bounds,content,editable --brief
@@ -102,6 +105,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// AEP 插件管理与命令调用
+    #[command(subcommand)]
+    Plugin(plugin::Plugin),
     /// 从试绘到验收的离线操作指南
     Guide,
     /// 读取、采样或替换工程动画（需启动工作台）
@@ -438,6 +444,7 @@ fn run(cli: Cli) -> Result<Value, Error> {
     let project = cli.project.as_deref();
     let mut filter = None;
     let request = match cli.command {
+        Command::Plugin(p) => return plugin::run(project, configured, p).map_err(scene_error),
         Command::Guide => return Ok(json!({"guide":ROOT_HELP})),
         Command::Check(c) => return check::run(project, configured, c).map_err(scene_error),
         Command::View(c) => return coatings::view(project, configured, c).map_err(scene_error),
@@ -901,6 +908,7 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let plugin_output = matches!(&cli.command, Command::Plugin(_));
     let checking = matches!(&cli.command, Command::Check(_) | Command::Draw(_) | Command::Ui(_));
     let projected = matches!(&cli.command, Command::Material(Material::Layers{query,..}|Material::Inspect{query,..}) if !query.fields.is_empty());
     let preference = output_preference(&cli);
@@ -913,7 +921,7 @@ fn main() -> ExitCode {
             } else {
                 value
             };
-            output(&value, json_output || projected || checking);
+            output(&value, json_output || projected || checking || plugin_output);
             if checking && value["passed"] == false {
                 ExitCode::from(6)
             } else {

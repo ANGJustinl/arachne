@@ -1,12 +1,11 @@
-import {studio} from './studio-runtime.mjs';
-// Trusted, source-registered plugins. Never load a module named by an imported project.
+import {activeExtension,textureContributions} from './extension-center.mjs';
+// Only the host catalog can provide module entry points. Third-party panels
+// are mounted by the extension center, never imported into the workbench.
 import {textureLayout,tileMap} from './texture-layout.mjs';
 import {paintChannels} from './paint-channels.mjs';
 import {tilePng,downloadTexture} from './texture-output.mjs';
 
-export const texturePlugins=[
-  {id:'camo',label:'Camo Translator',api:1,load:()=>import('./camo-bridge.mjs')}
-];
+export function texturePlugins(){return textureContributions();}
 
 // Only expose stable identifiers and channel metadata. Keep the document and its
 // writable layer stacks in the host, including the primary (unfocused) material.
@@ -46,7 +45,19 @@ export function textureContext({read,slot,run,signal}){
   return Object.freeze({api:1,id,revision,slot,names,layout,png,current,verify,run,signal,download:downloadTexture});
 }
 
-export function mountTexturePlugins(body,host,plugins=texturePlugins){
+export function mountTexturePlugins(body,host,plugins){
+  const section=document.createElement('div');body.append(section);
+  let stop;
+  function mount(){
+    stop?.();section.replaceChildren();
+    stop=mountEntries(section,host,plugins??texturePlugins());
+  }
+  mount();window.addEventListener('arachne-extensions',mount);
+  const cancel=()=>stop?.();
+  cancel.dispose=()=>{window.removeEventListener('arachne-extensions',mount);cancel();};
+  return cancel;
+}
+function mountEntries(body,host,plugins){
   const ids=new Set();
   let opening=false,active;
   for(const plugin of plugins){
@@ -57,7 +68,7 @@ export function mountTexturePlugins(body,host,plugins=texturePlugins){
     line.className='texture-line';button.type='button';button.textContent=plugin.label;
     button.dataset.flow='texture.'+plugin.id;line.append(button);body.append(line);
     button.onclick=async()=>{
-      if(plugin.id==='camo'&&!studio.camo||opening||host.busy()||!host.read())return;
+      if(document.documentElement.hasAttribute('data-aep')&&!activeExtension(plugin.id)||opening||host.busy()||!host.read())return;
       opening=true;
       active?.abort();
       active=new AbortController();

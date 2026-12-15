@@ -167,5 +167,5 @@ export function texturePanel(root,project,bridge){
     status.textContent='已清理预览缓存';
   });
   return {sync,isEditing:brush.isEditing,flush:brush.flush,setVisible(value){if(!value)brush.disarm();},
-    dispose(){dead=true;closePlugin();brush.disarm();abort?.abort();}};
+    dispose(){dead=true;closePlugin.dispose();brush.disarm();abort?.abort();}};
 }
