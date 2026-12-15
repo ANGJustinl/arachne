@@ -1,3 +1,4 @@
+import {loftControls} from './loft-controls.mjs';
 import {studio} from './studio-runtime.mjs';
 import {enhanceSelectMenu} from './paint-select.mjs';
 import {modelTemplates} from './model-templates.mjs';
@@ -10,7 +11,7 @@ export const objectEditLabels={
   flipNormals:'翻转法线',normalsOutside:'重新计算外侧',normalsInside:'重新计算内侧',
   triangulateFaces:'面三角化',joinTriangles:'三角面转四边面',markSeam:'标记缝合边',clearSeam:'清除缝合边'
 };
-export const meshLabels={...objectEditLabels,deleteObjects:'删除物体',deleteElements:'删除网格元素',addPrimitive:'添加网格',extrude:'挤出面区域',inset:'内插面',bevel:'边倒角',loop:'环切并滑移',mirror:'镜像',array:'线性阵列',difference:'布尔差集',union:'布尔并集',intersection:'布尔交集',retopology:'重拓扑',voxel:'体素重构副本',subdivide:'细分曲面',weightedNormals:'面积加权法线',setNormals:'设置面角法线',dynamic:'动态拓扑雕刻',weld:'按距离合并'};
+export const meshLabels={...objectEditLabels,deleteObjects:'删除物体',deleteElements:'删除网格元素',addPrimitive:'添加网格',extrude:'挤出面区域',inset:'内插面',bevel:'边倒角',loop:'环切并滑移',mirror:'镜像',array:'线性阵列',difference:'布尔差集',union:'布尔并集',intersection:'布尔交集',retopology:'重拓扑',loft:'曲线放样',voxel:'体素重构副本',subdivide:'细分曲面',weightedNormals:'面积加权法线',setNormals:'设置面角法线',dynamic:'动态拓扑雕刻',weld:'按距离合并'};
 
 export function createMeshOperationDialog({request,preview,focus}){
   const dialog=document.createElement('dialog');dialog.className='paint-form-dialog mesh-smoothing-dialog';
@@ -36,7 +37,7 @@ export function createMeshOperationDialog({request,preview,focus}){
   }
   function controls(op){
     source=op;fields={};
-    content.querySelectorAll('label:not([data-history])').forEach(el=>el.remove());
+    content.querySelectorAll('label:not([data-history]),[data-loft]').forEach(el=>el.remove());
     const creation=op?.type==='addPrimitive';
     form.elements.preview.hidden=form.querySelector('[type=submit]').hidden=!op;
     if(!op)return;
@@ -49,6 +50,14 @@ export function createMeshOperationDialog({request,preview,focus}){
     const {type}=op;
     // UI axes follow Blender's Z-up frame. The project file uses glTF Y-up.
     const axis={X:'X',Y:'Z',Z:'Y'}[op.axis]??'X';
+    if(type==='loft'){
+      fields.sections=loftControls(content,op);
+      numeric('count','每段采样',op.count??8,1,1,48);
+      numeric('segments','截面段数',op.segments??16,1,3,128);
+      numeric('twist','扭转角度',op.twist??0,'any',-3600,3600);
+      const cap=document.createElement('input');cap.type='checkbox';cap.checked=op.cap!==false;
+      field('cap','封闭两端',cap);
+    }
     if(type==='subdivide'){
       numeric('count','细分级别',op.count??1,1,1,3);
       if(op.edge)numeric('crease','选中边折痕',op.factor??1,'any',0,1);
@@ -114,6 +123,7 @@ export function createMeshOperationDialog({request,preview,focus}){
     if(fields.centroid)op.centroid=fields.centroid.checked;
     if(fields.sharpEdges)op.sharpEdges=fields.sharpEdges.checked;
     if(fields.useUnselected)op.useUnselected=fields.useUnselected.checked;
+    if(fields.sections)Object.assign(op,{sections:fields.sections(),twist:fields.twist.valueAsNumber,cap:fields.cap.checked});
     if(fields.crease)op.factor=fields.crease.valueAsNumber;
     if(fields.nx)op.axis=[fields.nx.valueAsNumber,fields.nz.valueAsNumber,-fields.ny.valueAsNumber];
     if(fields.factor)op.factor=fields.factor.valueAsNumber/100;

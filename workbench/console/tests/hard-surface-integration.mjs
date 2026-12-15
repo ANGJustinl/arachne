@@ -84,6 +84,25 @@ try{
   const read=async()=>await (await fetch(origin+route)).json();
   browser=await chromium.launch({executablePath:process.env.ARACHNE_BROWSER,args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
   await verifyAddMesh(await create());
+  const curveProject=await create(),curvePage=await browser.newPage({viewport:{width:1500,height:950}});
+  try{
+    await curvePage.goto(origin+'/paint.html?project='+curveProject.id);
+    const canvas=curvePage.locator('.editor-viewport[data-state=ready] canvas').first();
+    await canvas.press('Shift+a');
+    await curvePage.getByRole('menuitem',{name:'曲线放样…'}).click();
+    const dialog=curvePage.locator('dialog.mesh-smoothing-dialog[open]');
+    await dialog.getByRole('button',{name:'添加截面'}).click();
+    await dialog.getByRole('button',{name:'预览',exact:true}).click();
+    await dialog.getByRole('alert').filter({hasText:'386 个面'}).waitFor();
+    await dialog.getByRole('button',{name:'应用',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    await canvas.press('F9');
+    await dialog.locator('.loft-grid input').nth(19).waitFor();
+    await dialog.getByLabel('截面段数').fill('12');
+    await dialog.getByRole('button',{name:'预览',exact:true}).click();
+    await dialog.getByRole('alert').filter({hasText:'290 个面'}).waitFor();
+    console.log('PASS 曲线放样新增截面、登记后 F9 回改和重新预览');
+  }finally{await curvePage.close();}
   await verifyMeshDeletion(browser,origin,post,until,cli,data);
   const page=await browser.newPage({viewport:{width:1500,height:950}});page.setDefaultTimeout(45000);
   const seamPage=await browser.newPage({viewport:{width:1500,height:950}});

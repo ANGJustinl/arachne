@@ -409,6 +409,8 @@ export function registerAreaEditors(registry,bridge){
           enabled:canAddPrimitive()&&!bridge.busy(),
           run:()=>addPrimitive(shape)
         }))},
+        {label:'曲线放样…',icon:'object',enabled:canAddPrimitive()&&!bridge.busy()&&mode==='object',
+          run:()=>openMesh({type:'loft',position:project.document.paint.sceneCursor??[0,0,0]})},
         {label:'灯光',icon:'lightSun',children:[
           ...blenderLightTemplates.map(spec=>({
             label:spec.label,icon:spec.icon,enabled:canAddLight,
@@ -648,7 +650,7 @@ export function registerAreaEditors(registry,bridge){
         });
       }catch(e){ctx.error(e);}finally{creatingMesh=false;}
     });
-    retopoBar.append(button('结束条带',()=>retopo?.finish()),cut,button('撤销一步',()=>retopo?.undo()),commitRetopo);
+    retopoBar.append(button('结束条带',()=>retopo?.finish()),cut,button('贴面松弛',()=>retopo?.relax()),button('X 镜像',()=>retopo?.mirror()),button('撤销一步',()=>retopo?.undo()),commitRetopo);
     retopoBar.hidden=true;toolbar.insertBefore(retopoBar,component);
     const sculptBar=el('div','character-sculpt-bar');
     const sculptOptions={tool:0,radius:55,strength:.55,symmetry:true,clip:true};

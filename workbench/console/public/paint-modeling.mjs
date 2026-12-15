@@ -1839,7 +1839,8 @@ export function createPaintModeling(report, project = {}) {
         const sameSlot=m=>m.userData.original.userData.viewportOriginalMaterials?.some(mat=>(mat.userData.sourceMaterial||mat.name)===materialName);
         const byIndex=sources.find(m=>Number(m.userData.original.userData.modelingPrimitive?.split(':')[1])===primitive);
         const mesh=(byIndex&&sameSlot(byIndex)?byIndex:sources.find(sameSlot))??byIndex??sources[0];
-        if(!mesh)continue;
+        const generated=!mesh&&op.type==='loft'&&op.node==null;
+        if(!mesh&&!generated)continue;
         const decode=(value,Type)=>encoding==='indexed32'
           ?new Type((Uint8Array.fromBase64?Uint8Array.fromBase64(value):Uint8Array.from(atob(value),c=>c.charCodeAt(0))).buffer):Type.from(value);
         const geometry=new THREE.BufferGeometry();
@@ -1848,9 +1849,13 @@ export function createPaintModeling(report, project = {}) {
         geometry.setAttribute('normal',new THREE.BufferAttribute(decode(normals,Float32Array),3));
         const index=indices?decode(indices,Uint32Array):null;
         if(index)geometry.setIndex(new THREE.BufferAttribute(index,1));
-        const lit=mesh.userData.original.userData.viewportOriginalMaterials;
-        const paintMaterial=lit?.find(mat=>(mat.userData.sourceMaterial||mat.name)===materialName)??lit?.[0]??mesh.material;
+        const lit=mesh?.userData.original.userData.viewportOriginalMaterials;
+        const paintMaterial=generated?new THREE.MeshNormalMaterial({side:THREE.DoubleSide}):lit?.find(mat=>(mat.userData.sourceMaterial||mat.name)===materialName)??lit?.[0]??mesh.material;
         const ghost=new THREE.Mesh(geometry,paintMaterial);
+        if(generated){
+          ghost.userData.meshPaintPreview=true;ghost.userData.generatedPreview=true;
+          root.add(ghost);ghosts.push(ghost);continue;
+        }
         ghost.layers.mask=mesh.layers.mask;
         ghost.userData.meshPaintPreview=true;
         if(Array.isArray(mesh.material))geometry.addGroup(0,index?.length??geometry.attributes.position.count,0);
@@ -1872,7 +1877,7 @@ export function createPaintModeling(report, project = {}) {
       if(!op.disabled&&['difference','union','intersection'].includes(op.type))for(const m of meshes)if(ownerOf(m)?.userData.modelingId===op.cutter)hidden.set(m,m.visible);
       for(const m of hidden.keys())m.visible=false;
       context.request();
-      return ()=>{for(const ghost of ghosts){ghost.removeFromParent();for(const line of ghost.children){line.geometry.dispose();line.material.dispose();}ghost.geometry.dispose();}
+      return ()=>{for(const ghost of ghosts){ghost.removeFromParent();if(ghost.userData.generatedPreview)ghost.material.dispose();for(const line of ghost.children){line.geometry.dispose();line.material.dispose();}ghost.geometry.dispose();}
         for(const [m,v] of hidden)m.visible=v;context?.request();};
     },
     syncDocument(){if(active&&!gesture&&!saving&&readDraft()){error='已同步工程建模修改';replay();}},

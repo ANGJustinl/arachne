@@ -319,3 +319,15 @@ test('多材质网格整壳细分并继承缝合边',async()=>{
   assert.ok(pieces.every(p=>p.seams.length>=4));
   assert.equal(boundary([...combinePrimitives(pieces).faces.values()]).length,0);
 });
+
+test('曲线放样按控制截面生成独立网格，支持扭转、开口和 F9 回改',async()=>{
+  const op={type:'loft',sections:[[0,0,0,100,80],[0,0,400,80,60],[220,0,700,50,50]],twist:30,count:8,
+    segments:16,cap:true,position:[0,0,0]};
+  const result=await evaluateMesh(cube(),{operation:op});
+  const mesh=loadPart(unpack(result.bytes),1);
+  assert.equal(mesh.faces.size,258);assert.ok(volume(mesh)>0);
+  assert.equal(boundary([...mesh.faces.values()]).length,0);
+  const next=await evaluateMesh(result.bytes,{operation:{...op,cap:false,node:1},index:0});
+  assert.equal(boundary([...loadPart(unpack(next.bytes),1).faces.values()]).length,32);
+  await assert.rejects(evaluateMesh(cube(),{operation:{...op,sections:[]}}));
+});

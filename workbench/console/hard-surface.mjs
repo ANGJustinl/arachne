@@ -1,3 +1,4 @@
+import {loftMesh} from './mesh-loft.mjs';
 import {surfaceGeometry,editNormals,refineStroke,subdivideSlots} from './mesh-refinement.mjs';
 import {appendRetopology,appendGenerated} from './mesh-retopology.mjs';
 import {Matrix3,Matrix4,Vector3} from 'three';
@@ -53,6 +54,19 @@ function changeSteps(previous,request,nextNode){
   }
   if(['deleteObjects','deleteElements'].includes(operation?.type)){
     steps.push(deletionStep(request,nextNode));
+    return steps;
+  }
+  if(operation?.type==='loft'){
+    const {sections,segments,count,twist,cap,position}=operation;
+    const op={type:'loft',node:nextNode,sections,segments,count,twist,cap:cap===true,position};
+    if(index==null)steps.push(op);
+    else{
+      const old=steps[index];
+      if(!Number.isInteger(index)||old?.type!=='loft'||old.node!==operation.node)throw Error('放样记录已变化');
+      if(steps.slice(index+1).some(s=>s.node===old.node||s.nodes?.includes(old.node)||s.targets?.some(t=>t.node===old.node)||s.cutter===old.node))
+        throw Error('请先撤销依赖此放样的网格操作');
+      steps[index]={...op,node:old.node,position:old.position};
+    }
     return steps;
   }
   if(operation?.type==='retopology'){
@@ -241,7 +255,7 @@ export async function evaluateMesh(bytes,request,bakedBytes){
   const frames=previous?.frames??[],changed=new Map(),hidden=new Set();
   if(request.index!=null){
     const old=previous?.steps[request.index];
-    if(old&&(old.type==='addPrimitive'||modifiers.includes(old.type))&&
+    if(old&&(old.type==='addPrimitive'||old.type==='loft'||modifiers.includes(old.type))&&
        (bakedBytes||frames.some(f=>f.at>Math.min(request.index,request.index+(request.move??0))&&f.changes.some(c=>c.node===old.node))))
       throw Error('修改器之后已有变换或 UV 编辑，请先撤销相关操作');
   }
@@ -369,6 +383,13 @@ export async function evaluateMesh(bytes,request,bakedBytes){
         selection=result.selection;
         if(!uvEdit&&request.index==null){copies=result.copies;materialCopies=result.materialCopies;}
       }
+      continue;
+    }
+    if(op.type==='loft'){
+      const mesh=loftMesh(op);
+      indexSelection(mesh);
+      op.nodeName=appendGenerated(doc,op.node,changed,'曲线放样 '+op.node,mesh);
+      if(step===steps.length-1)selection={node:op.node,object:true};
       continue;
     }
     if(op.type==='retopology'){
