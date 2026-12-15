@@ -3,7 +3,6 @@ import {installedProfileCatalog} from './installed-color-profiles.mjs';
 import {createGeometryQueue} from './geometry-queue.mjs';
 import {importModelProject,updateProjectGlb} from './model-registration.mjs';
 import {cliActivity} from './cli-activity.mjs';
-import {createAgentService} from './agent-service.mjs';
 import {editProjectMesh,stopMeshWorker} from './mesh-edit.mjs';
 import {createPersonalLibrary} from './personal-library-store.mjs';
 import {APP_VERSION,PACKAGE_VERSION} from './public/app-version.mjs';
@@ -70,7 +69,22 @@ const personalLibrary=createPersonalLibrary({root:path.join(DATA,'personal-libra
 const portArg=process.argv.indexOf('--port');const PORT=portArg<0?8766:Number(process.argv[portArg+1]);
 if(!Number.isInteger(PORT)||PORT<1024||PORT>65535)throw Error('端口无效');
 const local=`http://127.0.0.1:${PORT}`;setBaseUrl(local);
-const agentService=createAgentService({dataDir:DATA,baseUrl:local,buildId:process.env.ARACHNE_BUILD_ID??null});
+let agentService;
+const agent={
+  status(id){return {running:!!agentService,task:agentService?.tasks(id).at(-1)?.status??null};},
+  stop(){agentService?.shutdown();agentService=null;},
+  async handle(req,res,url,id,sub){
+    if(extensions.enabled('agent')){
+      const {createAgentService}=await import('./agent-service.mjs');
+      if(extensions.enabled('agent')){
+        agentService??=createAgentService({dataDir:DATA,baseUrl:local,buildId:process.env.ARACHNE_BUILD_ID??null});
+        if(id)return agentService.handleProject(req,res,id,sub,url,body,send);
+        return agentService.handleGlobal(req,res,url,body,send);
+      }
+    }
+    send(res,403,{error:'请在设置的插件与工具中启用智能体'});
+  }
+};
 // Optional local startup document. Hold only the explicitly selected file
 // open, and never accept a filesystem path from the web client.
 const compositionArg=process.argv.indexOf('--composition');
@@ -229,14 +243,14 @@ async function verifyExportPreview(res,doc,previewId){
 }
 const updates=await installedUpdates(DATA);
 const {extensionService}=await import('./extension-service.mjs');
-const extensions=await extensionService({root:ROOT,data:DATA,origin:local,read,revision:currentProjectRevision,body,send,
+const extensions=await extensionService({agent,root:ROOT,data:DATA,origin:local,read,revision:currentProjectRevision,body,send,
   notify:(req,id,input,result,primary)=>notifyCli(req,id,'commands',input,result,primary)});
 const server=http.createServer(async(req,res)=>{
   try{
     if(![`127.0.0.1:${PORT}`,`localhost:${PORT}`].includes(req.headers.host)){send(res,403,{error:'仅限本地访问'});return;}
     if(req.headers.origin&&![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'拒绝跨来源访问'});return;}
     const url=new URL(req.url,local);
-    if(url.pathname.startsWith('/api/agent/')){await agentService.handleGlobal(req,res,url,body,send);return;}
+    if(url.pathname.startsWith('/api/agent/')){await agent.handle(req,res,url);return;}
     if(url.pathname==='/api/extensions'){await extensions.handle(req,res);return;}
     if(url.pathname.startsWith('/api/plugins/camo/')){
       if(!extensions.enabled('camo'))throw Error('请先启用 Camo Translator');
@@ -449,7 +463,7 @@ const server=http.createServer(async(req,res)=>{
       else send(res,405,{error:'方法不支持'});return;
     }
     const id=parts[2],action=parts[3],operation=parts[4];
-    if(action==='agent'){await agentService.handleProject(req,res,id,parts.slice(4),url,body,send);return;}
+    if(action==='agent'){await agent.handle(req,res,url,id,parts.slice(4));return;}
     if(action==='composition'){
       if(req.method!=='GET'&&!extensions.enabled('video'))throw Error('请先启用视频剪辑插件，原有合成仍会保留');
       const {compositionFile,saveComposition}=await import('./composition-storage.mjs');
@@ -472,6 +486,10 @@ const server=http.createServer(async(req,res)=>{
     if(req.method==='POST'&&action==='part-edit'&&parts.length===4){
       const request=await body(req);
       const doc=read(id);
+      if(request.ifRevision!==undefined&&request.ifRevision!==doc.revision){
+        send(res,409,{error:'工程修订已变化'});return;
+      }
+      delete request.ifRevision;
       send(res,200,await editRegisteredParts(doc,request,result=>
         notifyCli(req,id,'part',{...request,revision:doc.revision},result)));return;
     }
@@ -878,7 +896,7 @@ async function shutdown(code=0){
   if(stopping)return;
   stopping=true;clearInterval(updateTimer);updates.stop?.();
   await startupComposition?.input.close().catch(()=>{});
-  agentService.shutdown();
+  agent.stop();
   server.close();meshMapQueue.close();meshMapShutdown.abort();
   stopLivePaint();stopViewport();stopModelGeometry();stopMeshWorker();
   try{flushAllProjects();}

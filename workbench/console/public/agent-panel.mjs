@@ -7,7 +7,7 @@ const EVENT_TYPES = [
   'task.created', 'task.stage', 'chat.message', 'assistant.delta',
   'tool.started', 'tool.finished', 'approval.requested', 'approval.resolved',
   'task.checkpoint', 'task.finished', 'task.failed', 'task.cancelled',
-  'task.rolled_back', 'executor.request', 'error',
+  'task.rolled_back', 'executor.request', 'executor.cancel', 'error',
 ];
 
 const STATUS_TEXT = {
@@ -206,6 +206,9 @@ export function createAgentEditor(ctx, bridge) {
   actionBar.after(executorBanner);
 
   let projectId = project.document?.id ?? null;
+  const panelId = crypto.randomUUID();
+  let activeRequest = null;
+  let disposed = false;
   let source = null;
   let selectedTaskId = null;
   let lastSeq = 0;
@@ -267,7 +270,11 @@ export function createAgentEditor(ctx, bridge) {
     seenSeq.add(event.seq);
     lastSeq = Math.max(lastSeq, event.seq);
     if (!silent) {
-      if (event.type === 'executor.request') {
+      if (event.type === 'executor.cancel') {
+      if (event.payload.requestId === activeRequest) executorController?.abort(Error('任务已停止'));
+      return;
+    }
+    if (event.type === 'executor.request') {
         void handleExecutorRequest(event);
         return;
       }
@@ -352,6 +359,7 @@ export function createAgentEditor(ctx, bridge) {
         if (payload.revision !== undefined) model.items.push({kind: 'system', text: `任务检查点 · r${payload.revision}`});
         break;
       case 'task.rolled_back':
+        if (payload.ok) model.rolledBack = true;
         model.items.push({kind: 'system', text: payload.ok ? `已回滚 ${payload.undoneSteps ?? 0} 步` : `回滚失败：${payload.error || '未知错误'}`});
         break;
       case 'task.finished':
@@ -468,7 +476,8 @@ export function createAgentEditor(ctx, bridge) {
     }
     approvalCard.hidden = false;
     approvalCard.dataset.approvalId = approval.approvalId;
-    approvalTitle.textContent = `需要审批 · ${approval.tool}（${approval.risk === 'read' ? '只读' : '修改'}）`;
+    const scope = approval.revision == null ? '只读' : '修改 r' + approval.revision;
+    approvalTitle.textContent = '需要审批　' + approval.tool + '（' + scope + '）';
     approvalArgs.textContent = JSON.stringify(approval.arguments ?? {}, null, 2);
     approveButton.disabled = false;
     rejectButton.disabled = false;
@@ -484,7 +493,7 @@ export function createAgentEditor(ctx, bridge) {
     pauseButton.disabled = !active || status === 'paused' || status === 'waiting_approval';
     resumeButton.disabled = status !== 'paused';
     stopButton.disabled = !active;
-    rollbackButton.disabled = !taskId || active;
+    rollbackButton.disabled = !model?.checkpoint || active || !!model.rolledBack;
     const doc = project.document;
     const meta = taskId ? tasksMeta.get(taskId) : null;
     const step = model?.step || meta?.step || 0;
@@ -528,6 +537,7 @@ export function createAgentEditor(ctx, bridge) {
   }
 
   async function loadState() {
+    const id = projectId;
     if (!projectId) {
       source?.close?.();
       source = null;
@@ -537,6 +547,7 @@ export function createAgentEditor(ctx, bridge) {
     }
     try {
       const data = await api('/api/projects/' + encodeURIComponent(projectId) + '/agent/state');
+      if (disposed || projectId !== id) return;
       loaded = true;
       if (data.config) localNotice.textContent = data.config.provider === 'demo' ? '离线演示（只读）' : (data.config.model ? '模型：' + data.config.model : '未配置模型');
       for (const event of data.events || []) applyEvent(event, {silent: true});
@@ -564,6 +575,7 @@ export function createAgentEditor(ctx, bridge) {
       connectEvents();
       render();
     } catch (error) {
+      if (disposed || projectId !== id) return;
       showNotice('无法读取智能体状态：' + error.message, 'error');
       connectEvents();
       render();
@@ -580,7 +592,7 @@ export function createAgentEditor(ctx, bridge) {
   function connectEvents() {
     closeEvents();
     if (!projectId) return;
-    const target = new EventSource('/api/projects/' + encodeURIComponent(projectId) + '/agent/events?since=' + lastSeq);
+    const target = new EventSource('/api/projects/' + encodeURIComponent(projectId) + '/agent/events?panelId=' + panelId + '&since=' + lastSeq);
     source = target;
     const receive = message => {
       if (source !== target) return;
@@ -597,12 +609,18 @@ export function createAgentEditor(ctx, bridge) {
       if (source === target) statusBadge.title = '已连接本机智能体事件流';
     };
     target.onerror = () => {
-      if (source === target) statusBadge.title = '事件流已断开，正在重连…';
+      if (source !== target) return;
+      executorController?.abort(Error('连接已断开'));
+      statusBadge.title = '事件流已断开，正在重连…';
     };
   }
 
   function receiveEvent(event) {
     if (!event || typeof event.seq !== 'number' || seenSeq.has(event.seq)) return;
+    if (event.type === 'executor.cancel') {
+      if (event.payload.requestId === activeRequest) executorController?.abort(Error('任务已停止'));
+      return;
+    }
     if (event.type === 'executor.request') {
       seenSeq.add(event.seq);
       lastSeq = Math.max(lastSeq, event.seq);
@@ -622,12 +640,13 @@ export function createAgentEditor(ctx, bridge) {
     const requestId = payload.requestId;
     const tool = payload.tool;
     const args = payload.arguments && typeof payload.arguments === 'object' ? payload.arguments : {};
+    const ownerProject = projectId;
     const reply = async result => {
       try {
-        await fetch('/api/projects/' + encodeURIComponent(projectId) + '/agent/tool-result', {
+        await fetch('/api/projects/' + encodeURIComponent(ownerProject) + '/agent/tool-result', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({requestId, result}),
+          body: JSON.stringify({requestId, panelId, result}),
         });
       } catch {
         // The service expires abandoned executor requests.
@@ -676,6 +695,7 @@ export function createAgentEditor(ctx, bridge) {
         return;
       }
       const controller = new AbortController();
+      activeRequest = requestId;
       executorController = controller;
       const onKey = keyEvent => {
         if (keyEvent.key !== 'Escape') return;
@@ -701,6 +721,7 @@ export function createAgentEditor(ctx, bridge) {
         await reply({passed: false, error: error.message || String(error)});
       } finally {
         window.removeEventListener('keydown', onKey, true);
+        activeRequest = null;
         executorController = null;
         setExecutorBanner('');
       }
@@ -719,7 +740,7 @@ export function createAgentEditor(ctx, bridge) {
     try {
       const result = await api('/api/projects/' + encodeURIComponent(projectId) + '/agent/chat', {
         method: 'POST',
-        body: JSON.stringify({message, refs: refsPayload()}),
+        body: JSON.stringify({message, panelId, refs: refsPayload()}),
       });
       input.value = '';
       if (result?.taskId) {
@@ -739,7 +760,9 @@ export function createAgentEditor(ctx, bridge) {
     if (!projectId) return;
     try {
       showNotice('');
-      await api('/api/projects/' + encodeURIComponent(projectId) + '/agent/task/' + action, {method: 'POST', body: '{}'});
+      if (action === 'cancel') executorController?.abort(Error('任务已停止'));
+      const params = action === 'rollback' ? {taskId: selectedTaskId || taskOrder.at(-1)} : {};
+      await api('/api/projects/' + encodeURIComponent(projectId) + '/agent/task/' + action, {method: 'POST', body: JSON.stringify(params)});
     } catch (error) {
       showNotice(error.message, 'error');
     }
@@ -896,6 +919,7 @@ export function createAgentEditor(ctx, bridge) {
       return {selectedTaskId};
     },
     dispose() {
+      disposed = true;
       unsubscribe?.();
       closeEvents();
       if (executorController) executorController.abort(Error('编辑器已关闭'));

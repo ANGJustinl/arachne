@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 function atomicJsonWrite(target, value) {
   const text = JSON.stringify(value, null, 2) + '\n';
   const temp = target + '.' + randomUUID() + '.tmp';
-  fs.writeFileSync(temp, text);
+  fs.writeFileSync(temp, text, {mode: 0o600});
   try {
     fs.renameSync(temp, target);
   } catch (error) {
@@ -152,7 +152,9 @@ export function applyEnvironment(config, env = process.env) {
   if (checkpoint !== undefined) overlay.autoCheckpoint = checkpoint;
   const rollback = envBool(env, 'ARACHNE_AGENT_AUTO_ROLLBACK');
   if (rollback !== undefined) overlay.autoRollback = rollback;
-  return normalizeConfig(overlay, {base: config, partial: true});
+  const resolved = normalizeConfig(overlay, {base: config, partial: true});
+  if (resolved.baseUrl !== config.baseUrl && !overlay.apiKey) resolved.apiKey = '';
+  return resolved;
 }
 
 /** Shape returned to the browser: never contains the plaintext key. */
@@ -196,6 +198,14 @@ export function createAgentConfigStore({dataDir, env = process.env, fetchImpl = 
     return view;
   }
 
+  function checkEndpoint(stored, next) {
+    if (stored.baseUrl === next.baseUrl) return;
+    if (env.ARACHNE_LLM_API_KEY && !env.ARACHNE_LLM_BASE_URL)
+      fail('使用环境变量中的密钥时，请同时配置 ARACHNE_LLM_BASE_URL');
+    if (stored.apiKey && stored.apiKey === next.apiKey)
+      fail('服务地址已变化，请先清除原密钥或填写新密钥');
+  }
+
   function save(input) {
     if (input === null || typeof input !== 'object' || Array.isArray(input)) fail('配置格式无效');
     const stored = readStored();
@@ -210,6 +220,7 @@ export function createAgentConfigStore({dataDir, env = process.env, fetchImpl = 
       input.apiKey = '';
     }
     const next = normalizeConfig(input, {base, partial: true});
+    checkEndpoint(stored, next);
     writeStored({
       provider: next.provider,
       baseUrl: next.baseUrl,
@@ -235,13 +246,11 @@ export function createAgentConfigStore({dataDir, env = process.env, fetchImpl = 
     if (input && typeof input === 'object') {
       const patch = {...input};
       if (Object.hasOwn(patch, 'apiKey') && (patch.apiKey === MASK_PLACEHOLDER || !patch.apiKey)) delete patch.apiKey;
-      if (Object.hasOwn(patch, 'clearApiKey')) delete patch.clearApiKey;
+      if (patch.clearApiKey) patch.apiKey = '';
       candidate = normalizeConfig(patch, {base: stored, partial: true});
     }
+    checkEndpoint(stored, candidate);
     const effective = applyEnvironment(candidate, env);
-    // A test always uses the candidate form rather than environment shortcuts,
-    // except that a stored/env key is inherited when the field was left blank.
-    if (!effective.apiKey && env.ARACHNE_LLM_API_KEY) effective.apiKey = env.ARACHNE_LLM_API_KEY;
     return testProviderConnection(effective, {fetchImpl});
   }
 

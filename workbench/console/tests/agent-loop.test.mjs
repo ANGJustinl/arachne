@@ -488,3 +488,56 @@ test('SSE route replays Last-Event-ID history and streams live events', async ()
   service.shutdown();
   fs.rmSync(dataDir, {recursive: true, force: true});
 });
+
+async function startWrite(t, workbench, approvalMode = 'none') {
+  const dataDir = tempDir();
+  const {state, providerFactory} = scripted([
+    toolCall('material_set', {slot: 'Shell', color: '#222222'}), finalText('done'),
+  ]);
+  const service = createService(workbench, state, dataDir, {providerFactory});
+  t.after(() => { service.shutdown(); fs.rmSync(dataDir, {recursive: true, force: true}); });
+  service.configStore.save({approvalMode});
+  const {taskId} = await service.chat('p1', {message: 'test'});
+  const done = () => waitFor(() => service.tasks('p1').at(-1)?.status === 'done');
+  return {service, taskId, done, dataDir};
+}
+
+test('failed write cannot claim or undo a simultaneous manual edit', async t => {
+  const wb = fakeWorkbench({failMutation: true});
+  const entered = deferred(), release = deferred(), request = wb.materialCommand;
+  wb.materialCommand = async (...args) => {
+    entered.resolve();
+    await release.promise;
+    return request(...args);
+  };
+  const {service, taskId, done} = await startWrite(t, wb);
+  await entered.promise;
+  wb.revision++;
+  release.resolve();
+  await done();
+  await assert.rejects(service.rollbackTask('p1', taskId), error => error.status === 409);
+  assert.equal(wb.calls.some(call => call.method === 'undo'), false);
+});
+
+test('a completed write can be rolled back after restart', async t => {
+  const wb = fakeWorkbench();
+  const {service, done, taskId, dataDir} = await startWrite(t, wb);
+  await done();
+  service.shutdown();
+  const fresh = createService(wb, {}, dataDir);
+  assert.equal((await fresh.rollbackTask('p1', taskId)).undoneSteps, 1);
+  fresh.shutdown();
+});
+
+test('manual changes invalidate a pending approval before dispatch', async t => {
+  const wb = fakeWorkbench();
+  const {service, done} = await startWrite(t, wb, 'mutations');
+  const pending = await waitFor(() => service.approvals('p1')[0]);
+  assert.equal(pending.revision, 5);
+  wb.revision++;
+  service.approve('p1', pending.approvalId);
+  await done();
+  assert.equal(wb.calls.some(c => c.method === 'materialCommand'), false);
+  const event = service.events.bus('p1').recent().find(e => e.type === 'tool.finished');
+  assert.match(event.payload.error, /重新确认/);
+});

@@ -14,6 +14,7 @@ const PROJECT_ID = /^[\w-]{1,100}$/;
 const KEEPALIVE_MS = 15_000;
 const MAX_MESSAGE_LENGTH = 16_000;
 const MAX_TOOL_EVENT_CONTENT = 8_000;
+const SINGLE_WRITE_TOOLS = new Set(['material_set', 'paint_commands', 'image_stroke', 'text_set', 'part_edit']);
 
 const SYSTEM_PROMPT = `你是阿拉克涅（Arachne）工作台内置的创作智能体，帮助用户完成 3D 涂装、材质与工程编辑。
 工作规则：
@@ -99,6 +100,11 @@ export function createAgentService({
   buildId = null,
 } = {}) {
   if (!dataDir) throw Error('缺少智能体数据目录');
+  const lifetime = new AbortController();
+  const streams = new Set();
+  const fetchBase = fetchImpl;
+  fetchImpl = (url, init = {}) => fetchBase(url, {...init,
+    signal: init.signal ? AbortSignal.any([init.signal, lifetime.signal]) : lifetime.signal});
   const configStore = createAgentConfigStore({dataDir, env, fetchImpl});
   const events = createAgentEvents({dataDir});
   const client = workbench || (baseUrl ? createWorkbenchClient({baseUrl, dataDir, version: appVersion, buildId, fetchImpl}) : null);
@@ -135,6 +141,15 @@ export function createAgentService({
     return state;
   }
 
+  // Only a single-step, revision-guarded write receipt can extend the
+  // checkpoint. Never infer ownership from the global revision counter.
+  function recordWrite(task, write) {
+    if (!write || !Number.isSafeInteger(write.before) || write.before !== task.lastRevision ||
+        write.after !== write.before + 1) return;
+    task.lastRevision = write.after;
+    task.mutationSteps++;
+  }
+
   function replayEvents(state) {
     const bus = events.bus(state.projectId);
     for (const event of bus.since(0)) {
@@ -164,6 +179,9 @@ export function createAgentService({
         if (payload.stage) task.stage = payload.stage;
       } else if (event.type === 'task.checkpoint') {
         task.checkpoint = {revision: payload.revision ?? null, createdAt: event.ts};
+        task.lastRevision = task.checkpoint.revision;
+      } else if (event.type === 'tool.finished' && payload.ok) {
+        recordWrite(task, payload.write);
       } else if (event.type === 'approval.requested') {
         task.approvalId = payload.approvalId || task.approvalId;
       } else if (event.type === 'approval.resolved') {
@@ -180,7 +198,7 @@ export function createAgentService({
   }
 
   function publish(projectId, type, taskId, payload = {}) {
-    return events.bus(projectId).publish(type, {taskId, payload});
+    if (!lifetime.signal.aborted) return events.bus(projectId).publish(type, {taskId, payload});
   }
 
   function setStatus(state, task, status, stage = task.stage) {
@@ -251,6 +269,7 @@ export function createAgentService({
         callId: call.id,
         tool: call.name,
         arguments: call.arguments,
+        revision: call.revision,
         risk,
         createdAt: Date.now(),
         decide: finish,
@@ -263,6 +282,7 @@ export function createAgentService({
         callId: call.id,
         tool: call.name,
         arguments: call.arguments,
+        revision: call.revision,
         risk,
         createdAt: pending.createdAt,
       });
@@ -298,6 +318,7 @@ export function createAgentService({
     const refs = input?.refs && typeof input.refs === 'object' ? cloneJson(input.refs) : null;
     if (!client || !registry) throw projectError('智能体工作台客户端未初始化', 500);
     await client.getRevision(projectId);
+    lifetime.signal.throwIfAborted();
 
     const state = projectState(projectId);
     if (state.active) {
@@ -307,6 +328,7 @@ export function createAgentService({
       return {ok: true, taskId: active.task.id, steering: true};
     }
     const task = newTaskRecord(projectId, message, refs);
+    task.panelId = typeof input.panelId === 'string' ? input.panelId : null;
     state.tasks.set(task.id, task);
     state.order.push(task.id);
     if (state.order.length > 200) {
@@ -364,9 +386,12 @@ export function createAgentService({
       // Record the starting revision as the task checkpoint.
       try {
         const revision = await client.getRevision(projectId);
-        task.checkpoint = {revision, createdAt: Date.now()};
-        task.lastRevision = revision;
-        publish(projectId, 'task.checkpoint', task.id, {revision});
+        signal.throwIfAborted();
+        if (config.autoCheckpoint) {
+          task.checkpoint = {revision, createdAt: Date.now()};
+          task.lastRevision = revision;
+          publish(projectId, 'task.checkpoint', task.id, {revision});
+        }
       } catch (error) {
         throw projectError(`无法读取工程修订号：${error.message}`, error.status || 400);
       }
@@ -468,8 +493,11 @@ export function createAgentService({
               messages.push({role: 'tool', tool_call_id: callId, name: toolName, content: toolMessageContent(result)});
               continue;
             }
-            if (approvalNeeded(config.approvalMode, risk)) {
-              const decision = await waitForApproval(state, task, {...call, id: callId, name: toolName, arguments: args}, risk, config, signal);
+            const needsApproval = approvalNeeded(config.approvalMode, risk);
+            const expected = risk === 'mutate' ? await client.getRevision(projectId) : undefined;
+            signal.throwIfAborted();
+            if (needsApproval) {
+              const decision = await waitForApproval(state, task, {...call, id: callId, name: toolName, arguments: args, revision: expected}, risk, config, signal);
               if (signal.aborted) throw signal.reason || projectError('任务已取消');
               if (!decision.approved) {
                 result = {
@@ -489,18 +517,17 @@ export function createAgentService({
             }
             publish(projectId, 'tool.started', task.id, {callId, tool: toolName, arguments: args});
             const started = Date.now();
-            let revisionBefore = null;
-            if (risk === 'mutate') {
-              try {
-                revisionBefore = await client.getRevision(projectId);
-              } catch {
-                revisionBefore = null;
-              }
-            }
             try {
+              if (expected !== undefined && (args.revision !== undefined && args.revision !== expected ||
+                  needsApproval && await client.getRevision(projectId) !== expected)) {
+                throw projectError('工程已修改，本次操作已失效，请重新确认', 409);
+              }
+              signal.throwIfAborted();
               result = await registry.execute(toolName, args, {
                 projectId,
                 taskId: task.id,
+                expectedRevision: expected,
+                panelId: task.panelId,
                 signal,
                 bus: events.bus(projectId),
               });
@@ -508,18 +535,15 @@ export function createAgentService({
               result = {ok: false, error: error.message || String(error), content: JSON.stringify({ok: false, error: error.message || String(error)})};
             }
             const durationMs = Date.now() - started;
-            if (risk === 'mutate') {
-              try {
-                const revisionAfter = await client.getRevision(projectId);
-                if (revisionBefore !== null && revisionAfter > revisionBefore) {
-                  task.mutationSteps += revisionAfter - revisionBefore;
-                  task.lastRevision = revisionAfter;
-                }
-              } catch {
-                // Reading the revision is best effort for checkpoint bookkeeping.
-              }
-            }
+            // UI scripts and CLI history operations can span multiple edits
+            // or move the history cursor. Their output is not an edit receipt.
+            const receipt = result?.data;
+            const write = result?.ok && expected !== undefined && receipt?.revision === expected + 1 &&
+              receipt.changed !== false && SINGLE_WRITE_TOOLS.has(toolName) && !(toolName === 'part_edit' && args.action === 'list')
+              ? {before: expected, after: receipt.revision} : null;
+            recordWrite(task, write);
             publish(projectId, 'tool.finished', task.id, {
+              ...(write ? {write} : {}),
               callId,
               tool: toolName,
               ok: result?.ok !== false,
@@ -542,10 +566,7 @@ export function createAgentService({
         publish(projectId, 'error', task.id, {message});
         finish('failed', message);
       }
-      if (config.autoRollback && task.checkpoint && task.mutationSteps > 0) {
-        if (signal.aborted) {
-          // Allow rollback to use the workbench client even after abort.
-        }
+      if (!lifetime.signal.aborted && config.autoRollback && task.checkpoint && task.mutationSteps > 0) {
         try {
           await rollbackTask(projectId, task.id, {allowActive: true});
         } catch (rollbackError) {
@@ -596,7 +617,7 @@ export function createAgentService({
   async function rollbackTask(projectId, taskId = null, {allowActive = false} = {}) {
     const state = projectState(projectId);
     if (state.active && !allowActive) throw projectError('任务仍在运行，请先停止任务再回滚', 409);
-    const task = taskId
+    const task = taskId !== null
       ? state.tasks.get(taskId)
       : [...state.tasks.values()].reverse().find(item => item.checkpoint);
     if (!task) throw projectError('找不到可回滚的任务检查点', 404);
@@ -612,8 +633,8 @@ export function createAgentService({
     }
     const delta = current - start;
     if (delta <= 0) throw projectError('当前工程修订早于任务检查点，无法回滚', 409);
-    if (delta !== task.mutationSteps) {
-      throw projectError('任务期间或结束后存在其他修改，无法安全回滚到任务检查点', 409);
+    if (delta !== task.mutationSteps || current !== task.lastRevision) {
+      throw projectError('存在其他修改或缺少写入回执，无法安全回滚到任务检查点', 409);
     }
     const undoCount = Number.isSafeInteger(history?.undoCount) ? history.undoCount : null;
     if (undoCount !== null && delta > undoCount) {
@@ -656,6 +677,7 @@ export function createAgentService({
       callId: item.callId,
       tool: item.tool,
       arguments: item.arguments,
+      revision: item.revision,
       risk: item.risk,
       createdAt: item.createdAt,
     }));
@@ -698,12 +720,14 @@ export function createAgentService({
     }
     const subscription = bus.subscribe(event => {
       if (!res.destroyed && !res.writableEnded) res.write(formatSse(event));
-    });
+    }, url.searchParams.get('panelId'));
+    streams.add(res);
     const keepalive = setInterval(() => {
       if (!res.destroyed && !res.writableEnded) res.write(': keepalive\n\n');
     }, KEEPALIVE_MS);
     keepalive.unref?.();
     const cleanup = () => {
+      streams.delete(res);
       clearInterval(keepalive);
       subscription.unsubscribe();
     };
@@ -781,7 +805,7 @@ export function createAgentService({
         send(res, 405, {error: '方法不支持'});
         return;
       }
-      const input = await body(req, 64 * 1024).catch(() => ({}));
+      const input = await body(req, 64 * 1024);
       if (action === 'pause') {
         send(res, 200, pause(projectId));
         return;
@@ -801,10 +825,12 @@ export function createAgentService({
   }
 
   function shutdown() {
+    if (lifetime.signal.aborted) return;
     for (const state of projects.values()) {
       const active = state.active;
       if (active) {
         active.cancelled = true;
+        publish(state.projectId, 'task.cancelled', active.task.id, {status: 'cancelled', error: '智能体已停用'});
         const waiter = state.resumeWaiter;
         state.resumeWaiter = null;
         waiter?.();
@@ -812,7 +838,9 @@ export function createAgentService({
         for (const approval of [...state.approvals.values()]) approval.decide(false, '工作台已关闭');
       }
     }
+    lifetime.abort(Error('智能体已停用'));
     executor.rejectAll(Error('工作台已关闭'));
+    for (const res of streams) res.end();
     events.close();
   }
 

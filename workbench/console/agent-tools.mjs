@@ -371,6 +371,10 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
     }
   }
 
+  const writeRevision = (args, context) => context.expectedRevision ??
+    (args.revision === undefined ? workbench.getRevision(context.projectId) :
+      requireNumber(args.revision, 'revision', 0, Number.MAX_SAFE_INTEGER));
+
   const handlers = {
     async project_status(_args, context) {
       const doc = await workbench.getProject(context.projectId);
@@ -406,7 +410,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
     },
 
     async render_preview(args, context) {
-      const revision = args.revision === undefined ? await workbench.getRevision(context.projectId) : requireNumber(args.revision, 'revision', 0, Number.MAX_SAFE_INTEGER);
+      const revision = await writeRevision(args, context);
       const requestId = 'agent-preview-' + randomUUID().replaceAll('-', '').slice(0, 16);
       const job = await workbench.preview(context.projectId, revision, requestId);
       return {data: job};
@@ -418,7 +422,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
       if (args.slot !== undefined) request.slot = requireString(args.slot, 'slot', 256);
       if (args.layer !== undefined) request.layer = requireString(args.layer, 'layer', 256);
       if (args.layerId !== undefined) request.layerId = requireString(args.layerId, 'layerId', 256);
-      const revision = await workbench.getRevision(context.projectId);
+      const revision = context.expectedRevision ?? await workbench.getRevision(context.projectId);
       request.ifRevision = revision;
       const result = await workbench.materialCommand(context.projectId, request);
       return {data: result};
@@ -427,7 +431,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
     async paint_commands(args, context) {
       if (!Array.isArray(args.operations) || !args.operations.length || args.operations.length > 128) fail('operations 需要 1–128 条命令');
       if (args.operations.some(operation => !isPlainObject(operation))) fail('operations 的每一项必须是对象');
-      const revision = args.revision === undefined ? await workbench.getRevision(context.projectId) : requireNumber(args.revision, 'revision', 0, Number.MAX_SAFE_INTEGER);
+      const revision = await writeRevision(args, context);
       const result = await workbench.commands(context.projectId, revision, args.operations);
       return {data: result};
     },
@@ -465,7 +469,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
           },
         };
       });
-      const revision = args.revision === undefined ? await workbench.getRevision(context.projectId) : requireNumber(args.revision, 'revision', 0, Number.MAX_SAFE_INTEGER);
+      const revision = await writeRevision(args, context);
       const result = await workbench.commands(context.projectId, revision, operations);
       return {data: result};
     },
@@ -478,7 +482,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
       if (args.layerId !== undefined) body.layerId = requireString(args.layerId, 'layerId', 256);
       if (args.documentId !== undefined) body.documentId = requireString(args.documentId, 'documentId', 256);
       if (args.textureSet !== undefined) body.textureSet = requireString(args.textureSet, 'textureSet', 256);
-      body.revision = args.revision === undefined ? await workbench.getRevision(context.projectId) : requireNumber(args.revision, 'revision', 0, Number.MAX_SAFE_INTEGER);
+      body.revision = await writeRevision(args, context);
       body.patchStyle = true;
       const result = await workbench.text(context.projectId, body);
       return {data: result};
@@ -514,6 +518,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
       } else {
         fail('part_edit 仅支持 list、translate、rotate、material');
       }
+      if (action !== 'list' && context.expectedRevision !== undefined) request.ifRevision = context.expectedRevision;
       const result = await workbench.partEdit(context.projectId, request);
       return {data: result};
     },
@@ -524,7 +529,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
       if (!fs.existsSync(cliPath)) fail('未找到 arachne CLI 可执行文件：请先构建原生工具或设置 ARACHNE_CLI');
       let argv = [...classified.argv];
       if (classified.risk === 'mutate') {
-        const revision = await workbench.getRevision(context.projectId);
+        const revision = context.expectedRevision ?? await workbench.getRevision(context.projectId);
         argv.push('--if-revision', String(revision));
       }
       const full = ['--data-dir', dataDir, '--project', context.projectId, '--json', ...argv];
@@ -552,6 +557,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
         tool: 'ui_query',
         arguments: {prefix},
         taskId: context.taskId,
+        panelId: context.panelId,
         signal: context.signal,
         timeoutMs: 15_000,
       });
@@ -565,11 +571,12 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
       const script = asObject(args.script, 'script');
       const teach = args.teach === true;
       const speed = optionalNumber(args.speed, 'speed', 0.1, 8) ?? 1;
-      const revision = args.revision === undefined ? undefined : requireNumber(args.revision, 'revision', 0, Number.MAX_SAFE_INTEGER);
+      const revision = context.expectedRevision ?? (args.revision === undefined ? undefined : requireNumber(args.revision, 'revision', 0, Number.MAX_SAFE_INTEGER));
       const result = await bridge.request(context.projectId, context.bus, {
         tool: 'ui_run',
         arguments: {script, teach, speed, revision},
         taskId: context.taskId,
+        panelId: context.panelId,
         signal: context.signal,
         timeoutMs: 600_000,
       });

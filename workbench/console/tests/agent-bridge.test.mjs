@@ -52,9 +52,29 @@ test('bridge times out and rejects all pending requests on shutdown', async () =
   const bus2 = createProjectEventBus({project: 'p2'});
   const unsubscribe2 = bus2.subscribe(() => {});
   const other = bridge.request('p2', bus2, {tool: 'ui_query'});
-  unsubscribe2.unsubscribe();
   bridge.rejectAll(Error('工作台已关闭'));
+  unsubscribe2.unsubscribe();
   await assert.rejects(() => pending, /工作台已关闭/);
   await assert.rejects(() => other, /工作台已关闭/);
   unsubscribe.unsubscribe();
+});
+
+test('only the initiating panel executes and cancellation cannot be replayed', async () => {
+  const bus = createProjectEventBus({project: 'p1'});
+  const owner = bus.subscribe(null, 'one'), other = bus.subscribe(null, 'two');
+  const bridge = createAgentBridge();
+  const controller = new AbortController();
+  const reply = bridge.request('p1', bus, {tool: 'ui_run', panelId: 'one', signal: controller.signal});
+  const requestId = owner.queue[0].payload.requestId;
+  assert.throws(() => bridge.resolve('p1', {requestId, panelId: 'two'}), e => e.status === 409);
+  controller.abort(Error('stop'));
+  await assert.rejects(reply, /stop/);
+  assert.deepEqual(owner.queue.map(e => e.type), ['executor.request', 'executor.cancel']);
+  assert.equal(other.queue.length, 0);
+  assert.deepEqual(bus.since(0), []);
+  const next = bridge.request('p1', bus, {tool: 'ui_run', panelId: 'one'});
+  owner.unsubscribe();
+  await assert.rejects(next, /断开/);
+  await assert.rejects(bridge.request('p1', bus, {tool: 'ui_run', panelId: 'one'}), /未连接/);
+  assert.equal(other.queue.length, 0);
 });

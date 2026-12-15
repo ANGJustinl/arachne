@@ -57,6 +57,7 @@ export function createProjectEventBus({project = '', logPath = null, historySize
           continue;
         }
         seq = Math.max(seq, event.seq);
+        if (event.type.startsWith('executor.')) continue; // Never re-run legacy requests.
         remember(event);
       } catch {
         skipped++;
@@ -110,8 +111,24 @@ export function createProjectEventBus({project = '', logPath = null, historySize
     return event;
   }
 
-  function subscribe(onEvent = null) {
-    const entry = {queue: [], onEvent: typeof onEvent === 'function' ? onEvent : null};
+  // A UI instruction belongs to one live connection. It is neither an
+  // activity log entry nor a replayable event, even after an SSE reconnect.
+  function executor(panelId) {
+    const entry = [...subscribers].reverse().find(item => !panelId || item.panelId === panelId);
+    if (!entry) return null;
+    return {
+      signal: entry.connection.signal,
+      send(type, taskId, payload) {
+        entry.connection.signal.throwIfAborted();
+        const event = createEvent(type, {taskId, project, payload, seq: ++seq});
+        if (entry.onEvent) entry.onEvent(event);
+        else entry.queue.push(event);
+      },
+    };
+  }
+
+  function subscribe(onEvent = null, panelId = null) {
+    const entry = {panelId, connection: new AbortController(), queue: [], onEvent: typeof onEvent === 'function' ? onEvent : null};
     subscribers.add(entry);
     return {
       queue: entry.queue,
@@ -120,6 +137,7 @@ export function createProjectEventBus({project = '', logPath = null, historySize
       },
       unsubscribe() {
         subscribers.delete(entry);
+        entry.connection.abort(Error('智能体面板已断开'));
       },
     };
   }
@@ -141,6 +159,7 @@ export function createProjectEventBus({project = '', logPath = null, historySize
     load,
     publish,
     subscribe,
+    executor,
     since,
     recent: recentEvents,
     get lastSeq() {
@@ -150,6 +169,7 @@ export function createProjectEventBus({project = '', logPath = null, historySize
       return subscribers.size;
     },
     close() {
+      for (const entry of subscribers) entry.connection.abort(Error('服务已关闭'));
       subscribers.clear();
     },
   };

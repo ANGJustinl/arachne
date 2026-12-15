@@ -289,7 +289,7 @@ Windows 验收覆盖示例、4K 烘焙、贴图和工程 ZIP 回导、建模后�
 
 ## 内置智能体
 
-在「窗口 → 智能体」打开面板，或在编辑器类型中选择「协作 → 智能体」。默认使用离线只读的「演示」提供者；点面板「设置」可切换为 OpenAI 兼容接口、填写 baseUrl/模型/API key 并测试连接。修改类工具默认请求审批，任务开始记录修订检查点并支持回滚；`ui_query` / `ui_run` 由已打开的智能体面板在真实界面执行 UI 脚本。完整说明与隐私边界见[内置智能体](docs/agent.zh-CN.md)。
+智能体随完整版提供，默认停用。在「设置 → 插件与工具」启用后，从「窗口 → 智能体」打开面板，或在编辑器类型中选择「协作 → 智能体」。默认使用离线只读的「演示」提供者；点面板「设置」可切换为 OpenAI 兼容接口、填写 baseUrl/模型/API key 并测试连接。修改类工具默认请求审批，任务开始记录修订检查点并支持回滚；`ui_query` / `ui_run` 由已打开的智能体面板在真实界面执行 UI 脚本。完整说明与隐私边界见[内置智能体](docs/agent.zh-CN.md)。
 
 自动化验收：`npm --prefix workbench/console test` 包含智能体配置、事件、道具循环与工具单元测试；`npm --prefix workbench/console run verify:agent` 运行浏览器端到端检查（需要原生 CLI 与 Playwright Chromium）。
 

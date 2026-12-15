@@ -6,7 +6,9 @@ The workbench includes an agent panel that can inspect and modify the current pr
 
 ## Opening and configuration
 
-1. Start the workbench and open a project.
+Full development builds bundle the agent as an opt-in extension. It starts disabled on fresh installs and upgrades. The 0.2.5 installers predate this feature. Disabling it closes the panel, cancels running tasks and shuts down the agent endpoints. Local settings, task history and committed edits are preserved. The external CLI remains available independently.
+
+1. Under **Settings → Extensions**, switch **智能体 (Agent)** from Disabled to Enabled and open a project.
 2. Open the Window menu and click **智能体 (Agent)**, or choose **协作 → 智能体** from an editor area's editor-type menu.
 3. Click **设置 (Settings)** and configure a provider:
 
@@ -41,12 +43,16 @@ The agent can only use the built-in tools below. Every mutating tool reads the c
 
 All mutations use the existing workbench write paths, so revision checks, undo/redo and receipts still apply. Existing **Follow agent** notifications are also triggered through the `x-arachne-client: arachne-cli` header, so agent edits can be located and highlighted in layer panels.
 
+When changing provider URLs, clear the old API key or enter a new one. If you set the key through the environment, set the endpoint there as well.
+
 ## Approval, pause and rollback
+
+An approval applies to the displayed project revision. Changes made while approval is pending invalidate the operation. Only the initiating panel receives UI commands. Disconnecting stops execution. Reconnecting replays activity history only.
 
 - **Approval**: in the default `mutations` mode, mutating tools pause on an approval card showing the tool name, risk and arguments. Approve executes the call; Reject returns the reason to the model as a tool error and lets the conversation continue. `all` also gates read-only tools; `none` skips approvals.
 - **Pause / Resume / Stop**: tasks wait at step boundaries when paused. Stop aborts the in-flight model request, pending approvals and waiting UI operations.
 - **Steering**: sending another message while a task is running injects it as a supplementary instruction at the next step boundary.
-- **Checkpoint and rollback**: the task records its starting revision (`task.checkpoint`). **Rollback Task** after completion undoes the task's revision steps through the project's undo history. If other edits happened during or after the task, or history has been truncated, rollback reports an explicit error instead of silently restoring.
+- **Checkpoint and rollback** — With checkpoints enabled, select a task and click **Rollback Task**. Only consecutive, verified write receipts count. Retained receipts survive restarts. The workbench refuses rollback if manual edits intervene, history is truncated or a UI script or CLI command changes the project without a verifiable single-write receipt.
 - **Live events**: the panel subscribes to SSE at `/api/projects/:id/agent/events` with reconnect and `Last-Event-ID` replay. Event types include `task.created/stage`, `chat.message`, `assistant.delta`, `tool.started/finished`, `approval.requested/resolved` and `task.checkpoint/rolled_back/finished/failed/cancelled`.
 
 ## Live UI operations

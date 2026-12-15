@@ -93,6 +93,16 @@ test('AEP full and lean staging, independent signed component restore and legacy
   assert.equal(old.enabled('camo'),false);
   await manager.manage({action:'setup',ids:['camo']},true);
   assert.ok(!manager.enabled('video')&&manager.enabled('camo'));
+  assert.equal(old.enabled('agent'),false);
+  assert.equal(manager.enabled('agent'),false);
+  assert.ok(manager.get('agent').active);
+  await assert.rejects(manager.moduleFile('agent-panel.mjs'));
+  await assert.rejects(manager.manage({action:'enable',id:'agent'},false));
+  await manager.manage({action:'enable',id:'agent'},true);
+  assert.ok((await openExtensions(full,run.path)).enabled('agent'));
+  assert.deepEqual(await manager.moduleFile('agent-panel.mjs'),await fs.readFile(path.join(root,'public/agent-panel.mjs')));
+  await manager.manage({action:'disable',id:'agent'},true);
+  await assert.rejects(manager.moduleFile('agent.css'));
   const minimal=await openExtensions(lean,path.join(run.path,'new-store'));
   assert.ok(!minimal.enabled('video'));
   assert.match(minimal.list().plugins.find(p=>p.id==='video').download,/arachne-stable-windows-x64-video\.arcplugin$/);

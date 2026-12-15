@@ -36,7 +36,7 @@ test('API key is always masked and never returned in public views', () => {
   assert.ok(!JSON.stringify(view).includes('1234567890'));
 });
 
-test('store persists, masks and clears the API key', () => {
+test('store persists, masks and clears the API key', async () => {
   const dataDir = tempDir();
   const store = createAgentConfigStore({dataDir, env: {}, fetchImpl: null});
   assert.equal(store.publicView().apiKeySet, false);
@@ -50,6 +50,9 @@ test('store persists, masks and clears the API key', () => {
   const loaded = store.load();
   assert.equal(loaded.model, 'demo-model');
   assert.equal(loaded.apiKey, 'sk-secret-12345678');
+  const changed = {baseUrl: 'http://127.0.0.1:9988/v1'};
+  assert.throws(() => store.save(changed), /原密钥/);
+  await assert.rejects(store.test(changed), /原密钥/);
   // Sending the mask placeholder back keeps the stored key.
   const kept = store.save({model: 'demo-model-2', apiKey: '********'});
   assert.equal(kept.apiKeySet, true);

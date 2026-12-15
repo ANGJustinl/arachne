@@ -8,9 +8,10 @@ const PROJECT_ID = /^[\w-]{1,100}$/;
 export function createAgentBridge({timeoutMs = 180_000} = {}) {
   const pending = new Map();
 
-  function request(projectId, bus, {tool, arguments: args = {}, taskId = null, signal, timeoutMs: customTimeout} = {}) {
+  function request(projectId, bus, {tool, arguments: args = {}, taskId = null, panelId = null, signal, timeoutMs: customTimeout} = {}) {
     if (!PROJECT_ID.test(projectId)) return Promise.reject(Object.assign(Error('工程 ID 无效'), {status: 400}));
-    if (!bus || bus.subscriberCount <= 0) {
+    const target = bus?.executor(panelId);
+    if (!target) {
       return Promise.reject(Error('智能体面板未连接：请打开当前工程的「智能体」编辑器后再尝试界面操作'));
     }
     const requestId = 'exec-' + randomUUID().replaceAll('-', '').slice(0, 16);
@@ -21,9 +22,14 @@ export function createAgentBridge({timeoutMs = 180_000} = {}) {
         pending.delete(requestId);
         clearTimeout(timer);
         signal?.removeEventListener?.('abort', onAbort);
+        target.signal.removeEventListener('abort', disconnected);
+        if (error && !target.signal.aborted) {
+          try { target.send('executor.cancel', taskId, {requestId}); } catch { /* already disconnected */ }
+        }
         if (error) reject(error);
         else resolve(result);
       };
+      const disconnected = () => finish(target.signal.reason);
       const onAbort = () => finish(signal?.reason || Error('操作已取消'));
       const timer = setTimeout(() => finish(Error('浏览器执行超时：页面可能已切换或忙碌')), limit);
       timer.unref?.();
@@ -32,9 +38,10 @@ export function createAgentBridge({timeoutMs = 180_000} = {}) {
         return;
       }
       signal?.addEventListener?.('abort', onAbort, {once: true});
-      pending.set(requestId, {projectId, finish});
+      target.signal.addEventListener('abort', disconnected, {once: true});
+      pending.set(requestId, {projectId, panelId, finish});
       try {
-        bus.publish('executor.request', {taskId, payload: {requestId, tool, arguments: args}});
+        target.send('executor.request', taskId, {requestId, tool, arguments: args});
       } catch (error) {
         finish(error);
       }
@@ -46,7 +53,7 @@ export function createAgentBridge({timeoutMs = 180_000} = {}) {
     const requestId = input?.requestId;
     if (typeof requestId !== 'string' || !requestId) throw Object.assign(Error('缺少 requestId'), {status: 400});
     const item = pending.get(requestId);
-    if (!item || item.projectId !== projectId) throw Object.assign(Error('执行请求已失效'), {status: 409});
+    if (!item || item.projectId !== projectId || (item.panelId && item.panelId !== input.panelId)) throw Object.assign(Error('执行请求已失效'), {status: 409});
     const result = input?.result && typeof input.result === 'object' ? input.result : {passed: false, error: '浏览器未返回有效结果'};
     item.finish(null, result);
     return {ok: true, requestId};

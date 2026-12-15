@@ -11,14 +11,22 @@ function button(parent,text,fn,cls){
 async function request(input,signal){
   const res=await fetch('/api/extensions',{method:'POST',headers:{'Content-Type':'application/json','X-Arachne-Panel':'extensions'},
     body:JSON.stringify(input),signal});
-  const result=await res.json();if(!res.ok)throw Error(result.error||'插件服务不可用');return result;
+  const result=await res.json();if(!res.ok)throw Error(result.error||'插件服务不可用');
+  if(['enable','disable','setup','restore','remove','recover','approve','rollback'].includes(input.action))changes?.postMessage('changed');
+  return result;
 }
 const store=new Map();
 let host,serial=0;
+const changes=typeof window!=='undefined'&&window.BroadcastChannel?new BroadcastChannel('arachne-extension-changes'):null;
+if(changes)changes.onmessage=async()=>{
+  if(!host)return;
+  try{sync(await request({action:'list'}));}catch(error){host.report(error.message);}
+};
 export const activeExtension=id=>!!store.get(id)?.enabled;
 function sync(list){
   store.clear();
   for(const row of list.plugins)store.set(row.id,row);
+  byId('open-agent').hidden=!activeExtension('agent');
   byId('new-composition').hidden=!activeExtension('video');
   document.documentElement.dataset.aep=Array.from(store.values()).filter(p=>p.enabled).map(p=>p.id).join(' ');
   const menu=byId('window-menu').querySelector('.paint-menu-content');
@@ -34,6 +42,39 @@ function sync(list){
   }
   window.dispatchEvent(new Event('arachne-extensions'));
   host?.changed();
+}
+// A saved layout may reference a disabled editor. Keep its slot, but load
+// neither the panel nor the provider until the user enables the component.
+export function mountAgentExtension(ctx,bridge){
+  let panel,enabled,generation=0,style;
+  async function update(){
+    if(enabled===activeExtension('agent'))return;
+    enabled=activeExtension('agent');
+    const ticket=++generation;
+    if(!enabled){
+      panel?.dispose();panel=null;
+      style?.remove();
+      ctx.host.classList.remove('editor-agent');
+      ctx.title.textContent='';
+      ctx.host.replaceChildren(el('p',tr('智能体已停用，可在设置的插件与工具中启用。','Agent disabled. Enable it in Settings → Extensions.')));
+      return;
+    }
+    ctx.host.replaceChildren();
+    style=el('link');style.rel='stylesheet';style.href='/agent.css';document.head.append(style);
+    try{
+      const {createAgentEditor}=await import('./agent-panel.mjs');
+      if(ticket===generation)panel=createAgentEditor(ctx,bridge);
+    }catch(error){if(ticket===generation)ctx.error(error.message);}
+  }
+  window.addEventListener('arachne-extensions',update);
+  void update();
+  return {
+    kind:'agent',sync:()=>panel?.sync(),getState:()=>panel?.getState()??ctx.state,
+    dispose(){
+      generation++;window.removeEventListener('arachne-extensions',update);
+      panel?.dispose();style?.remove();
+    }
+  };
 }
 export function textureContributions(){
   return Array.from(store.values()).filter(p=>p.enabled&&p.manifest.texture).map(p=>({

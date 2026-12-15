@@ -2,12 +2,13 @@ import {openExtensions} from './extension-manager.mjs';
 import {executeExtension} from './extension-runtime.mjs';
 import {ensure} from './update-format.mjs';
 
-export async function extensionService({root,data,origin,read,revision,body,send,notify}){
+export async function extensionService({root,data,origin,read,revision,body,send,notify,agent}){
   const manager=await openExtensions(root,data);
   const busy=new Map();
   const switching=new Set();
   const switches=new Set(['approve','restore','rollback','enable','disable','remove']);
   async function host(command,context){
+    if(command==='agent.status')return agent.status(context.doc.id);
     if(command==='video.inspect')return context.doc.composition??null;
     if(command.startsWith('camo.')){
       const {camoCommand}=await import('./camo-service.mjs');
@@ -54,6 +55,7 @@ export async function extensionService({root,data,origin,read,revision,body,send
     }
     try{
       const result=await manager.manage(input,ui,signal);
+      if(key&&!manager.enabled('agent'))agent?.stop();
       if(!res.destroyed)send(res,200,result);
     }finally{if(key)switching.delete(key);}
   }

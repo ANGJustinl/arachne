@@ -7,7 +7,7 @@ let flowOwner = null;
 
 /** Only one UI script may drive the live workbench at a time. */
 export function claimUIFlow(owner) {
-  if (flowOwner && flowOwner !== owner) throw Error('另一个界面操作正在执行，请稍候再试');
+  if (flowOwner) throw Error('另一个界面操作正在执行，请稍候再试');
   flowOwner = owner;
   return () => {
     if (flowOwner === owner) flowOwner = null;

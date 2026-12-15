@@ -91,6 +91,34 @@ try {
   }
   const {project} = await cli('project', 'open', path.resolve('../../examples/m01/M-01.arcd'));
 
+  const {chromium} = await import('playwright-core');
+  browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
+  const page = await browser.newPage({viewport: {width: 1440, height: 900}});
+  const errors = [];
+  page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
+  await page.goto(base + '/paint.html?project=' + project);
+  await page.waitForSelector('.editor-area[data-editor]');
+  const readDoc = () => fetch(base + '/api/projects/' + project).then(r => r.json());
+  const original = await readDoc();
+  const coat = doc => doc.paint.layers.find(l => l.name === '暖白 · 陶瓷面漆').values.color;
+  const agentConfig = base + '/api/agent/config';
+  const stateUrl = base + '/api/projects/' + project + '/agent/state';
+  const toggleAgent = async enabled => {
+    await page.locator('#open-settings').click();
+    await page.locator('#settings-tab-plugins').click();
+    const row = page.locator('#extension-center [data-plugin="agent"]');
+    await row.locator('button[aria-pressed="' + !enabled + '"]').click();
+    await row.locator('button[aria-pressed="' + enabled + '"]').waitFor();
+    await page.locator('#save-settings').click();
+    await page.locator('#settings-dialog').waitFor({state: 'hidden'});
+    assert.equal(await page.locator('#open-agent').evaluate(n => n.hidden), !enabled);
+  };
+  assert.equal((await fetch(agentConfig)).status, 403);
+  assert.equal((await fetch(stateUrl)).status, 403);
+  assert.ok(await page.locator('#open-agent').evaluate(n => n.hidden));
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+    .filter(r => /\/(agent-panel\.mjs|agent\.css)$/.test(r.name)).length), 0);
+  await toggleAgent(true);
   // Configure the fake provider through the real HTTP API first (also verifies masking).
   const configResponse = await fetch(base + '/api/agent/config', {
     method: 'PUT',
@@ -109,13 +137,6 @@ try {
   assert.equal(config.apiKeySet, true);
   assert.ok(!JSON.stringify(config).includes('sk-ui-test-123456'));
 
-  const {chromium} = await import('playwright-core');
-  browser = await chromium.launch({args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']});
-  const page = await browser.newPage();
-  const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
-  await page.goto(base + '/paint.html?project=' + project);
-  await page.waitForSelector('.editor-area[data-editor]');
   // Open the agent editor from the Window menu and make it the active area.
   await page.locator('#open-agent').evaluate(node => node.click());
   await page.waitForSelector('.editor-area[data-editor="agent"] .agent-panel');
@@ -141,15 +162,26 @@ try {
   await page.waitForFunction(() => document.querySelector('.agent-status')?.dataset.state === 'done', null, {timeout: 15000});
 
   const projectState = await fetch(base + '/api/projects/' + project).then(response => response.json());
-  assert.equal(projectState.revision > 0, true);
+  assert.equal(projectState.revision, original.revision + 1);
+  assert.equal(coat(projectState).toLowerCase(), '#824c32');
   const tasksState = await fetch(base + '/api/projects/' + project + '/agent/state').then(response => response.json());
   assert.equal(tasksState.tasks.length, 1);
   assert.equal(tasksState.tasks[0].status, 'done');
   assert.equal((await panel.locator('.agent-task-select option').count()) >= 1, true);
 
-  // Roll back the task through the UI button and confirm a new timeline entry.
+  // Restart the extension before rollback to exercise the persisted write receipt.
+  await toggleAgent(false);
+  await panel.locator('.agent-panel').waitFor({state: 'detached'});
+  assert.equal((await fetch(agentConfig)).status, 403);
+  assert.equal((await fetch(stateUrl)).status, 403);
+  await toggleAgent(true);
+  await panel.locator('.agent-panel').waitFor();
+  assert.ok((await (await fetch(agentConfig)).json()).apiKeySet);
   await panel.getByRole('button', {name: '回滚任务', exact: true}).click();
-  await page.waitForFunction(() => document.querySelector('.agent-transcript')?.textContent.includes('已回滚'), null, {timeout: 15000});
+  await page.waitForFunction(() => document.querySelector('.agent-transcript')?.textContent.includes('已回滚 1 步'), null, {timeout: 15000});
+  const restored = await readDoc();
+  assert.equal(coat(restored), coat(original));
+  assert.equal(restored.revision, projectState.revision + 1);
   assert.equal(errors.length, 0, 'page errors: ' + errors.join(' | '));
   console.log('agent-ui integration ok');
 } finally {
