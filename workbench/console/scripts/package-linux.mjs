@@ -2,7 +2,7 @@
 import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
+import {archive,installLinuxBrowser} from './linux-runtime.mjs';
 import path from 'node:path';
 import {stagePackages} from '../extension-package.mjs';
 import {APP_VERSION,PACKAGE_VERSION} from '../public/app-version.mjs';
@@ -15,59 +15,36 @@ ensure(process.platform==='linux'&&process.arch==='x64','需要 Linux x86_64 构
 process.umask(0o022);
 const root=path.resolve(import.meta.dirname,'..');
 const output=path.resolve(process.env.ARACHNE_PACKAGE_OUTPUT_DIR||path.join(root,'release'));
-const cache=path.join(process.env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'arachne/linux');
 const run=(program,args,opts={})=>execFileSync(program,args,{cwd:root,stdio:'inherit',...opts});
 const copy=async(src,dst)=>fs.cp(src,dst,{recursive:true});
 const write=async(file,text)=>{
   await fs.mkdir(path.dirname(file),{recursive:true});
   await fs.writeFile(file,text);
 };
-const electron='45.3.0',chrome='145.0.7632.6';
+const electron='45.3.0';
 const pkg=await readJson(path.join(root,'package.json'));
-const browsers=await readJson(path.join(root,'node_modules/playwright-core/browsers.json'));
-ensure(browsers.browsers.find(b=>b.name==='chromium-headless-shell')?.browserVersion===chrome,
-  'Playwright 已改变，请核对 Linux 渲染浏览器版本和 SHA-256');
 ensure(pkg.version===PACKAGE_VERSION,'工作台版本不一致');
 
-async function archive(name,url,hash){
-  const file=path.join(cache,name);
-  if(!await fs.stat(file).catch(()=>null)){
-    const pending=file+'.'+randomUUID();
-    try{
-      run('curl',['-fLsS','--retry','2','-o',pending,url]);
-      ensure(await digest(pending)===hash,'下载校验失败：'+name);
-      await fs.rename(pending,file);
-    }finally{await fs.rm(pending,{force:true});}
-  }else ensure(await digest(file)===hash,'缓存校验失败：'+file);
-  return file;
-}
-
-await fs.mkdir(cache,{recursive:true});
 await fs.mkdir(output,{recursive:true});
 const filename='arachne_'+PACKAGE_VERSION+'_amd64.deb';
 const destination=path.join(output,filename);
 const zip='electron-v'+electron+'-linux-x64.zip';
 const host=await archive(zip,'https://github.com/electron/electron/releases/download/v'+electron+'/'+zip,
   '4930ece46f988e5874df77e943d98a10655d3da9e268e66ed86c1250bdca089c');
-const browser=await archive('chrome-headless-shell-linux64-'+chrome+'.zip',
-  'https://cdn.playwright.dev/builds/cft/'+chrome+'/linux64/chrome-headless-shell-linux64.zip',
-  '2536e97d8f410df0394b3e7c4252e88ce9f239f04f3af4e247a26caf45baf49e');
-
 const staging=await fs.mkdtemp(path.join(output,'.linux-'));
 const deb=path.join(staging,'package'),bundle=path.join(deb,'opt/arachne');
 const resources=path.join(bundle,'resources'),app=path.join(resources,'app');
 const workspace=path.join(resources,'workspace'),target=path.join(workspace,'workbench/console');
 const gui=path.join(bundle,'arachne-desktop'),cli=path.join(target,'arachne');
-const node=path.join(resources,'runtime/node/bin/node'),shell=path.join(resources,'runtime/browser/chrome-headless-shell');
+const node=path.join(resources,'runtime/node/bin/node');
 const tool=path.join(target,'arachne-paint-tools');
 try{
   await fs.mkdir(bundle,{recursive:true});
   run('unzip',['-q',host,'-d',bundle]);
   await fs.rename(path.join(bundle,'electron'),gui);
   await fs.unlink(path.join(resources,'default_app.asar'));
-  run('unzip',['-q',browser,'-d',staging]);
+  const {executable:shell,version:chrome}=await installLinuxBrowser(path.join(resources,'runtime/browser'));
   await copy(await fs.realpath(process.execPath),node);
-  await fs.rename(path.join(staging,'chrome-headless-shell-linux64'),path.dirname(shell));
   await copy(path.join(root,'release-support/licenses'),path.join(resources,'licenses'));
   for(const name of ['workspace-paths.json','LICENSE','THIRD_PARTY.md'])
     await copy(path.join(workspaceRoot,name),path.join(workspace,name));
