@@ -17,7 +17,8 @@ use crate::fill_projection::{finish_coverage, finish_normals, Samples};
 use crate::fill_tile::{AxisSamples, ProjectedTile, ProjectionSettings};
 use crate::mask_replay::MaskPixels;
 use crate::material_atlas::{AtlasDetail, FixedTop, MaterialAtlas};
-use crate::material_bake_output::{write_bake, Channel, Config, Inputs, Pixel, CHANNELS};
+use crate::material_bake_output::{write_bake, Config, Inputs};
+use crate::material_channels::{Channel, Pixel, CHANNELS, LIVE_STRIDE};
 use crate::material_cache::{MaterialImage, MaterialImageCache};
 use crate::material_eval::BakeGraph;
 use crate::material_mask_stack::{bake_creases, MaskPlan, PreviewMasks};
@@ -41,6 +42,8 @@ use std::sync::{Arc, Mutex};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+mod channel_png;
+pub use channel_png::{preview_channel_png, preview_region_png};
 mod color_filters;
 mod direct_coverage;
 mod texture_export;
@@ -1123,7 +1126,6 @@ impl Stack {
                 references.insert(key, view);
             }
         }
-        let catalog = material_catalog()?;
         for layer in self.layers.iter_mut().flatten() {
             if let (Some(decal),Some(map))=(&mut layer.decal,&layer.layout.image){
                 decal.transfer(map,&atlas.allowed);
@@ -1152,7 +1154,7 @@ impl Stack {
                     channels[fill.index] = fill.blend.opacity;
                 }
                 layer.paint =
-                    Some(paint.prepare(&atlas, &mut surfaces, &channels, &catalog["channels"], &layer.layout.paint)?);
+                    Some(paint.prepare(&atlas, &mut surfaces, &channels, &layer.layout.paint)?);
             }
             layer.layout.paint.clear();
         }
@@ -1218,14 +1220,12 @@ impl Stack {
         let (mut preview, mut preview_document) = resources.map_or((None, None), |resources| {
             (Some(&mut resources.images), Some(&mut resources.document))
         });
-        let defaults = material_catalog()?;
-        let defaults = &defaults["channels"];
         let inspecting = inspect.is_some();
         let mask_base = serde_json::json!({ "color": "#000000", "metallic": 0, "roughness": 0.5 });
         let mut linear_base = [0.0; 14];
         let mut encoded_base = [0; 14];
-        for c in &CHANNELS {
-            let fallback = &defaults[c.name]["value"];
+        for c in CHANNELS.iter() {
+            let fallback = c.default;
             let value = if inspecting {
                 mask_base.get(c.name).unwrap_or(fallback)
             } else {
@@ -1390,7 +1390,7 @@ impl Stack {
                 let document = entry["documentMaps"][channel.name].as_str()
                     .map(|id| {
                         documents.prepare(id, &paint.image_documents, assets, side, preview_document.as_deref_mut())?;
-                        documents.image(id, matches!(channel.name, "color" | "emission"))
+                        documents.image(id, channel.srgb)
                     })
                     .transpose()?;
                 spatial |= document.is_some();
@@ -1407,7 +1407,7 @@ impl Stack {
                 };
                 let value = entry["values"]
                     .get(channel.name)
-                    .unwrap_or(&defaults[channel.name]["value"]);
+                    .unwrap_or(channel.default);
                 let mode = if channel.name == "color" {
                     &entry["blend"]
                 } else {
@@ -1750,12 +1750,6 @@ impl Stack {
     }
 }
 
-fn material_catalog() -> Result<Value> {
-    Ok(serde_json::from_str(include_str!(
-        "uv-selection-wasm/src/material_graph/catalog.json"
-    ))?)
-}
-
 pub fn bake_material_fills(config: &Path) -> Result<()> {
     let directory = config.parent().ok_or("烘焙配置路径无效")?;
     bake_material_fills_input(BufReader::new(File::open(config)?), directory)
@@ -1907,6 +1901,8 @@ struct PreparedPreview {
     gutter: usize,
 }
 
+const PREVIEW_SIDES: [usize; 4] = [256, 512, 2048, 4096];
+
 impl MaterialPreview {
     fn write(self, mut resources: Option<&mut PreviewResources>, output: impl Write) -> Result<()> {
         self.prepare(resources.as_deref_mut())?.write(resources, None, output)
@@ -1917,7 +1913,7 @@ impl MaterialPreview {
             source, paint, assets, material_plan, fill_material_plans, surface_sources,
             model_fingerprint, inspect_mask, isolated_layer, uv_guide, live_resolution, live_format,
         } = self;
-        if ![256, 512, 2048, 4096].contains(&live_resolution) {
+        if !PREVIEW_SIDES.contains(&live_resolution) {
             return Err("实时贴图分辨率无效".into());
         }
         let step = crate::glb_surface_cache::ATLAS / live_resolution;
@@ -1948,7 +1944,7 @@ impl PreparedPreview {
         let scene = stack.load_scene(source, step, false, &surface_sources, current, resources, coverage)?;
         match live_format.as_str() {
             "legacy" => stack.write_preview::<6>(&scene, gutter, uv_guide, output),
-            "pbr8" => stack.write_preview::<15>(&scene, gutter, uv_guide, output),
+            "pbr8" => stack.write_preview::<LIVE_STRIDE>(&scene, gutter, uv_guide, output),
             _ => Err("实时贴图格式无效".into()),
         }
     }
@@ -1969,76 +1965,6 @@ impl Stack {
         output.write_all(pixels.maps.as_flattened())?;
         Ok(output.flush()?)
     }
-}
-
-/// Convert the existing PBR preview frame to a channel proof at the same resolution.
-pub fn preview_channel_png(side: u32, packed: &[u8], channel: &str) -> Result<Vec<u8>> {
-    preview_region_png(side, packed, channel, [0,0,side,side])
-}
-
-/// Crop directly from the live frame without encoding the rest of the atlas.
-pub fn preview_region_png(side:u32, packed:&[u8], channel:&str, [left,top,right,bottom]:[u32;4])->Result<Vec<u8>> {
-    if left>=right || top>=bottom || right>side || bottom>side {
-        return Err("预览区域无效".into());
-    }
-    if !matches!(side, 256 | 512 | 2048 | 4096) || packed.len() != side as usize * side as usize * 15 {
-        return Err("预览像素不完整".into());
-    }
-    let map = CHANNELS.iter().find(|map| map.name == channel).ok_or("未知预览通道")?;
-    // The live frame inserts an atlas status byte between roughness and normal.
-    let start = map.start + usize::from(map.start >= 5);
-    let kind = match channel {
-        "color" => png::ColorType::Rgba,
-        _ if map.samples == 3 => png::ColorType::Rgb,
-        _ => png::ColorType::Grayscale,
-    };
-    let srgb = matches!(channel, "color" | "emission");
-    let info = crate::document_png::document_png_info(right-left, bottom-top, kind, srgb as u8, &[]);
-    let mut png = Vec::new();
-    crate::document_png::encode_scanlines(info, &mut png, |stream| {
-        let mut row = Vec::with_capacity(side as usize * 4);
-        for line in packed.chunks_exact(side as usize * 15).take(bottom as usize).skip(top as usize) {
-            let line=&line[left as usize*15..right as usize*15];
-            row.clear();
-            for texel in line.chunks_exact(15) {
-                row.extend_from_slice(&texel[start..start + map.samples]);
-                if kind == png::ColorType::Rgba {
-                    row.push(texel[13]);
-                }
-            }
-            stream.write_all(&row)?;
-        }
-        Ok(())
-    })?;
-    Ok(png)
-}
-
-#[test]
-fn preview_channels_skip_status_and_preserve_color_space_and_alpha() {
-    use png::ColorType::{Grayscale, Rgb, Rgba};
-    let pixel = [10, 20, 30, 40, 50, 7, 60, 70, 80, 90, 100, 110, 120, 130, 140];
-    let frame = pixel.repeat(256 * 256);
-    for (channel, kind, samples, srgb) in [
-        ("color", Rgba, &[10, 20, 30, 130][..], true),
-        ("metallic", Grayscale, &[40], false),
-        ("roughness", Grayscale, &[50], false),
-        ("normal", Rgb, &[60, 70, 80], false),
-        ("height", Grayscale, &[90], false),
-        ("emission", Rgb, &[100, 110, 120], true),
-        ("alpha", Grayscale, &[130], false),
-        ("ao", Grayscale, &[140], false),
-    ] {
-        let bytes = preview_channel_png(256, &frame, channel).unwrap();
-        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes)).read_info().unwrap();
-        assert_eq!(reader.info().srgb.is_some(), srgb, "{channel}");
-        let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut decoded).unwrap();
-        assert_eq!(info.color_type, kind);
-        assert_eq!(decoded, samples.repeat(256 * 256), "{channel}");
-    }
-    assert!(preview_channel_png(256, &frame, "invalid").is_err());
-    assert!(preview_channel_png(512, &frame, "color").is_err());
-    assert!(preview_channel_png(256, &frame[1..], "color").is_err());
 }
 
 pub fn write_material_preview(input: impl Read, output: impl Write) -> Result<()> {

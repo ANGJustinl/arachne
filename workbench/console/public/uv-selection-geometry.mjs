@@ -1,3 +1,4 @@
+import {bandRows,pbrStride,validMaterialStride} from './material-frame.mjs';
 import {modelAttributeFormat} from './model-attribute.mjs';
 
 const wasmURL=new URL('./uv-selection-kernel.wasm',import.meta.url);
@@ -2054,10 +2055,10 @@ export function convertWorkingColorDisplay(target,pixels,id,p3,gamut){
   }finally{kernel.release(pointer,capacity);}
 }
 export function sampleLiveMaterialValues(pixels,size,stride,u,v){
-  const recordsAt=6*8,data=coordinates(14);
+  const recordsAt=6*8,bytes=4*pbrStride,data=coordinates(Math.ceil((recordsAt+bytes)/8));
   kernel.plan_live_material_sample(size,stride,u,v,coordinatePointer);
-  const records=new Uint8Array(data.buffer,coordinatePointer+recordsAt,60);
-  for(let i=0;i<4;i++)records.set(pixels.subarray(data[i],data[i]+stride),15*i);
+  const records=new Uint8Array(data.buffer,coordinatePointer+recordsAt,bytes);
+  for(let i=0;i<4;i++)records.set(pixels.subarray(data[i],data[i]+stride),pbrStride*i);
   return kernelReply(kernel.sample_live_material_values(stride,data[4],data[5],coordinatePointer+recordsAt),readProjectJSON);
 }
 
@@ -2659,14 +2660,14 @@ export function createExposure(width,height,blur,temporal){
 // Keep only one small input band in WASM while reducing a packed material.
 export function reduceMaterial(pixels,side,target,rows=side){
   const stride=pixels.length/(side*rows),scale=side/target;
-  if(rows%32||rows>side||![6,15].includes(stride)||![512,1024,2048,4096].includes(side)||![1,2,4,8].includes(scale))
+  if(rows%bandRows||rows>side||!validMaterialStride(stride)||![512,1024,2048,4096].includes(side)||![1,2,4,8].includes(scale))
     throw Error('材质缩放尺寸无效');
   if(scale===1)return pixels;
-  const result=new Uint8Array(target*rows/scale*stride),band=side*stride*32;
+  const result=new Uint8Array(target*rows/scale*stride),band=side*stride*bandRows;
   let at=0;
   for(let i=0;i<pixels.length;i+=band){
     withKernelBytes(pixels.subarray(i,i+band),ptr=>{
-      const len=kernel.reduce_pbr_band(ptr,side,32,stride,scale);
+      const len=kernel.reduce_pbr_band(ptr,side,bandRows,stride,scale);
       if(!len)throw Error('材质分块失败');
       result.set(new Uint8Array(kernel.memory.buffer,ptr,len),at);at+=len;
     });

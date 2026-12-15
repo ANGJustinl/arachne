@@ -1,3 +1,4 @@
+import {validMaterialStride} from './material-frame.mjs';
 import * as THREE from 'three';
 import {liveStride} from './paint-channels.mjs';
 import {packLiveTextures} from './uv-selection-geometry.mjs';
@@ -160,7 +161,7 @@ export function fillLivePaintTextures(pixels, size, maps, solo = null) {
   const color = maps.color.image.data, scalar = maps.scalar.image.data;
   const detail = maps.detail?.image.data, normal = maps.normal?.image.data, emission = maps.emission?.image.data;
   const stride = liveStride(pixels,size);
-  if(stride!==6&&stride!==15)throw Error('实时贴图尺寸无效');
+  if(!validMaterialStride(stride))throw Error('实时贴图尺寸无效');
   packLiveTextures(pixels,stride,color,scalar,detail,normal,emission,solo);
 }
 

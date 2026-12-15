@@ -1,4 +1,5 @@
-import {tilePng,channels} from './texture-output.mjs';
+import {textureInk,textureLabel} from './paint-channels.mjs';
+import {tilePng} from './texture-output.mjs';
 import {textureLayout} from './texture-layout.mjs';
 
 function trace(ctx,stroke){
@@ -29,7 +30,7 @@ export async function paintTile(doc,name,number,channel,initial,signal){
     <button data-undo>撤销</button><button data-redo>重做</button><button data-cancel>取消</button><button data-apply>应用</button></footer>`;
   const find=q=>dialog.querySelector(q),canvas=find('canvas'),ctx=canvas.getContext('2d');
   const color=find('input'),width=find('[type=number]'),undo=find('[data-undo]'),redo=find('[data-redo]'),apply=find('[data-apply]');
-  find('strong').textContent=name+'  ·  '+number+'  /  '+channels[channel][0];
+  find('strong').textContent=name+'  ·  '+number+'  /  '+textureLabel(channel);
   find('span').textContent=size+' × '+size;
   color.value=initial;width.max=size;width.value=Math.max(1,size/64);
   canvas.width=canvas.height=edge;
@@ -54,7 +55,7 @@ export async function paintTile(doc,name,number,channel,initial,signal){
   canvas.onpointerdown=e=>{
     if(e.button!==0||drawing)return;
     canvas.setPointerCapture(e.pointerId);
-    const ink=channels[channel][2]===1?'#'+color.value.slice(1,3).repeat(3):color.value;
+    const ink=textureInk(channel,color.value);
     drawing={ink,width:Math.max(1,Math.min(size,Math.round(+width.value)||1)),points:[xy(e)]};
     future.length=0;past.push(drawing);trace(ctx,drawing);
   };

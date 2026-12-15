@@ -1,3 +1,4 @@
+import {pbrStride} from './material-frame.mjs';
 import {createExposure} from './uv-selection-geometry.mjs';
 import {poseKeys,applyPose} from './animation-edit.mjs';
 import {channelKey,arrangeKeys,splitKeys,keyId,hasChannel} from './animation-keys.mjs';
@@ -33,7 +34,7 @@ export async function readAnimationPaint(id,body,size,signal){
   const response=await fetch('/api/projects/'+id+'/paint/live',{method:'POST',headers:{'Content-Type':'application/json'},body,signal});
   if(!response.ok)throw Error((await response.json()).error||'无法更新图层动画');
   const bytes=new Uint8Array(await response.arrayBuffer());
-  if(bytes.length!==size*size*15)throw Error('材质修订已变化，请重新预览');
+  if(bytes.length!==size*size*pbrStride)throw Error('材质修订已变化，请重新预览');
   return bytes;
 }
 

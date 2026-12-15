@@ -1,0 +1,138 @@
+//! One channel extraction path for preview crops and paged 8K exports.
+use super::{Result, PREVIEW_SIDES};
+use crate::document_png::{document_png_info, encode_scanlines};
+use crate::material_channels::{channel, Channel, LIVE_STRIDE};
+use png::ColorType;
+
+pub(super) struct ChannelPng {
+    source: &'static Channel,
+    alpha: Option<usize>,
+    pub format: ColorType,
+}
+
+impl ChannelPng {
+    pub fn new(name: &str) -> Option<Self> {
+        let source = channel(name)?;
+        let alpha = if name == "color" {
+            Some(channel("alpha")?.live_start)
+        } else {
+            None
+        };
+        let format = match (source.samples, alpha) {
+            (3, Some(_)) => ColorType::Rgba,
+            (3, None) => ColorType::Rgb,
+            _ => ColorType::Grayscale,
+        };
+        Some(Self {
+            source,
+            alpha,
+            format,
+        })
+    }
+
+    pub fn info(&self, width: u32, height: u32) -> png::Info<'static> {
+        document_png_info(width, height, self.format, self.source.srgb.into(), &[])
+    }
+
+    pub fn append(&self, pixels: &[[u8; LIVE_STRIDE]], out: &mut Vec<u8>) {
+        let start = self.source.live_start;
+        for pixel in pixels {
+            out.extend_from_slice(&pixel[start..start + self.source.samples]);
+            if let Some(alpha) = self.alpha {
+                out.push(pixel[alpha]);
+            }
+        }
+    }
+}
+
+/// Convert a complete PBR preview frame to a channel proof.
+pub fn preview_channel_png(side: u32, packed: &[u8], channel: &str) -> Result<Vec<u8>> {
+    preview_region_png(side, packed, channel, [0, 0, side, side])
+}
+
+/// Encode only the requested rectangle, in the live frame's original row order.
+pub fn preview_region_png(
+    side: u32,
+    packed: &[u8],
+    channel: &str,
+    [left, top, right, bottom]: [u32; 4],
+) -> Result<Vec<u8>> {
+    if left >= right || top >= bottom || right > side || bottom > side {
+        return Err("预览区域无效".into());
+    }
+    let side = side as usize;
+    let (pixels, tail) = packed.as_chunks::<LIVE_STRIDE>();
+    if !PREVIEW_SIDES.contains(&side) || !tail.is_empty() || pixels.len() != side * side {
+        return Err("预览像素不完整".into());
+    }
+    let map = ChannelPng::new(channel).ok_or("未知预览通道")?;
+    let width = right - left;
+    let mut png = Vec::new();
+    encode_scanlines(map.info(width, bottom - top), &mut png, |stream| {
+        let mut row = Vec::with_capacity(width as usize * map.format.samples());
+        for line in pixels[top as usize * side..bottom as usize * side].chunks_exact(side) {
+            row.clear();
+            map.append(&line[left as usize..right as usize], &mut row);
+            stream.write_all(&row)?;
+        }
+        Ok(())
+    })?;
+    Ok(png)
+}
+
+#[test]
+fn preview_channels_skip_status_and_preserve_color_space_and_alpha() {
+    use png::ColorType::{Grayscale, Rgb, Rgba};
+    let pixel = [
+        10, 20, 30, 40, 50, 7, 60, 70, 80, 90, 100, 110, 120, 130, 140,
+    ];
+    let frame = pixel.repeat(256 * 256);
+    for (channel, kind, samples, srgb) in [
+        ("color", Rgba, &[10, 20, 30, 130][..], true),
+        ("metallic", Grayscale, &[40], false),
+        ("roughness", Grayscale, &[50], false),
+        ("normal", Rgb, &[60, 70, 80], false),
+        ("height", Grayscale, &[90], false),
+        ("emission", Rgb, &[100, 110, 120], true),
+        ("alpha", Grayscale, &[130], false),
+        ("ao", Grayscale, &[140], false),
+    ] {
+        let bytes = preview_channel_png(256, &frame, channel).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        assert_eq!(reader.info().srgb.is_some(), srgb, "{channel}");
+        let mut decoded = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut decoded).unwrap();
+        assert_eq!(info.color_type, kind);
+        assert_eq!(decoded, samples.repeat(256 * 256), "{channel}");
+    }
+    assert!(preview_channel_png(256, &frame, "invalid").is_err());
+    assert!(preview_channel_png(512, &frame, "color").is_err());
+    assert!(preview_channel_png(256, &frame[1..], "color").is_err());
+}
+
+#[test]
+fn crop_uses_only_requested_texels_and_preserves_row_order() {
+    let mut pixels = vec![[0; LIVE_STRIDE]; 256 * 256];
+    for (i, pixel) in pixels.iter_mut().enumerate() {
+        pixel[0] = (i % 256) as u8;
+        pixel[1] = (i / 256) as u8;
+        pixel[13] = 177;
+    }
+    let raw = pixels.as_flattened();
+    let bytes = preview_region_png(256, raw, "color", [254, 1, 256, 3]).unwrap();
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .unwrap();
+    let mut out = [0; 16];
+    let info = reader.next_frame(&mut out).unwrap();
+    assert_eq!((info.width, info.height), (2, 2));
+    assert_eq!(
+        out,
+        [254, 1, 0, 177, 255, 1, 0, 177, 254, 2, 0, 177, 255, 2, 0, 177]
+    );
+    for rect in [[0, 1, 0, 2], [0, 0, 1, 257], [4, 2, 1, 3]] {
+        assert!(preview_region_png(256, raw, "alpha", rect).is_err());
+    }
+}

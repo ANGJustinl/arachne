@@ -1,8 +1,9 @@
+import {textureInk,textureLabel,channelSpecs,paintChannels} from './paint-channels.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
 import {sizeLabel,sizes,tileMap,patchTiles,textureLayout,tileFiles,assetPath} from './texture-layout.mjs';
 import {paintTile} from './texture-paint.mjs';
 import {viewportBrush} from './texture-viewport-brush.mjs';
-import {channels,exportTiles} from './texture-output.mjs';
+import {exportTiles} from './texture-output.mjs';
 import {projectDocument} from './material-focus.mjs';
 
 export function texturePanel(root,project,bridge){
@@ -29,7 +30,7 @@ export function texturePanel(root,project,bridge){
   const grid=find('.texture-grid'),number=find('[type=number]'),color=find('[type=color]'),files=find('[type=file]');
   const channel=find('[aria-label="贴图导出通道"]'),status=find('output'),output=find('[data-export]');
   for(const n of sizes)size.add(new Option(n===512?'512 px':sizeLabel(n)+' ('+n+')',n));
-  for(const [id,[label]] of Object.entries(channels))channel.add(new Option(label,id));
+  for(const id of paintChannels)channel.add(new Option(textureLabel(id),id));
   [size,channel].forEach(n=>enhanceSelectMenu(n));
   for(const [key,control] of Object.entries({size,channel,expand,number,color,
       apply:find('[data-add]'),remove:find('[data-remove]'),diameter:find('[aria-label="视口画笔直径"]')}))
@@ -43,7 +44,7 @@ export function texturePanel(root,project,bridge){
     number.value=value;
     const tile=tileMap(layout().tiles.find(t=>t.number===value),channel.value);
     if(loadColor&&tile?.color)color.value=tile.color;
-    color.title=channels[channel.value][2]===1?'灰度值 · 读取红色分量':'当前通道颜色';
+    color.title=channelSpecs[channel.value].type==='scalar'?'灰度值 · 读取红色分量':'当前通道颜色';
     for(const btn of grid.children)btn.setAttribute('aria-pressed',+btn.dataset.number===value);
     find('[data-remove]').disabled=!tile||locked;
     find('[data-remove]').textContent=value===1001?'还原':'移除';
@@ -67,7 +68,7 @@ export function texturePanel(root,project,bridge){
     syncSelectMenu(size);syncSelectMenu(channel);
     const items=tiles.some(t=>t.number===1001)?tiles:[{number:1001},...tiles];
     expand.textContent='UDIM '+items.length+(body.hidden?' ▸':' ▾');
-    find('[data-import]').textContent='导入 UDIM '+channels[channel.value][0];
+    find('[data-import]').textContent='导入 UDIM '+textureLabel(channel.value);
     find('[data-add]').textContent=channel.value==='color'?'设置底色':'设置值';
     find('[data-remove]').title='清除本瓦片当前通道的覆盖';
     if(body.hidden)return;
@@ -112,7 +113,7 @@ export function texturePanel(root,project,bridge){
   find('[data-add]').onclick=()=>run(()=>{
     const n=+number.value;
     if(!number.value||!number.validity.valid)throw Error('请输入 1001 到 1999 的整数');
-    const value=channels[channel.value][2]===1?'#'+color.value.slice(1,3).repeat(3):color.value;
+    const value=textureInk(channel.value,color.value);
     return replace([{number:n,color:value}]);
   });
   find('[data-remove]').onclick=()=>run(()=>{
@@ -124,7 +125,7 @@ export function texturePanel(root,project,bridge){
     if(layout().tiles.length>=100&&!layout().tiles.some(t=>t.number===n))throw Error('最多 100 个瓦片');
     const doc=read(),target=slot,origin=project.origin();
     abort=new AbortController();output.disabled=false;output.textContent='取消';
-    status.textContent='正在准备 '+n+'，'+channels[channel.value][0];
+    status.textContent='正在准备 '+n+'，'+textureLabel(channel.value);
     const file=await paintTile(doc,target,n,channel.value,color.value,abort.signal);
     status.textContent='';
     if(!file)return;

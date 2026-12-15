@@ -1,5 +1,6 @@
 //! Compile the linked PBR graph once and evaluate its tiles with the material kernels.
 
+use crate::material_channels::CHANNELS;
 use crate::color_pixels::{texture_decode_table, LINEAR_BYTES, SRGB_BYTES};
 use crate::material_cache::{MaterialImage, MaterialImageCache};
 use crate::material_atlas::Positions;
@@ -28,16 +29,6 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, &'static str>;
 const INVALID: &str = "材质图节点或端口无效";
-const CHANNELS: [(&str, usize, usize); 8] = [
-    ("color", 0, 3),
-    ("metallic", 3, 1),
-    ("roughness", 4, 1),
-    ("normal", 5, 3),
-    ("height", 8, 1),
-    ("emission", 9, 3),
-    ("alpha", 12, 1),
-    ("ao", 13, 1),
-];
 
 #[derive(Clone, Copy)]
 enum Scalar {
@@ -225,10 +216,10 @@ impl Plan {
                 value
             };
             let ports = match kind.as_str() {
-                "paint" => fields(&CHANNELS.map(|(name, offset, size)| {
+                "paint" => fields(&CHANNELS.each_ref().map(|channel| {
                     (
-                        name,
-                        Source::Paint(offset, if size == 3 { Kind::Color } else { Kind::Scalar }),
+                        channel.name,
+                        Source::Paint(channel.start, if channel.samples == 3 { Kind::Color } else { Kind::Scalar }),
                     )
                 })),
                 "value" => fields(&[("value", s("value")?)]),
@@ -373,13 +364,14 @@ impl Plan {
                         Source::Scalar(Scalar::Int(1)),
                     ];
                     let mut out = base;
-                    for (i, (name, _, size)) in CHANNELS.iter().enumerate() {
-                        let fallback = if *size == 1 && !p[*name].is_null() {
-                            s(*name)?
+                    for (i, channel) in CHANNELS.iter().enumerate() {
+                        let name = channel.name;
+                        let fallback = if channel.samples == 1 && !p[name].is_null() {
+                            s(name)?
                         } else {
                             base[i]
                         };
-                        out[i] = get(*name, fallback)?;
+                        out[i] = get(name, fallback)?;
                     }
                     vec![("surface", Port::Surface(out))]
                 }
@@ -1126,7 +1118,8 @@ unsafe fn evaluate_tile(
     };
     tile.run(plan, images);
     let mut fields = Vec::with_capacity(8);
-    for (i, (_, start, components)) in CHANNELS.into_iter().enumerate() {
+    for (i, channel) in CHANNELS.iter().enumerate() {
+        let (start, components) = (channel.start, channel.samples);
         if start + components > width {
             break;
         }

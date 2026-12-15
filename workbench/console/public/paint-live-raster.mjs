@@ -1,3 +1,4 @@
+import {validMaterialStride} from './material-frame.mjs';
 import {liveChannelFormat,rasterLiveChannel} from './uv-selection-geometry.mjs';
 import {liveStride} from './paint-channels.mjs';
 
@@ -15,7 +16,7 @@ function raster(pixels,size,target,start,[offset,components,fill,ink]){
   const stride=liveStride(pixels,size);
   const count=Math.max(0,Math.min(size*size-start,Math.floor(target.length/4)));
   if(!count)return target;
-  if(stride!==6&&stride!==15)throw Error('实时贴图尺寸无效');
+  if(!validMaterialStride(stride))throw Error('实时贴图尺寸无效');
   rasterLiveChannel(target,pixels,stride,start,count,offset,components,fill,ink?size:0,ink);
   return target;
 }

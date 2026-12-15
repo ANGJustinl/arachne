@@ -1,8 +1,9 @@
+import {textureInk,textureLabel} from './paint-channels.mjs';
 import {bindGesture,recordedGesture,playingGestures} from './ui-gesture.mjs';
 import {Matrix4,Vector3,Vector4,DoubleSide,BackSide} from 'three';
 import {projectUdimStroke} from './uv-selection-geometry.mjs';
 import {tileMap,textureLayout} from './texture-layout.mjs';
-import {channels,tilePng} from './texture-output.mjs';
+import {tilePng} from './texture-output.mjs';
 
 // Pack only faces overlapping the stroke rectangle. Keep non-target geometry
 // for occlusion and keep clip w for perspective-correct interpolation in Rust.
@@ -138,14 +139,14 @@ export function viewportBrush({bridge,button,diameter,status,read,run}){
       const rect=view.getBoundingClientRect(),canvas=document.createElement('canvas');
       canvas.width=Math.round(rect.width);canvas.height=Math.round(rect.height);
       const ctx=canvas.getContext('2d',{willReadFrequently:true});
-      const ink=channels[channel][2]===1?'#'+color.slice(1,3).repeat(3):color;
+      const ink=textureInk(channel,color);
       const radius=diameter.valueAsNumber/2;
       ctx.strokeStyle=ctx.fillStyle=ink;ctx.lineWidth=2*radius;ctx.lineCap='round';
       canvas.className='udim-stroke-preview';view.append(canvas);
       view.setPointerCapture(e.pointerId);
       stroke={view,viewport,pointer:e.pointerId,doc,slot,channel,ink,rect,canvas,ctx,radius,
         left:canvas.width,top:canvas.height,right:0,bottom:0};
-      status.textContent=slot+' · '+channels[channel][0]+' · Esc 取消笔触';
+      status.textContent=slot+' · '+textureLabel(channel)+' · Esc 取消笔触';
       if(recordedGesture){stroke.path=[];stroke.started=performance.now();}
       append(stroke,e);return true;
     }
@@ -212,7 +213,7 @@ export function viewportBrush({bridge,button,diameter,status,read,run}){
     let shared;
     for(const tile of tiles){
       signal.throwIfAborted();
-      status.textContent='正在绘制 '+tile.number+' · '+channels[channel][0];
+      status.textContent='正在绘制 '+tile.number+' · '+textureLabel(channel);
       const get=()=>tilePng(doc,slot,tile.number,channel,signal);
       const own=tileMap(layout.tiles.find(t=>t.number===tile.number),channel);
       const base=await (own?get():(shared??=get()));
@@ -221,7 +222,7 @@ export function viewportBrush({bridge,button,diameter,status,read,run}){
     signal.throwIfAborted();
     if(read().slot!==slot||read().doc?.id!==doc.id)throw Error('绘制目标已切换');
     await bridge.importProjectMaps(files,{id:doc.id,revision:doc.revision},{slot,channel});
-    if(!signal.aborted)status.textContent='已绘制 '+channels[channel][0]+' · '+tiles.map(t=>t.number).join('、');
+    if(!signal.aborted)status.textContent='已绘制 '+textureLabel(channel)+' · '+tiles.map(t=>t.number).join('、');
   }
   bindGesture(button,'texture.brush',async(value,play,signal,issue,editor)=>{
     const {doc,slot,channel,locked}=read();

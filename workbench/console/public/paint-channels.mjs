@@ -2,6 +2,9 @@ import {materialGraphSchema,materialStackSchema,processPaintMaterials} from './u
 
 // Stable legacy prefix: RGB, metal, rough, diagnostics. V2 appends the other maps.
 export const channelSpecs=materialGraphSchema().channels;
+export const textureLabel=key=>key==='color'?'底色':channelSpecs[key].name;
+// Single-channel painting uses the red component of the chosen color.
+export const textureInk=(key,color)=>channelSpecs[key].type==='scalar'?'#'+color.slice(1,3).repeat(3):color;
 export const paintChannels=Object.keys(channelSpecs),legacyChannels=paintChannels.slice(0,3);
 const {channelBlends,normalBlends}=materialStackSchema();
 export const channelBlendChoices=channel=>channel==='normal'?normalBlends:channel==='emission'?channelBlends.filter(([k])=>k!=='passthrough'):channelBlends;
