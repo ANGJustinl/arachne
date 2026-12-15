@@ -19,6 +19,18 @@ b: Bridge
 
 
 @server.tool(annotations=read)
+def camo_status() -> dict[str, Any]:
+    """核对本机的 Camo CLI 版本和可选集成配置。不会启动工作台或 Blender。"""
+    return {
+        "version": b.cli_version(),
+        "workbench_port": b.port,
+        "arachne_cli_configured": bool(b.arachne and Path(b.arachne).is_file()),
+        "blender_configured": bool(b.blender and Path(b.blender).is_file()),
+        "game_directory_configured": bool(b.game and Path(b.game).is_dir()),
+    }
+
+
+@server.tool(annotations=read)
 def camo_list() -> dict[str, Any]:
     """列出可用 Camo 项目、sources 的 OBJ、inbox 中的面板 ZIP。只传文件名，不要路径。"""
     return b.inventory()
@@ -62,6 +74,12 @@ def camo_check(project: str, packages: list[str], normal: Normal = "flip-green")
 
 
 @server.tool(annotations=create)
+def camo_import(project: str, up: Literal["y", "z"] = "y") -> dict[str, Any]:
+    """把项目的 Painter.obj 和 Painter.mtl 导入运行中的本机 Arachne。每次新建独立纹理工程，返回打开链接。"""
+    return b.import_model(project, up)
+
+
+@server.tool(annotations=create)
 def camo_export(
     project: str,
     packages: list[str],
@@ -69,10 +87,24 @@ def camo_export(
     normal: Normal = "flip-green",
     size: int = 4096,
     png_only: bool = False,
+    camo_size: int | None = None,
+    color_adjustment: Literal["full-v2", "a3-shadows"] | None = None,
+    remove_vehicle_decals: bool = False,
 ) -> dict[str, Any]:
     """使用 camo_check 返回的 check_id 和完全相同的输入及顺序。在 out 新目录生成 PNG 和游戏涂装。
-    png_only=true 时只生成对接的 PNG。size 可选 512、1024、2048、4096 或 8192。不会安装到游戏。"""
-    return b.publish(project, packages, check_id, normal, size, png_only)
+    png_only=true 时只生成对接的 PNG。size 和可选的 camo_size 可为 512、1024、2048、4096 或 8192。
+    色彩补偿、去贴纸默认关闭，仅适用于 DDS。不会安装到游戏。"""
+    return b.publish(project, packages, check_id, normal, size, png_only, camo_size=camo_size,
+                     color_adjustment=color_adjustment, remove_vehicle_decals=remove_vehicle_decals)
+
+
+@server.tool(annotations=create)
+def camo_render(
+    project: str, packages: list[str], check_id: str, normal: Normal = "flip-green"
+) -> dict[str, Any]:
+    """使用与 camo_check 相同的输入和 check_id，调用本机 Blender 创建按 UDIM 分材质的 .blend 和 FBX。
+    只生成模型与关联的 OpenGL PNG，不渲染成片。请查看 missing 和 unused。"""
+    return b.render(project, packages, check_id, normal)
 
 
 if __name__ == "__main__":

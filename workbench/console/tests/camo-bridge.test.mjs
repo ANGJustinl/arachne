@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {unzipSync} from 'three/addons/libs/fflate.module.js';
 import {pack,plan,readReport} from '../public/camo-bridge.mjs';
+import {textureContext,texturePlugins} from '../public/texture-plugins.mjs';
 
 const report={vehicle:'swatch_demo',slots:[{name:'Swatch',game_texture:'swatch_c',tiles:[1001,1002]}]};
 const fixture=()=>{
@@ -14,24 +15,38 @@ const fixture=()=>{
     paint:{textureSets:{},textureLayout:{Swatch:{size:512,tiles}},assets}};
 };
 const inputs={report,hash:'test'};
+const context=(doc,read=()=>doc)=>textureContext({read,slot:'Swatch',signal:new AbortController().signal});
+test('texture plugins see only copied metadata and declared export operations',async()=>{
+  const doc=fixture(),host=context(doc);
+  assert.equal(texturePlugins.find(p=>p.id==='camo').api,host.api);
+  assert.equal(host.paint,undefined);
+  assert.equal(host.read,undefined);
+  host.layout('Swatch').tiles[0].channels.pop();
+  assert.ok(host.layout('Swatch').tiles[0].channels.includes('normal'));
+  assert.throws(()=>host.layout('Unknown'),/未知/);
+  await assert.rejects(host.png('Swatch',2000,'normal'),/无效/);
+  await assert.rejects(host.png('Swatch',1001,'unknown'),/无效/);
+  doc.revision++;
+  assert.throws(host.current,/修订/);
+});
 test('Camo checks the input report and names shared tiles',async()=>{
   const raw=JSON.stringify(report);
   const input=await readReport(new Blob([raw]));
   assert.equal(input.hash,createHash('sha256').update(raw).digest('hex'));
   const doc=fixture();
-  assert.deepEqual(plan(doc,input,['Swatch'],false).channels,['color']);
+  assert.deepEqual(plan(context(doc),input,['Swatch'],false).channels,['color']);
   delete doc.paint.textureLayout.Swatch.tiles[1].asset;
-  assert.deepEqual(plan(doc,input,['Swatch'],false).shared,['Swatch · 1002']);
+  assert.deepEqual(plan(context(doc),input,['Swatch'],false).shared,['Swatch · 1002']);
   doc.paint.textureLayout.Swatch.tiles.push({number:1003});
-  assert.throws(()=>plan(doc,input,['Swatch'],false),/报告之外/);
+  assert.throws(()=>plan(context(doc),input,['Swatch'],false),/报告之外/);
   await assert.rejects(readReport(new Blob(['{}'])),/准备报告/);
 });
 test('Camo keeps both UDIMs and all four maps in one revision',async t=>{
   const doc=fixture();
-  const job=plan(doc,inputs,['Swatch'],true);
+  const host=context(doc),job=plan(host,inputs,['Swatch'],true);
   t.mock.method(globalThis,'fetch',async url=>url.endsWith('fields=revision')?
     Response.json({revision:7}):new Response(url.split('/').at(-1)));
-  const data=await pack(doc,job,()=>doc,new AbortController().signal,()=>{});
+  const data=await pack(host,job,new AbortController().signal,()=>{});
   const entries=unzipSync(new Uint8Array(await data.arrayBuffer()));
   assert.equal(Object.keys(entries).length,9);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(entries['manifest.json'])),job);
@@ -40,8 +55,8 @@ test('Camo keeps both UDIMs and all four maps in one revision',async t=>{
   }
 });
 test('Camo refuses local and server revision drift and honors cancellation',async t=>{
-  const doc=fixture(),job=plan(doc,inputs,['Swatch'],false);
-  const run=(read,signal=new AbortController().signal)=>pack(doc,job,read,signal,()=>{});
+  const doc=fixture(),job=plan(context(doc),inputs,['Swatch'],false);
+  const run=(read,signal=new AbortController().signal)=>pack(context(doc,read),job,signal,()=>{});
   t.mock.method(globalThis,'fetch',async url=>url.endsWith('fields=revision')?
     Response.json({revision:8}):new Response('test'));
   await assert.rejects(run(()=>({...doc,revision:8})),/修订/);
@@ -66,7 +81,7 @@ if(process.env.ARACHNE_CAMO_SMOKE==='1'||
     const python=(...args)=>execFileSync(process.env.PYTHON||'python',['-X','utf8',...args],
       {cwd:example,encoding:'utf8',timeout:15000,windowsHide:true});
     python('example.py',tmp);
-    const browser=await chromium.launch();
+    const browser=await chromium.launch({executablePath:process.env.ARACHNE_BROWSER});
     t.after(()=>browser.close());
     const page=await browser.newPage();
     page.setDefaultTimeout(15000);
@@ -86,6 +101,7 @@ if(process.env.ARACHNE_CAMO_SMOKE==='1'||
     await page.route('**/*',async route=>{
       const {pathname}=new URL(route.request().url());
       if(pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+      if(pathname==='/api/plugins/camo/list')return route.fulfill({json:{enabled:false}});
       if(pathname==='/api/projects/demo')return route.fulfill({json:{revision}});
       let file;
       if(/^\/[\w-]+\.(mjs|wasm)$/.test(pathname))file='../public'+pathname;

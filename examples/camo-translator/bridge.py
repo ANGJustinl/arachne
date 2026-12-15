@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from contextlib import ExitStack
@@ -47,6 +48,7 @@ SCALES = [
     200,
 ]
 SIZES = [512, 1024, 2048, 4096, 8192]
+ADJUSTMENTS = ("full-v2", "a3-shadows")
 MIB = 1024**2
 
 
@@ -88,7 +90,7 @@ def digest(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def convert_png(raw, size, flip, dest=None):
+def convert_png(raw, size, flip, dest=None, *, normal_map=False):
     require(raw[:8] == b"\x89PNG\r\n\x1a\n" and len(raw) > 25 and raw[24] == 8, "需要 8 位 PNG")
     with Image.open(io.BytesIO(raw), formats=["PNG"]) as im:
         require(
@@ -98,7 +100,7 @@ def convert_png(raw, size, flip, dest=None):
             "PNG 尺寸、模式或帧数与清单不符",
         )
         im.load()
-        if flip:
+        if flip or normal_map:
             require(im.mode in ("RGB", "RGBA"), "法线必须有 RGB 通道")
         if dest is not None:
             if flip:
@@ -125,8 +127,19 @@ class Bridge:
         self.cli = cfg.get("cli")
         self.game = cfg.get("game_root")
         self.arachne = cfg.get("arachne_cli")
+        self.data = cfg.get("arachne_data")
+        self.port = cfg.get("arachne_port", 8766)
+        self.blender = cfg.get("blender")
+
+    def cli_version(self):
+        version = self.run("--version")
+        require(re.fullmatch(r"camo-translator 0\.6\.\d+", version),
+                f"需要 Camo Translator CLI 0.6.x，当前为 {version[:80]}")
+        return version
 
     def run(self, *args, ara=False):
+        if not ara and args != ("--version",):
+            self.cli_version()
         executable = self.arachne if ara else self.cli
         key = "arachne_cli" if ara else "cli"
         require(
@@ -138,6 +151,10 @@ class Bridge:
             and (os.name != "nt" or Path(executable).suffix.lower() == ".exe"),
             "请直接指定可执行文件",
         )
+        if ara and self.data:
+            require(Path(self.data).is_absolute() and Path(self.data).is_dir(),
+                    "arachne_data 必须是工作台数据目录的绝对路径")
+            args = ("--data-dir", self.data, *args)
         result = subprocess.run(
             [executable, *map(str, args)],
             stdin=subprocess.DEVNULL,
@@ -156,6 +173,39 @@ class Bridge:
                 f"{key} 退出码 {result.returncode} · " + (result.stderr or result.stdout)[-2000:]
             )
         return result.stdout.strip()
+
+    def import_model(self, project, up="y"):
+        """Use the same OBJ/MTL import route as the local workbench. Never follow redirects."""
+        import httpx
+
+        folder, _, _ = self.report(project)
+        require(up in ("y", "z"), "模型向上轴应为 y 或 z")
+        require(type(self.port) is int and 1024 <= self.port <= 65535, "arachne_port 无效")
+        origin = f"http://127.0.0.1:{self.port}"
+        try:
+            health = httpx.get(origin + "/api/health", trust_env=False, timeout=5)
+            health.raise_for_status()
+            status = health.json()
+        except (ValueError, httpx.HTTPError) as exc:
+            raise RuntimeError(f"请先启动本地 Arachne 工作台 · {origin}") from exc
+        require(isinstance(status, dict) and status.get("product") == "Arachne"
+                and status.get("ok") and status.get("localOnly"), "端口未提供本机 Arachne 服务")
+        with (inside(folder, "Painter.obj").open("rb") as obj,
+              inside(folder, "Painter.mtl").open("rb") as mtl):
+            try:
+                response = httpx.post(
+                    origin + "/api/projects/obj-import",
+                    params={"name": project, "projectTemplate": "texture", "up": up},
+                    files={"model": ("Painter.obj", obj), "attachment": ("Painter.mtl", mtl)},
+                    headers={"Origin": origin}, trust_env=False, follow_redirects=False,
+                    timeout=httpx.Timeout(420, connect=5),
+                )
+            except httpx.HTTPError as exc:
+                raise RuntimeError(f"请核对本地工作台 {origin} 及其项目列表，避免重复导入 · {exc}") from exc
+        require(response.status_code == 201, "工作台导入失败 · " + response.text[:400])
+        doc = response.json()
+        return {"project": project, "id": doc["id"], "revision": doc["revision"],
+                "material": doc["source"]["material"], "url": f"{origin}/paint.html?project={doc['id']}"}
 
     def inventory(self):
         return {
@@ -239,7 +289,7 @@ class Bridge:
         return {
             "vehicle": r["vehicle"],
             "report": str(path),
-            "model": str(folder / "Painter.obj") if (folder / "Painter.obj").is_file() else None,
+            "model": str(folder / "Painter.obj") if inside(folder, "Painter.obj").is_file() else None,
             "scale": uv.get("scale_percent"),
             "overlap_pairs": len(uv.get("overlaps", [])),
             "reused_without_uv2": uv.get("reused_without_uv2"),
@@ -247,12 +297,13 @@ class Bridge:
             "slot_count": len(r["slots"]),
         }
 
-    def check(self, project, packages, normal="flip-green", stage=None):
+    def check(self, project, packages, normal="flip-green", stage=None, *, for_blender=False):
         require(normal in ["flip-green", "keep"], "normal 只支持 flip-green 或 keep")
         folder, report_path, report = self.report(project)
         report_hash = digest(report_path)
         require(isinstance(packages, list) and 1 <= len(packages) <= 32, "需要 1 到 32 个交接包")
         token = hashlib.sha256()
+        token.update(json.dumps([project, packages]).encode())
         token.update((digest(folder / "project.json") + report_hash + normal).encode())
         selected, source_names, seen_names, shared, images = [], set(), set(), [], []
         ref = None
@@ -343,32 +394,35 @@ class Bridge:
                     seen_names.add(name.casefold())
                     side = row["size"]
                     require(type(side) is int and side in SIZES, "无效的源贴图尺寸")
+                    require(len(set(slot["tiles"])) == len(slot["tiles"]), "报告中的 UDIM 重复")
                     for t in slot["tiles"]:
                         require(type(t) is int and 1001 <= t <= 1999, "无效 UDIM")
                         for ch in m["channels"]:
                             key = f"s{i}/{ch}.{t}.png"
                             expected.add(key)
                             filename = f"Painter_{name}_{CHANNELS[ch]}.{t}.png"
-                            images.append(
-                                (z, key, side, ch == "normal" and normal == "flip-green", filename)
-                            )
+                            images.append((z, key, side, ch == "normal", filename))
                 actual = set(z.namelist())
                 require(
                     actual == expected,
                     "瓦片缺失或存在额外文件 · " + str(sorted(actual ^ expected)[:5]),
                 )
-            for archive, key, side, flip, filename in images:
+            for archive, key, side, is_normal, filename in images:
+                # The game consumes DirectX. Blender consumes OpenGL, including
+                # older builds without ShaderNodeSeparateColor.
+                flip = is_normal and ((normal == "flip-green") != for_blender)
                 convert_png(
-                    archive.read(key), side, flip, None if stage is None else stage / filename
+                    archive.read(key), side, flip, None if stage is None else stage / filename,
+                    normal_map=is_normal,
                 )
         scale = (report.get("uv2_overlaps") or {}).get("scale_percent")
         require(scale in SCALES, "报告没有可用的 Camo 缩放档位，请用 0.6 重新准备")
         missing = [s["name"] for s in report["slots"] if s["name"] not in selected]
-        destinations = {s["game_texture"] for s in report["slots"] if s["name"] in selected}
+        destinations = {s["game_texture"].casefold() for s in report["slots"] if s["name"] in selected}
         linked = [
             s["name"]
             for s in report["slots"]
-            if s["name"] in missing and s["game_texture"] in destinations
+            if s["name"] in missing and (s.get("game_texture") or "").casefold() in destinations
         ]
         require(not linked, "请一并导出共用游戏贴图的槽 · " + ", ".join(linked))
         return {
@@ -385,8 +439,14 @@ class Bridge:
             "check_id": token.hexdigest(),
         }
 
-    def publish(self, project, packages, check_id, normal="flip-green", size=4096, png_only=False):
-        require(size in SIZES, "输出尺寸不受支持")
+    def publish(self, project, packages, check_id, normal="flip-green", size=4096, png_only=False,
+                *, camo_size=None, color_adjustment=None, remove_vehicle_decals=False, source=None):
+        require(type(size) is int and size in SIZES, "输出尺寸不受支持")
+        require(camo_size is None or type(camo_size) is int and camo_size in SIZES, "Camo 尺寸不受支持")
+        require(color_adjustment is None or color_adjustment in ADJUSTMENTS, "未知色彩补偿")
+        require(type(remove_vehicle_decals) is bool, "去贴纸选项应为布尔值")
+        require(not (png_only and (color_adjustment or remove_vehicle_decals or camo_size)),
+                "只输出 PNG 时不可指定 DDS 选项")
         require(
             isinstance(check_id, str) and len(check_id) == 64,
             "请先执行 check，使用本次返回的 check_id",
@@ -397,6 +457,8 @@ class Bridge:
             png.mkdir()
             info = self.check(project, packages, normal, png)
             require(info["check_id"] == check_id, "输入或法线选项有变化，请重新检查")
+            if source is not None:
+                require(source == (info["arachne_project"], info["revision"]), "不是当前工程或修订")
             if not png_only:
                 out = work / "skin"
                 args = [
@@ -416,14 +478,25 @@ class Bridge:
                     args.extend(["--slot", slot])
                 if "normal" in info["channels"]:
                     args.append("--material")
+                if camo_size is not None:
+                    args.extend(["--camo-size", camo_size])
+                if color_adjustment:
+                    args.extend(["--color-adjustment", color_adjustment])
+                if remove_vehicle_decals:
+                    args.append("--remove-vehicle-decals")
                 self.run(*args)
                 receipt = read_json(out / "export-report.json")
-                require(
-                    (out / leaf(receipt["skin_config"])).is_file()
-                    and all((out / leaf(s["file"])).is_file() for s in receipt["slots"])
-                    and receipt["slots"],
-                    "找不到报告中列出的 BLK 或 DDS",
-                )
+                files = [receipt["skin_config"]]
+                for row in receipt["slots"]:
+                    files.append(row["file"])
+                    files.extend(row[k] for k in ("material_file", "camo_base_file") if row.get(k))
+                require(receipt["slots"] and all(inside(out, f).is_file() for f in files),
+                        "找不到报告中列出的 BLK 或 DDS")
+                info["files"] = sorted(f.name for f in out.iterdir() if f.suffix in {".dds", ".blk"})
+                info["color_adjustment"] = receipt.get("color_adjustment")
+                info["remove_vehicle_decals"] = receipt.get("remove_vehicle_decals", False)
+                info["base_size"] = receipt.get("base_size")
+                info["camo_size"] = receipt.get("camo_size")
                 info["conflict_pixels"] = receipt.get("camo_shared_color_conflicts")
                 info["missing_uv2_pixels"] = sum(
                     s["reused_pixels_missing_uv2"] for s in receipt["slots"]
@@ -442,16 +515,47 @@ class Bridge:
             )
             return info
 
+    def render(self, project, packages, check_id, normal="flip-green"):
+        """Keep the linked PNGs in their final location for both Blender and FBX."""
+        require(self.blender and Path(self.blender).is_absolute() and Path(self.blender).is_file(),
+                "请在 settings.json 配置 blender 可执行文件的绝对路径")
+        folder, _, _ = self.report(project)
+        model = inside(folder, "Painter.obj")
+        require(model.is_file() and inside(folder, "Painter.mtl").is_file(), "需要 Painter.obj 和 Painter.mtl")
+        dest = Path(tempfile.mkdtemp(prefix="render-", dir=self.dirs["out"]))
+        try:
+            png, out = dest / "png", dest / "model"
+            png.mkdir()
+            info = self.check(project, packages, normal, png, for_blender=True)
+            require(info["check_id"] == check_id, "输入或法线选项有变化，请重新检查")
+            self.run("render", "--painter", model, "--textures", png, "--blender", self.blender,
+                     "--normal-format", "opengl", "--out", out)
+            report = read_json(out / "render-report.json")
+            require(all((out / name).is_file() for name in ("Render.blend", "Render.fbx")),
+                    "未生成完整的 Blender 和 FBX 文件")
+            require(report["linked_pngs"], "渲染模型未关联贴图，请检查槽名")
+            return {"blend": str(out / "Render.blend"), "fbx": str(out / "Render.fbx"),
+                    "report": str(out / "render-report.json"), "normal_format": "opengl",
+                    "links": len(report["linked_pngs"]), "slots": report["material_slots"],
+                    "missing": report["missing_pngs"][:100], "unused": report.get("unused_pngs", [])[:100]}
+        except Exception:
+            shutil.rmtree(dest)
+            raise
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--settings", type=Path, default=SETTINGS)
-    parser.add_argument("action", choices=["list", "inspect", "check", "png", "export"])
+    parser.add_argument("action", choices=["list", "inspect", "import", "check", "png", "export", "render"])
     parser.add_argument("project", nargs="?")
     parser.add_argument("packages", nargs="*")
     parser.add_argument("--normal", choices=["flip-green", "keep"], default="flip-green")
     parser.add_argument("--size", type=int, default=4096, choices=SIZES)
     parser.add_argument("--check-id")
+    parser.add_argument("--up", choices=["y", "z"], default="y")
+    parser.add_argument("--camo-size", type=int, choices=SIZES)
+    parser.add_argument("--color-adjustment", choices=ADJUSTMENTS)
+    parser.add_argument("--remove-vehicle-decals", action="store_true")
     args = parser.parse_args()
     try:
         b = Bridge(args.settings)
@@ -459,8 +563,12 @@ def main():
             result = b.inventory()
         elif args.action == "inspect":
             result = b.inspect(args.project)
+        elif args.action == "import":
+            result = b.import_model(args.project, args.up)
         elif args.action == "check":
             result = b.check(args.project, args.packages, args.normal)
+        elif args.action == "render":
+            result = b.render(args.project, args.packages, args.check_id, args.normal)
         else:
             result = b.publish(
                 args.project,
@@ -469,6 +577,8 @@ def main():
                 args.normal,
                 args.size,
                 args.action == "png",
+                camo_size=args.camo_size, color_adjustment=args.color_adjustment,
+                remove_vehicle_decals=args.remove_vehicle_decals,
             )
         print(json.dumps(result, ensure_ascii=False, indent=2))
     except (

@@ -2,7 +2,11 @@
 
 在「窗口 → 纹理集 → UDIM → Camo Translator」导出多瓦片贴图。用同一目录的 Python 程序，或在支持 stdio 的 AI 助手里，检查贴图并调用 [Camo Translator 0.6 CLI](https://github.com/MinatoJT/WarThunder-Camo-Translator/releases/tag/v0.6) 生成自定义涂装。
 
-这是可选示例，适配 Arachne 0.2.5。工作台仍负责绘制。面板从用户选定的准备报告读取材质槽和 UDIM，复用工作台的 `tilePng`，生成本地 ZIP。它不启动子进程，不开放新端口，也不要求安装 Python。Python 桥接程序在工作台之外运行，既能单独使用，也能由 MCP 客户端启动。两个软件间需手动传递模型和 ZIP。
+适配 Arachne 0.2.5 和 Camo Translator CLI 0.6.x。工作台负责绘制，Camo 负责原 UV 重投影及材质打包。[架构图、源码索引及 Blender 对照](../../docs/architecture-camo.zh-CN.md) 说明了两者的分工。
+
+- **本地直连** 可在面板选项目，校验贴图，再生成 DDS 和 BLK。Python 与 Camo 可执行文件都由本机配置指定。
+- **文件交接** 可在普通工作台手选准备报告，下载 ZIP。下载本身无需 Python。也可将多个槽分批打包，在命令行或 MCP 一起发布。
+- **MCP** 通过 stdio 提供 11 个工具，可从准备报告到模型导入，再到涂装或 Blender 模型导出。
 
 ## 先看示例
 
@@ -19,7 +23,29 @@ $check = & $py bridge.py --settings demo/demo.json check Swatches swatches.zip |
 
 示例用两块合成色板，不依赖游戏或 Camo CLI。查看 `demo/out/r7-*/png`，1001 应为红色，1002 应为青绿色。每块各有底色、金属度、粗糙度、法线。若要试用面板，可以在当前分支的工作台中导入 `demo/projects/Swatches/Painter.obj` 和配套 MTL，给两个瓦片分别设置底色，使用同目录准备报告。将新 ZIP 放到 `demo/inbox`，把上述命令中的 swatches.zip 换成实际文件名。
 
-## 接入本地项目
+## 启动直连模式
+
+使用本分支的源码工作台。新机器需准备 Node.js 24 或更高版本、Rust 及原生构建工具。在仓库根目录执行 `npm run setup:win` 安装工作台依赖并构建组件，确认工作台能启动。以下命令在 `examples/camo-translator` 内运行，`$py` 沿用上节的虚拟环境。
+
+1. 从 `settings.example.json` 创建本机专用的 `settings.json`。`workspace` 指向 Camo 工作区，`cli` 指向 v0.6 的 `camo-translator-cli.exe`。若首次试用，可将 `workspace` 指向上节 `demo` 的绝对路径。`arachne_data` 与 `arachne_cli` 用于查询相同的工程列表，`arachne_port` 默认 8766。`game_root` 和 `blender` 分别供读取游戏资源和生成渲染模型使用。未使用的可选字段可删去。
+2. 第一扇 PowerShell 窗口运行以下命令。服务只监听本机。`--open` 用默认浏览器打开工作台。按 Ctrl+C 关闭服务。
+
+```powershell
+& $py start_workbench.py --open
+```
+
+3. 在同一目录另开 PowerShell。使用 `camo_import` 或以下命令导入 `Painter.obj` 和 `Painter.mtl`，按返回的链接打开。每次导入会创建独立工程。已有同一工程时直接在「文件 → 打开工程」里打开。
+
+```powershell
+& .\.venv\Scripts\python.exe bridge.py import Swatches
+```
+
+4. 保留导入的 UV，先在纹理集内给 1001 与 1002 设置不同底色。打开「窗口 → 纹理集 → UDIM → Camo Translator」，本地项目选 `Swatches`。首次试验建议选 512 px。勾选四通道时，按绘制来源指定 OpenGL 或 DirectX。
+5. 先点「校验并发送」。这里只将包送到本机 `inbox`。确认提示的共享图层和跳过的槽，再点「生成 DDS 和 BLK」。输出在 `out` 的新子目录。面板一次处理一个包，分批发布用下面的文件流程。需要更改选项时重新校验。
+
+启动脚本为该进程设置 `ARACHNE_CAMO_PYTHON` 和 `ARACHNE_CAMO_SETTINGS`。本地路由只接受同源 POST，支持列出项目、读取必要的报告字段、接收 ZIP 校验及发布。没有新监听端口。普通启动默认只提供文件交接。
+
+## 用文件交接已有项目
 
 1. 将 `settings.example.json` 复制为 `settings.json`。修改工作区和可执行文件的绝对路径。请指定 `camo-translator-cli.exe`。仅模型提取、查询载具和准备模型需要 `game_root`，这些命令读取本地游戏资源。可选的 `arachne_cli` 仅用于查询工程。
 2. 运行 `& $py bridge.py list` 初始化工作区。将**完整的** Camo 项目复制到 `projects/项目名` 下，保留 project.json、prepare-report.json 及绘制模型。也可以先整理 OBJ 的 Reused 对象，把 OBJ 放进 `sources`，通过 MCP 创建新项目。
@@ -36,16 +62,27 @@ $check
 
 每次输出至 `out` 下的新目录。png 保留转换后的贴图，skin 中是 DDS、BLK 和 export-report.json。receipt.json 记录输入、跳过的槽、缺失 UV2 和冲突像素数。不会改写原工程或游戏目录。需要只生成 PNG 时将 export 换成 png。
 
+色彩补偿可选 `--color-adjustment full-v2` 或 `--color-adjustment a3-shadows`。`--remove-vehicle-decals` 只适用于支持对应遮罩的材质。`--camo-size` 单独指定 Camo 图尺寸。这些选项均由 v0.6 CLI 处理。
+
+同一份检查结果可用于创建 Blender 和 FBX 模型。请先设置 `blender` 的绝对路径。保留整个输出目录，模型引用同级的 `png` 目录。报告中的 `missing` 和 `unused` 便于检查漏图，只有底色时缺少其他三个通道属于预期。
+
+```powershell
+& $py bridge.py render MyDesign Camo-r7-s0.zip --check-id $check.check_id
+```
+
 ## 用作 MCP 服务
 
 参考 `codex.example.toml`，用本机的虚拟环境 Python 和 camo_mcp.py 绝对路径配置客户端。默认读取脚本旁的 settings.json。可在 args 追加 --settings 和指定配置的绝对路径。请仅使用可信的本地项目和程序。
 
 | 工具 | 用途 |
 | --- | --- |
+| camo_status | 核对 CLI 版本、可选组件路径和本机工作台端口 |
 | camo_list、arachne_projects | 列出工作区文件或查询已登记的 Arachne 工程 |
 | camo_vehicles、camo_extract | 按关键词查找载具或将原 UV1 美术模型提取到新 ZIP |
 | camo_prepare、camo_inspect | 从已整理的 OBJ 新建项目或查看槽位、复用及 UV2 检查摘要 |
+| camo_import | 将 Painter.obj 和 Painter.mtl 上传至已启动的本地工作台，返回工程链接 |
 | camo_check、camo_export | 先校验，再传入同一组参数和 check_id 导出。png_only=true 可跳过 Camo CLI |
+| camo_render | 复用校验结果，调用本机 Blender 后台模式生成两种渲染模型 |
 
 可以向助手发出这样的请求。
 
@@ -58,10 +95,42 @@ $check
 - 只接受标准 8 位 PNG。每次最多 32 个包、合计 2 GiB 解压数据。按准备报告中的比例回写。面板不为未绑定的槽猜测游戏贴图，不自动重排 UV，也不处理 FBX 或 C4D 的导入。
 - 桥接程序只将参数列表传给本机配置的可执行文件。提取和准备模型需要自行安装游戏。不随本示例提供游戏数据或第三方二进制文件。
 
+## 增加第二个纹理插件
+
+在 [texture-plugins.mjs](../../workbench/console/public/texture-plugins.mjs) 的 `texturePlugins` 中增加一条可信的源码注册项，将模块放在同级 `public` 目录。下例是另一个独立的底色下载按钮。
+
+```js
+{id:'basecolor', label:'下载当前底色', api:1, load:()=>import('./basecolor.mjs')}
+```
+
+```js
+// public/basecolor.mjs
+export async function open(host) {
+  await host.run(async () => {
+    const blob = await host.png(host.slot, 1001, 'color', host.signal);
+    await host.verify(host.signal);
+    host.download(blob, 'BaseColor.1001.png');
+  });
+}
+```
+
+宿主在打开前等待笔触保存。`id`、`revision`、`slot`、`names` 给出当前工程和可用纹理集，`layout(name)` 返回尺寸及瓦片的通道名副本。`current()` 比对页面修订，`verify()` 同时查询服务端。插件应监听 `signal`，在面板释放时关闭对话框和任务。插件运行在同一网页，注册项必须随源码审查。这个接口不隔离恶意代码，也不从工程文件动态加载脚本。
+
 ## 回归测试
 
 在示例目录用 `python -m unittest discover -s tests -v` 运行 Python 测试。测试包括真实 stdio 握手、工具发现、校验和 PNG 输出。验证 DDS 调用参数时使用替代回执。
 
 在 workbench/console 运行 `node --test tests/camo-bridge.test.mjs`。测试覆盖单通道与四通道、共享底色、额外瓦片、修订变化和取消操作，不要求游戏环境。
 
-Windows desktop 工作流还会在 Chromium 中打开纹理集面板，用模拟工程验证修订冲突、ZIP 下载和 Python 贴图像素。本地复现需要先安装工作台依赖、构建绘制内核并安装 Playwright Chromium。在 workbench/console 中设置 `$env:ARACHNE_CAMO_SMOKE='1'` 和 `$env:PYTHON=$py` 后再运行同一条 Node 测试命令。
+Windows desktop 工作流在 Chromium 中用模拟工程验证修订冲突、ZIP 下载和 PNG 像素。设置 `ARACHNE_CAMO_SMOKE=1` 与 `PYTHON` 后可在本地复现。下列附加测试使用真实 Camo CLI。测试工作台需要本机原生组件和 Playwright Chromium，也可以把 `ARACHNE_BROWSER` 设置为兼容 Chromium 的可执行文件路径。
+
+```powershell
+$cfg = Get-Content -Raw settings.json | ConvertFrom-Json
+$env:ARACHNE_CAMO_PYTHON = $py
+$env:ARACHNE_CAMO_CLI = $cfg.cli
+$env:ARACHNE_CAMO_BLENDER = $cfg.blender
+& $py -m unittest discover -s tests -v
+node ../../workbench/console/tests/camo-live-integration.mjs
+```
+
+集成测试会创建独立工作区，用测试 OBJ、MTL 和两块色板检查真实导入、面板、旧修订拒绝、跨来源拒绝和最终 DDS 像素。设置 `ARACHNE_CAMO_BLENDER` 时，Python 测试还会通过 stdio 生成渲染模型。
