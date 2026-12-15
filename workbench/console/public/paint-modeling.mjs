@@ -443,7 +443,7 @@ export function createPaintModeling(report, project = {}) {
     const ndc = new THREE.Vector2();
     const pickAt = (x,y) => {
       raycaster.setFromCamera(ndc.set(x/width*2-1,1-y/height*2),camera);
-      return raycaster.intersectObject(root,true).find(hit=>context.pickVisible(hit.object,root)&&inLocalView(hit.object)&&isSelectable(hit.object));
+      return raycaster.intersectObject(root,true).find(hit=>!hit.object.userData.meshPaintPreview&&!hit.object.parent?.userData.meshPaintPreview&&context.pickVisible(hit.object,root)&&inLocalView(hit.object)&&isSelectable(hit.object));
     };
     let hit = pickAt(cursor.x,cursor.y);
     if (!hit && near) {
@@ -454,15 +454,27 @@ export function createPaintModeling(report, project = {}) {
     }
     return {hit,cursor,camera,width,height};
   }
+  let previewSources;
   function hoverEdge(event){
+    if(!previewSources)return findEdge(event);
+    // Raycast the source mesh synchronously, without dropping the previous frame.
+    for(const [m,v] of previewSources)m.visible=v;
+    try{return findEdge(event);}
+    finally{for(const m of previewSources.keys())m.visible=false;}
+  }
+  function findEdge(event){
     if(!event||!active||mode!=='edit'||topologyState!=='ready'||!object)return null;
     const {hit,cursor,camera,width,height}=hitAt(event,true);
-    if(!hit?.face||ownerOf(hit.object)!==object)return null;
+    if(!hit?.face||!selectedObjects.has(ownerOf(hit.object)))return null;
     const mesh=hit.object,t=meshTopology(mesh),edges=t?.faces.get(t.polygonIds[hit.faceIndex])?.edges;
     if(!edges?.length)return null;
     const edge=Array.from(queryNearestModelElement(mesh.geometry.attributes.position,edges,true,mesh.matrixWorld,camera,cursor,width,height));
     const primitive=Number(mesh.userData.original.userData.modelingPrimitive?.split(':')[1]);
-    return edge.length===2&&Number.isInteger(primitive)?{type:'loop',node:object.userData.modelingId,primitive,edge}:null;
+    if(edge.length!==2||!Number.isInteger(primitive))return null;
+    const owner=ownerOf(mesh),target={node:owner.userData.modelingId,primitive,edge};
+    const multi=meshes.some(m=>m!==mesh&&ownerOf(m)===owner);
+    return {type:'loop',...target,...multi&&{targets:[target]}};
+
   }
   function pickLoop(event){
     if(!canEditSelection()||!hoverEdge(event))return false;
@@ -473,12 +485,14 @@ export function createPaintModeling(report, project = {}) {
     if(old){
       const key=(i,a,b)=>{
         const ids=meshTopology(meshes[i]).vertices,x=ids[a],y=ids[b];
-        return Math.min(x,y)+','+Math.max(x,y);
+        return x>=0&&y>=0?ownerOf(meshes[i]).id+':'+Math.min(x,y)+','+Math.max(x,y):
+          i+'@'+Math.min(a,b)+','+Math.max(a,b);
       };
       const existing=new Set(Array.from(selected.values(),({mesh,indices})=>key(mesh.userData.modelingMesh,...indices)));
       for(let j=0;j<old.length;j+=4){
         const i=old[j],a=old[j+2],b=old[j+3],ids=meshTopology(meshes[i]).vertices;
-        if(!existing.has(key(i,a,b)))selected.pick(i,object.id,1,a,b,ids[a],undefined,ids[b]);
+        if(!existing.has(key(i,a,b)))selected.pick(i,ownerOf(meshes[i]).id,1,a,b,ids[a],
+          ids[a]>=0?undefined:welded(meshes[i])[a],ids[b],ids[b]>=0?undefined:welded(meshes[i])[b]);
       }
       updateSelection();
     }
@@ -1875,10 +1889,20 @@ export function createPaintModeling(report, project = {}) {
       }
       if(!ghosts.length)throw Error('当前视口没有可预览的物体');
       if(!op.disabled&&['difference','union','intersection'].includes(op.type))for(const m of meshes)if(ownerOf(m)?.userData.modelingId===op.cutter)hidden.set(m,m.visible);
+      previewSources=hidden;
       for(const m of hidden.keys())m.visible=false;
       context.request();
-      return ()=>{for(const ghost of ghosts){ghost.removeFromParent();if(ghost.userData.generatedPreview)ghost.material.dispose();for(const line of ghost.children){line.geometry.dispose();line.material.dispose();}ghost.geometry.dispose();}
-        for(const [m,v] of hidden)m.visible=v;context?.request();};
+      return ()=>{
+        if(previewSources===hidden)previewSources=null;
+        for(const ghost of ghosts){
+          ghost.removeFromParent();
+          if(ghost.userData.generatedPreview)ghost.material.dispose();
+          for(const line of ghost.children){line.geometry.dispose();line.material.dispose();}
+          ghost.geometry.dispose();
+        }
+        for(const [m,v] of hidden)m.visible=v;
+        context?.request();
+      };
     },
     syncDocument(){if(active&&!gesture&&!saving&&readDraft()){error='已同步工程建模修改';replay();}},
     setObjectSelection(ids,activeId,materialName){

@@ -82,7 +82,7 @@ function changeSteps(previous,request,nextNode){
       const old=steps[index];
       if(!Number.isInteger(index)||old?.type!=='addPrimitive'||old.node!==operation.node||old.shape!==operation.shape)
         throw Error('新增几何体记录已变化');
-      if(steps.slice(index+1).some(s=>s.node===old.node||s.cutter===old.node||s.nodes?.includes(old.node)))
+      if(steps.slice(index+1).some(s=>s.node===old.node||s.cutter===old.node||s.nodes?.includes(old.node)||s.targets?.some(t=>t.node===old.node)))
         throw Error('后续步骤已引用此几何体，请先撤销相关编辑');
       Object.assign(old,{scale,segments});
       return steps;
@@ -564,6 +564,8 @@ export async function evaluateMesh(bytes,request,bakedBytes){
       const selected=[];
       if(selectedFaces)target.triFaces.forEach((id,i)=>{if(selectedFaces.delete(id))selected.push(i);});
       selection={node:op.node,primitive:op.primitive,triangles:selected};
+      if(op.type==='dynamic'||modifiers.includes(op.type)&&!op.edge)
+        selection.object=true;
       if(selectedVertices){
         selection.vertices=[];
         target.renderIds.forEach((id,i)=>{if(selectedVertices.delete(id))selection.vertices.push(i);});

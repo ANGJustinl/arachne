@@ -240,7 +240,7 @@ export function registerAreaEditors(registry,bridge){
       }
       modelTools.sync(viewportTool,boxOperation,ready&&!modelState?.dragging,{
         visible:modeling&&mode==='edit',
-        available:type=>!bridge.busy()&&!!modeler?.meshOperation?.(type)
+        available:type=>!bridge.busy()&&(type==='loop'?modelState?.topologyState==='ready':!!modeler?.meshOperation?.(type))
       });
       sidebar?.refresh();
       const toolWrap=tool?.closest('.custom-select');

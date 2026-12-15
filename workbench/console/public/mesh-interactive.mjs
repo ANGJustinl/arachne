@@ -8,19 +8,24 @@ export function createMeshInteraction({stage,view,request,preview,hoverEdge,orig
   function start(type,seed,pointer){
     if(session)return;
     const context=origin(),loop=type==='loop',bevel=type==='bevel';
+    if(!context)return;
     const controller=new AbortController(),options={capture:true,signal:controller.signal,passive:false};
     const hud=document.createElement('div');
     hud.className='viewport-gesture-hud mesh-gesture';
     stage.append(hud);
     let anchor=pointer,hover=loop,value=loop?50:10,count=1,digits='',message='';
     let timer,clear,busy=false,queued=false,version=0,saving=false;
-    const valid=()=>session===controller&&context.id===origin()?.id&&context.revision===origin()?.revision;
+    const valid=()=>{
+      const active=origin();
+      return session===current&&context.id===active?.id&&context.revision===active?.revision;
+    };
     function drop(){clear?.();clear=null;}
     function finish(){
-      if(session!==controller)return;
+      if(session!==current)return;
       session=null;controller.abort();clearTimeout(timer);drop();hud.remove();
     }
-    controller.finish=finish;session=controller;
+    session={finish};
+    const current=session;
     function draw(){
       const hint=hover?'悬停选边，单击滑移':(digits||value.toFixed(2))+(loop?' %':' mm');
       hud.textContent=[meshLabels[type],hint,loop?'切割 '+count:bevel?'段数 '+count:'',
@@ -33,29 +38,35 @@ export function createMeshInteraction({stage,view,request,preview,hoverEdge,orig
       return loop?{...seed,count,factor:n/100}:{...seed,mm:n,...bevel&&{segments:count}};
     }
     async function render(){
+      timer=null;
       if(!valid())return finish();
       if(busy){queued=true;return;}
-      busy=true;const token=version;
+      busy=true;const token=version,source=seed;
       try{
         const op=operation(),result=await request(context,{operation:op,preview:true});
-        if(token===version&&valid()&&!saving){
-          drop();clear=preview(op,result.parts);message=result.faceCount+' 个面';draw();
+        if(!valid())return finish();
+        if(source===seed&&!saving){
+          drop();clear=preview(op,result.parts);
+          if(token===version){message=result.faceCount+' 个面';draw();}
         }
       }catch(error){
         if(token===version&&valid()&&!saving){drop();message=error.message;draw();}
       }finally{
         busy=false;
-        if(queued&&session===controller&&!saving){queued=false;void render();}
+        if(queued&&session===current&&!saving){queued=false;void render();}
       }
     }
     function update(){
-      version++;clearTimeout(timer);message='';draw();
-      if(!seed){drop();return;}
-      timer=setTimeout(render,32);
+      version++;message='';draw();
+      if(!seed){drop();clearTimeout(timer);timer=null;queued=false;return;}
+      if(busy)queued=true;
+      else timer??=setTimeout(render,32);
     }
     function target(event){
-      // Restore original visibility for the raycast, never pick a generated preview triangle.
-      drop();seed=hoverEdge(event);update();
+      const next=hoverEdge(event);
+      if(next&&seed&&next.node===seed.node&&next.primitive===seed.primitive&&
+         next.edge.every((v,i)=>v===seed.edge[i]))return;
+      seed=next;update();
     }
     async function confirm(){
       if(!valid())return finish();
@@ -95,7 +106,12 @@ export function createMeshInteraction({stage,view,request,preview,hoverEdge,orig
     window.addEventListener('pointerdown',e=>{
       if(!view.contains(e.target)&&!saving)return finish();
       stop(e);if(saving)return;
-      if(e.button===2)return finish();
+      if(e.button===2){
+        const suppress=event=>stop(event);
+        window.addEventListener('contextmenu',suppress,{capture:true,once:true});
+        setTimeout(()=>window.removeEventListener('contextmenu',suppress,true),500);
+        return finish();
+      }
       if(e.button!==0)return;
       if(hover){target(e);if(seed){hover=false;anchor=e;draw();}return;}
       void confirm();
@@ -107,7 +123,7 @@ export function createMeshInteraction({stage,view,request,preview,hoverEdge,orig
     },options);
     window.addEventListener('blur',()=>{if(!saving)finish();},options);
     view.querySelector('canvas')?.focus({preventScroll:true});
-    if(loop&&pointer)target(pointer);else update();
+    if(loop&&pointer){seed=null;target(pointer);}else update();
   }
   return {start,active:()=>!!session,cancel:()=>session?.finish()};
 }
