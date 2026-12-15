@@ -63,6 +63,12 @@ From 0.1.0, install 0.2.5 manually. From 0.2.0, use Settings → Update Center t
 
 [Release notes](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)　[Features and shortcuts](docs/features.en.md)　[Report an issue](https://github.com/AvroraCL/arachne/issues)
 
+## Advisors & Contributors
+
+Thank you to the artists and designers who put Arachne to the test on real projects. Your experience and eye for detail help us spot problems in everyday workflows and decide what to improve first.
+
+You can contribute without writing code or having a GitHub account. With your permission, we’ll list your preferred name, area of expertise and contributions here. We can also link to your portfolio if you’d like.
+
 ---
 
 ## Technical notes

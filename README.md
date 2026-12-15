@@ -63,6 +63,12 @@
 
 [发布说明](https://github.com/AvroraCL/arachne/releases/tag/v0.2.5)　[功能与快捷键](docs/features.zh-CN.md)　[反馈问题](https://github.com/AvroraCL/arachne/issues)
 
+## 专业顾问与贡献者
+
+感谢每一位用真实项目检验阿拉克涅的创作者。你们的专业经验和审美判断帮助我们发现日常工作中容易忽略的问题，决定优先改进哪些功能。
+
+即使没有 GitHub 账号、不会写代码，你也可以为阿拉克涅做贡献。经你同意，我们会在这里列出你的昵称、专业领域和具体贡献。如果你愿意，也可以附上作品集链接。
+
 ---
 
 ## 技术内容
