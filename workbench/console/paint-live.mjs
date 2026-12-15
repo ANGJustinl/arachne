@@ -2,6 +2,7 @@ import {promisify} from 'node:util';
 import {inflate} from 'node:zlib';
 import {spawn} from 'node:child_process';
 import {ROOT,DATA} from './store.mjs';
+import {readMachinePolicy,managedDirectory} from './studio-storage.mjs';
 import {textureDisk} from './texture-disk-cache.mjs';
 import {livePaintDetail,stopLivePaintDetails} from './paint-live-detail.mjs';
 import {createDetailCache} from './paint-detail-cache.mjs';
@@ -11,8 +12,10 @@ import {paintToolsExecutable} from './paint-tools.mjs';
 import {livePreviewRoute} from './project-transaction.mjs';
 
 const expandWindow=promisify(inflate);
-const disk=textureDisk(DATA);
-const detailCache=createDetailCache({disk});
+const policy=readMachinePolicy(DATA);
+if(policy.threads)process.env.ARACHNE_BAKE_THREADS=String(policy.threads);
+const disk=textureDisk(managedDirectory(DATA,policy.cache,'preview'),(policy.diskMiB??1024)*1024**2);
+const detailCache=createDetailCache({disk,maxBytes:(policy.ramMiB??48)*1024**2});
 export async function textureCacheStats(clear=false){
   if(clear){detailCache.clear();await disk.clear();}
   return detailCache.stats();

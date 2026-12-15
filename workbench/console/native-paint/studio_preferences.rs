@@ -1,0 +1,130 @@
+//! One catalog for the settings editor and both native and WebAssembly validators.
+use serde_json::{Map, Value};
+use std::{collections::HashSet, sync::OnceLock};
+
+pub(super) fn catalog() -> &'static Value {
+    static DATA: OnceLock<Value> = OnceLock::new();
+    DATA.get_or_init(|| {
+        serde_json::from_str(include_str!("studio-options.json")).expect("studio options")
+    })
+}
+pub(super) fn commands() -> &'static Value {
+    static DATA: OnceLock<Value> = OnceLock::new();
+    DATA.get_or_init(|| {
+        serde_json::from_str(include_str!("studio-keys.json")).expect("studio shortcuts")
+    })
+}
+fn allowed(field: &Value, v: &Value) -> bool {
+    if let Some(opts) = field["choices"].as_array() {
+        return opts.iter().any(|o| o[0] == *v);
+    }
+    if let Some(range) = field["range"].as_array() {
+        return super::in_range(
+            v,
+            range[0].as_f64().unwrap(),
+            range[1].as_f64().unwrap(),
+            range.len() == 2,
+        );
+    }
+    match field["kind"].as_str() {
+        Some("color") => v.as_str().is_some_and(|s| {
+            s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        }),
+        Some("folder") => v.as_str().is_some_and(|s| {
+            s.chars().count() <= 64
+                && s.chars()
+                    .all(|c| c.is_alphanumeric() || c == '_' || c == '-')
+        }),
+        Some("path") => v.as_str().is_some_and(|s| {
+            s.len() <= 4096
+                && s.chars().count() <= 1024
+                && !s.chars().any(char::is_control)
+                && (s.is_empty()
+                    || s.starts_with('/')
+                    || (s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                        && matches!(s.as_bytes().get(1..3), Some(b":/" | b":\\"))))
+        }),
+        _ => v.is_boolean(),
+    }
+}
+fn chord(s: &str) -> bool {
+    let mut rest = s;
+    for modifier in ["Mod+", "Ctrl+", "Alt+", "Shift+"] {
+        if let Some(tail) = rest.strip_prefix(modifier) {
+            rest = tail;
+        }
+    }
+    (rest.len() == 1
+        && (rest.as_bytes()[0].is_ascii_uppercase()
+            || rest.as_bytes()[0].is_ascii_digit()
+            || ",./[]-=;".contains(rest)))
+        || matches!(
+            rest,
+            "Space"
+                | "Tab"
+                | "Home"
+                | "End"
+                | "PageUp"
+                | "PageDown"
+                | "Delete"
+                | "Backspace"
+                | "ArrowLeft"
+                | "ArrowRight"
+                | "ArrowUp"
+                | "ArrowDown"
+        )
+        || rest.strip_prefix('F').is_some_and(|n| {
+            n.parse::<u8>()
+                .is_ok_and(|i| (1..=24).contains(&i) && i.to_string() == n)
+        })
+}
+pub(super) fn validate(p: &mut Value) -> Result<(), String> {
+    let input = p["studio"].as_object().ok_or("偏好设置无效")?;
+    let mut values = Map::new();
+    for group in catalog().as_array().unwrap() {
+        for field in group["fields"].as_array().unwrap() {
+            let id = field["id"].as_str().unwrap();
+            let v = input.get(id).unwrap_or(&field["value"]);
+            if !allowed(field, v) {
+                return Err(format!("请检查 {} 的值", field["zh"]));
+            }
+            values.insert(id.to_owned(), v.clone());
+        }
+    }
+    if input.keys().any(|k| !values.contains_key(k)) {
+        return Err("未知偏好设置".into());
+    }
+    p["studio"] = Value::Object(values);
+    let overrides = p["keymap"].as_object().ok_or("快捷键配置无效")?;
+    let mut seen = HashSet::new();
+    let mut known = HashSet::new();
+    for entry in commands().as_array().unwrap() {
+        let scope = entry[0].as_str().unwrap();
+        let name = entry[1].as_str().unwrap();
+        let id = format!("{scope}.{name}");
+        let key = overrides
+            .get(&id)
+            .unwrap_or_else(|| p["bindings"].get(name).unwrap_or(&entry[4]))
+            .as_str()
+            .ok_or("无效按键")?;
+        if !chord(key) {
+            return Err(format!("快捷键无效 {key}"));
+        }
+        let normalized = key.replace("Ctrl+", "Mod+");
+        if seen.contains(&("global", normalized.clone())) || !seen.insert((scope, normalized)) {
+            // Legacy drawing tools had precedence over Q in earlier profiles.
+            if !(name == "brush" || name == "hand" || name == "eraser")
+                || key != "Q"
+                || overrides.contains_key(&id)
+                || overrides.contains_key("global.favorites")
+            {
+                return Err(format!("快捷键重复 {key} ({})", entry[2]));
+            }
+        }
+        known.insert(id);
+    }
+    if overrides.keys().any(|id| !known.contains(id)) {
+        return Err("未知快捷键命令".into());
+    }
+    Ok(())
+}

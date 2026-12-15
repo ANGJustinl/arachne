@@ -1,3 +1,4 @@
+import {studio,penPressure} from './studio-runtime.mjs';
 import {recordedGesture} from './ui-gesture.mjs';
 import {canvasCoordinates} from './image-canvas-coordinates.mjs';
 import {paintChannels,effectiveValues} from './paint-channels.mjs';
@@ -316,7 +317,7 @@ export function createSurfaceTools({viewport,host,uvHost,context,preview,commit,
       const [u,v]=uvPoint(x,y,coordinates,bounds)??[NaN,NaN];
       return [u,v,value??NaN];
     }
-    const points=events.map(sample=>point(sample.clientX,sample.clientY,pressure===null?null:clamp(sample.pressure,0,1)));
+    const points=events.map(sample=>point(sample.clientX,sample.clientY,pressure===null?null:penPressure(sample.pressure)));
     points.push(point(x,y,pressure));
     const result=recordBrushInput(points,g.smoothPoint,g.stroke.stamps.at(-1),g.lifted,g.anchor?0:g.smoothing||0,finish);
     g.smoothPoint=result.smooth;
@@ -391,10 +392,10 @@ export function createSurfaceTools({viewport,host,uvHost,context,preview,commit,
     if(repairMode()&&!clone)return;
     const clip=uv?uvClip():null;
     const sizePressure=isDrawing&&pressureSize.checked;
-    const pressure=event.pointerType==='pen'&&(pressureControl.checked||sizePressure)?clamp(event.pressure,0,1):null;
+    const pressure=event.pointerType==='pen'&&(pressureControl.checked||sizePressure)?penPressure(event.pressure):null;
     const anchorKey=isDrawing&&!clone?JSON.stringify([state.id,state.imageDocumentId,state.layer.id,target,eraseControl.checked]):null;
     gesture={started:recordedGesture&&performance.now(),pointer:event.pointerId,state,layerId:state.layer.id,target,uv,x:event.clientX,y:event.clientY,pressure,
-      isDrawing,anchorKey,smoothing:isDrawing?Number(smoothing.value):0,
+      isDrawing,anchorKey,smoothing:isDrawing?Math.max(Number(smoothing.value),studio.stabilizer):0,
       anchor:event.shiftKey&&anchorKey&&brushAnchor?.key===anchorKey?brushAnchor.point:null,
       axisStart:uv&&event.shiftKey?[event.clientX,event.clientY]:null,
       stroke:{radius:uv?Number(uvRadius.value)/4096:Number(radiusInput.value),hardness:amount(hardness),
@@ -526,11 +527,14 @@ export function createSurfaceTools({viewport,host,uvHost,context,preview,commit,
       if(g.axis!=='x')x=originX;
       if(g.axis!=='y')y=originY;
     }
+    if(g.stroke&&!g.isDrawing&&studio.stabilizer){
+      x+=(g.x-x)*studio.stabilizer/100;y+=(g.y-y)*studio.stabilizer/100;
+    }
     const dx=x-g.x,dy=y-g.y;
     if(g.stroke){
       if(g.uv)trackUVCursor(event,x,y,true);
       if(g.isDrawing){
-        const pressure=g.pressure===null?null:clamp(event.pressure,0,1);
+        const pressure=g.pressure===null?null:penPressure(event.pressure);
         const events=g.axisStart?[]:event.getCoalescedEvents?.()||[];
         if(g.anchor&&Math.hypot(event.clientX-g.x,event.clientY-g.y)>=3)g.anchor=null;
         const added=!g.anchor&&drawingSamples(g,events,x,y,pressure);
@@ -542,7 +546,7 @@ export function createSurfaceTools({viewport,host,uvHost,context,preview,commit,
       }
       const coordinates=g.uv?canvasCoordinates(uvCanvas):null;
       const spacing=coordinates?Math.max(.35,g.stroke.radius*coordinates.width*.35):3;
-      const pressure=g.pressure===null?null:clamp(event.pressure,0,1);
+      const pressure=g.pressure===null?null:penPressure(event.pressure);
       const samples=sampleMaterialBrushSegment([g.x,g.y,g.pressure??NaN],[x,y,pressure??NaN],spacing,g.uv);
       if(!samples.length){if(g.uv)scheduleStrokePreview(g);return;}
       const length=g.stroke.stamps.length;

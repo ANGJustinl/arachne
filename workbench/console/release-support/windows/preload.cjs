@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('arachneDesktop',Object.freeze({
     openTitleMenu:(group,items,x,y,sequence)=>ipcRenderer.invoke('arachne:title-menu',group,items,x,y,sequence),
     fileCommand:label=>ipcRenderer.send('arachne:file-command',label)
   }:{}),
+  choosePath:key=>ipcRenderer.invoke('arachne:choose-path',key),
+  setFolders:options=>ipcRenderer.send('arachne:folders',options),
   notifyProject:(id,name)=>ipcRenderer.send('arachne:project',id,name),
   writeImageClipboard:bytes=>ipcRenderer.invoke('arachne:clipboard-image',bytes),
   readImageClipboard:()=>ipcRenderer.invoke('arachne:read-clipboard-image'),

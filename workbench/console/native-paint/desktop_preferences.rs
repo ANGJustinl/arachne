@@ -36,6 +36,9 @@ const EDITORS: [(&str, &str); 18] = [
 
 type Result<T> = std::result::Result<T, String>;
 
+#[path = "studio_preferences.rs"]
+mod studio_preferences;
+
 const SHORTCUTS: &str = include_str!("shortcut-groups.json");
 #[derive(serde::Deserialize)]
 struct ShortcutGroup {
@@ -81,7 +84,7 @@ fn preferences(input: &Value) -> Result<Value> {
         input,
         json!({"density":"compact","motion":"system","startupArea":"last",
         "autoDetail":true,"detailDelay":900,"historyLimit":50,"autoSave":null,
-        "invertZoom":false,"laptopViews":false,"orbitSelection":false,"bindings":{}}),
+        "invertZoom":false,"laptopViews":false,"orbitSelection":false,"bindings":{},"studio":{},"keymap":{}}),
         UNKNOWN,
         |_| UNKNOWN.into(),
     )?;
@@ -128,6 +131,7 @@ fn preferences(input: &Value) -> Result<Value> {
         && save["enabled"].is_boolean() && matches!(save["minutes"].as_u64(), Some(1 | 3 | 5 | 10 | 15))) {
         return Err("自动保存设置无效".into());
     }
+    studio_preferences::validate(&mut value)?;
     Ok(value)
 }
 
@@ -308,6 +312,8 @@ fn layout(raw: &Value) -> Result<Value> {
 
 pub(crate) fn normalize(operation: &str, value: &Value) -> Result<Value> {
     match operation {
+        "studio-options" => Ok(studio_preferences::catalog().clone()),
+        "studio-keys" => Ok(studio_preferences::commands().clone()),
         "shortcut-groups" => serde_json::from_str(SHORTCUTS).map_err(|e| e.to_string()),
         "stored-preferences" | "stored-settings" => {
             let (path, kind) = if operation == "stored-preferences" {

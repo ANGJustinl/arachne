@@ -1,3 +1,4 @@
+import {positionPopup} from './popup-position.mjs';
 import {areaIcons,contextPopover,followMenuPointer} from './area-chrome.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
 import {renamedObjects} from './scene-object-names.mjs';
@@ -19,7 +20,7 @@ export function createSceneContextMenu({host,project,ctx,renderFlags,changeRende
     return scene;
   }
   function run(action,requireIds=true){Promise.resolve().then(()=>{current(requireIds);return action();}).catch(ctx.error).finally(close);}
-  function position(x,y){const r=menu.getBoundingClientRect();menu.style.left=fitMenuAxis(x,innerWidth,r.width)+'px';menu.style.top=fitMenuAxis(y,innerHeight,r.height)+'px';}
+  function position(x,y){const r=menu.getBoundingClientRect();positionPopup(menu,fitMenuAxis(x,innerWidth,r.width),fitMenuAxis(y,innerHeight,r.height));}
 
   function openSimpleRename({titleText,labelText,initial,maxLength=100,onSubmit}){
     menu.replaceChildren();menu.setAttribute('role','dialog');menu.setAttribute('aria-label',titleText);

@@ -1,3 +1,4 @@
+import {readMachinePolicy,retainedSteps,checkpointWithCopy} from './studio-storage.mjs';
 import {dataDirectory} from './release-paths.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,7 +52,8 @@ export function saveProjectCheckpoint(id,expected,name){
   const valid=Number.isSafeInteger(expected)&&expected>=0;
   const args=[id,valid?expected:null,new Date().toISOString(),workspacePathLayout()];
   if(name!==undefined)args.push(name);
-  const {revision,savedAt,cleanupWarning}=checkpoint(id,'publish-formal',args);
+  const {revision,savedAt,cleanupWarning}=checkpointWithCopy(projectDir(id),readMachinePolicy(DATA).copies,
+    ()=>checkpoint(id,'publish-formal',args));
   if(cleanupWarning)console.warn('工程已保存，无法清理恢复草稿',cleanupWarning);
   const hot=hotProjects.get(id);
   if(name!==undefined)hotProjects.delete(id);
@@ -242,18 +244,8 @@ function finishRevision({logWarning,pruneWarning}){
   if(pruneWarning)console.warn('无法清理已移出撤销历史的快照',pruneWarning);
   if(logWarning)console.warn('工程已保存，无法写入操作日志',logWarning);
 }
-const settingsFile=path.join(DATA,'workbench-settings.json');
-let retainedHistory=null;
-function historyLimit(){
-  const file=fs.statSync(settingsFile,{bigint:true,throwIfNoEntry:false});
-  if(!file){retainedHistory=null;return 50;}
-  const version=`${file.ino}:${file.size}:${file.mtimeNs}:${file.ctimeNs}`;
-  if(retainedHistory?.version===version)return retainedHistory.limit;
-  const profile=callProjectStorage(DATA,'load-settings',null);
-  // Keep existing history when a damaged preference file cannot supply its limit.
-  const limit=profile.error?1000:profile.settings?.preferences.historyLimit??50;
-  retainedHistory={version,limit};
-  return limit;
+function historyLimit(id){
+  return retainedSteps(projectDir(id),readMachinePolicy(DATA));
 }
 export function commit(id,expected,mutator,summary,weldStart){
   return commitCurrent(read(id),expected,mutator,summary,weldStart);
@@ -268,7 +260,7 @@ export function commitCurrent(before,expected,mutator,summary,weldStart,{deferre
   if(deferred&&draft){
     next.revision=expected+1;next.updated=updated;
     const entry=rememberHotProject(before.id,next);
-    entry.pending.push({expected,next:structuredClone(next),updated,summary,weldStart,draft,limit:historyLimit()});
+    entry.pending.push({expected,next:structuredClone(next),updated,summary,weldStart,draft,limit:historyLimit(before.id)});
     // Spill pending revisions before another large copy can accumulate.
     if((entry.pending.length+1)*entry.bytes>=DEFERRED_BYTES||entry.pending.length>=16)flushProject(before.id);
     else scheduleDeferredFlush(before.id,entry);
@@ -276,7 +268,7 @@ export function commitCurrent(before,expected,mutator,summary,weldStart,{deferre
   }
   flushProject(before.id);
   const folder=projectDir(before.id);
-  const saved=commitProjectRevision(folder,expected,next,updated,{summary},draft,historyLimit(),weldStart);
+  const saved=commitProjectRevision(folder,expected,next,updated,{summary},draft,historyLimit(before.id),weldStart);
   next.revision=saved.revision;next.updated=updated;
   finishRevision(saved);
   if(draft){
@@ -299,7 +291,7 @@ export function upgradeProjectImageColors(id){
 }
 export function projectHistory(id,revision=currentProjectRevision(id)){
   flushProject(id);
-  return listProjectHistory(projectDir(id),{revision},historyLimit(),()=>read(id));
+  return listProjectHistory(projectDir(id),{revision},historyLimit(id),()=>read(id));
 }
 export async function historySnapshotUsage(id){
   flushProject(id);
@@ -317,7 +309,7 @@ export async function historySnapshotUsage(id){
 }
 export function travel(id,expected,direction,steps=1,receipt=false){
   flushProject(id);
-  const result=moveProjectHistory(projectDir(id),id,expected,direction,steps,new Date().toISOString(),historyLimit(),receipt);
+  const result=moveProjectHistory(projectDir(id),id,expected,direction,steps,new Date().toISOString(),historyLimit(id),receipt);
   finishRevision(result);
   if(receipt){
     hotProjects.delete(id);

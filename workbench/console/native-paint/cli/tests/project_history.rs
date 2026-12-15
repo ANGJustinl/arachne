@@ -97,6 +97,30 @@ fn offline_legacy_history_default_steps_and_draft_checkpoint() {
 }
 
 #[test]
+fn local_cli_output_can_be_overridden_without_editing_preferences() {
+    let s = Store::new();
+    let path = s.0.join("workbench-settings.json");
+    let guide = |extra: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_arachne"))
+            .env("ARACHNE_DATA_DIR", &s.0)
+            .arg("guide")
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        output.stdout
+    };
+    let original = guide(&[]);
+    let profile = json!({"revision":1,"settings":{"version":2,"preferences":{"studio":{"cliOutput":"json"}}}});
+    fs::write(&path, profile.to_string()).unwrap();
+    assert_ne!(guide(&[]), original);
+    assert_eq!(guide(&[]), guide(&["--json"]));
+    assert_eq!(guide(&["--default-output"]), original);
+    fs::write(&path, "{").unwrap();
+    assert_eq!(guide(&[]), original);
+}
+
+#[test]
 fn history_honors_desktop_retention_and_preserves_records_on_bad_preferences() {
     let s = Store::new();
     let settings = s.0.join("workbench-settings.json");

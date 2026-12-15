@@ -1,3 +1,4 @@
+import {positionPopup} from './popup-position.mjs';
 import {grayColor,normalizePaintHex,paintHsv,paintHex} from './paint-colors.mjs';
 import {displayColorCss,imageDisplaySpace,preferredDisplaySpace,pickerTrack,writePickerField,workingHexToLab,labToWorkingHex} from './image-display-rgb.mjs';
 import {imageColorSpaces,isGraySpace} from './image-color-spaces.mjs';
@@ -91,8 +92,8 @@ export function setupPaintColorPicker(root=document){
     if(!active.input.isConnected||!anchor.width||!anchor.height){dismiss(false);return;}
     const left=anchor.left+anchor.width/2-box.width/2;
     const top=anchor.bottom+gap+box.height<=innerHeight?anchor.bottom+gap:anchor.top-gap-box.height;
-    popover.style.left=Math.max(gap,Math.min(left,innerWidth-box.width-gap))+'px';
-    popover.style.top=Math.max(gap,Math.min(top,innerHeight-box.height-gap))+'px';
+    positionPopup(popover,Math.max(gap,Math.min(left,innerWidth-box.width-gap)),
+      Math.max(gap,Math.min(top,innerHeight-box.height-gap)));
   }
   function dismissed(state,focus,commit=false){
     if(active!==state)return;

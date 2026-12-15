@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import * as THREE from 'three';
 import {viewportGridFade} from './uv-selection-geometry.mjs';
 
@@ -223,6 +224,9 @@ export function createInfiniteGrid(getTarget) {
     const wire=mesh.userData.wireframe===true;
     values.wireGrid.value=wire;
     updateOverlay(values, renderer, camera, wire?0:mesh.userData.height || 0, getTarget?.());
+    if(mesh.userData.preferenceGrid!==studio.grid){
+      color.set(studio.grid);mesh.userData.preferenceGrid=studio.grid;
+    }
     values.gridColor.value = mesh.userData.overRender ? renderColor : color;
     const radius = mesh.userData.radius || 1;
     values.gridStep.value = wire?1:mesh.userData.step ?? .1;

@@ -81,6 +81,8 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
     private var downloadTargets: [ObjectIdentifier: NativeDownloadTarget] = [:]
     var onProject: ((String, String) -> Void)?
     var onRecentProjects: (([(String, String, Bool)]) -> Void)?
+    private var preferredFolders: [String: URL] = [:]
+    private var nextPicker = "assets"
     private var recentCommands: Set<String> = []
 
     init(url: URL, autosaveName: String? = "ArachneWorkbench", dataStore: WKWebsiteDataStore = .default()) {
@@ -96,6 +98,7 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
         configuration.userContentController.add(self, name: "arachne")
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "arachneImageClipboard")
         configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "arachneNodeClipboard")
+        configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "arachneChoosePath")
         #if ARACHNE_DEV
         let diagnostic="""
         window.addEventListener('error', e => window.webkit.messageHandlers.arachne.postMessage({type:'diagnostic',message:String(e.message||'script error').slice(0,500)}));
@@ -196,6 +199,18 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
         #if ARACHNE_DEV
         if body["type"] as? String == "diagnostic", let value=body["message"] as? String { fputs("WebKit: \(value)\n",stderr);return }
         #endif
+        if body["type"] as? String == "folders" {
+            preferredFolders.removeAll()
+            for key in ["projects", "exports", "assets"] {
+                guard let value = body[key] as? String, value.hasPrefix("/"), value.count <= 1024 else { continue }
+                preferredFolders[key] = URL(fileURLWithPath: value, isDirectory: true)
+            }
+            return
+        }
+        if body["type"] as? String == "picker" {
+            nextPicker = body["kind"] as? String == "projects" ? "projects" : "assets"
+            return
+        }
         if body["type"] as? String == "recentProjects", let entries=body["entries"] as? [[String:Any]] {
             let projects=entries.prefix(10).compactMap { entry -> (String,String,Bool)? in
                 guard let id=entry["id"] as? String, id.range(of:"^[A-Za-z0-9_-]{1,100}\\z",options:.regularExpression) != nil,
@@ -221,6 +236,22 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
+        if message.name == "arachneChoosePath" {
+            guard trusted(message.frameInfo), window.isKeyWindow, window.attachedSheet == nil,
+                  let key = message.body as? String,
+                  ["projects", "exports", "assets", "blender", "imageEditor", "translator"].contains(key)
+            else { replyHandler(nil, "请选择本机路径"); return }
+            let panel = NSOpenPanel()
+            let folder = ["projects", "exports", "assets"].contains(key)
+            panel.canChooseDirectories = folder
+            panel.canChooseFiles = !folder
+            panel.canCreateDirectories = folder
+            panel.directoryURL = preferredFolders[key]
+            panel.beginSheetModal(for: window) { result in
+                replyHandler(result == .OK ? panel.url?.path : nil, nil)
+            }
+            return
+        }
         if message.name == "arachneImageClipboard" {
             guard trusted(message.frameInfo), window.isKeyWindow,
                   let encoded = message.body as? String, encoded.utf8.count <= 32*1024*1024,
@@ -334,6 +365,8 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
                  initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {
         guard trusted(frame) else { completionHandler(nil); return }
         let panel = NSOpenPanel()
+        panel.directoryURL = preferredFolders[nextPicker]
+        nextPicker = "assets"
         panel.canChooseFiles = true
         panel.canChooseDirectories = parameters.allowsDirectories
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
@@ -360,6 +393,7 @@ final class NativeWorkbench: NSObject, NSWindowDelegate, WKNavigationDelegate, W
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         let panel = NSSavePanel()
         let name = URL(fileURLWithPath: suggestedFilename).lastPathComponent
+        panel.directoryURL = preferredFolders[name.lowercased().hasSuffix(".arcd") ? "projects" : "exports"]
         panel.nameFieldStringValue = name.isEmpty || name == "." ? "阿拉克涅导出" : name
         panel.canCreateDirectories = true
         panel.beginSheetModal(for: window) { [weak self] result in

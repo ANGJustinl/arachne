@@ -1,5 +1,6 @@
+import {studio} from './studio-runtime.mjs';
 const views=new Map();
-const previewBudget=256*1024**2;
+
 let allocationVersion=0;
 export function proxyBudget(){
   let version=-1,other=0;
@@ -11,7 +12,7 @@ export function proxyBudget(){
       for(const map of local)if(map?.image?.data)other-=map.image.data.byteLength*(map.generateMipmaps?4/3:1);
     }
     // Reserve space for all five possible PBR textures and mip levels.
-    while(side>512&&other+side*side*4*5*4/3>previewBudget)side/=2;
+    while(side>512&&other+side*side*4*5*4/3>studio.gpuMiB*1024**2)side/=2;
     return side;
   };
 }
@@ -53,7 +54,7 @@ export function monitorTextures(node){
     const value='贴图内存 '+mb(ram+cache.ram)+'　显存 ≈'+mb(gpu)+'　磁盘 '+mb(cache.disk)+' MiB';
     if(node.textContent!==value)node.textContent=value;
   }
-  node.title='仅统计实时材质像素、已跟踪贴图和预览缓存。显存按贴图格式和 mip 层估算，不含场景与渲染器。实时材质预览按 256 MiB 软预算调整清晰度。';
+  node.title='仅统计实时材质像素、已跟踪贴图和预览缓存。显存按贴图格式和 mip 层估算，不含场景与渲染器。实时材质预览按 '+studio.gpuMiB+' MiB 软预算调整清晰度。';
   window.addEventListener('texture-cache-change',()=>{tick=0;report();});
   report();setInterval(report,2000);
 }

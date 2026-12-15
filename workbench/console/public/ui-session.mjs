@@ -1,3 +1,4 @@
+import {recordActivity,studio} from './studio-runtime.mjs';
 import {setGesturePlayback} from './ui-gesture.mjs';
 import {playFlow,validateFlow} from './ui-flow.mjs';
 import {controls,recordFlow} from './ui-controls.mjs';
@@ -42,6 +43,7 @@ export function connectFlow(context,ticket){
     if(controller)throw Error('正在回放');
     const state=host.snapshot();
     if(req.action==='query')return {passed:true,...state,controls:host.query(req.prefix)};
+    if(studio.agentAccess==='read')throw Error('工作台仅允许智能体查询');
     if(req.action==='stop'){
       if(!record)throw Error('没有录制中的操作');
       const result=record();record=null;sync();
@@ -100,6 +102,7 @@ export function connectFlow(context,ticket){
     if(message.cancel){if(message.cancel===currentKey)controller?.abort(Error('CLI 已取消'));return;}
     currentKey=message.key;
     const result=await request(message.request);
+    recordActivity('UI '+message.request.action+' '+(result.passed?'完成':'失败'));
     if(closed)return;
     currentKey=null;
     try{

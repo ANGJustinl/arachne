@@ -1,30 +1,24 @@
 import {APP_VERSION} from './app-version.mjs';
 import {compositionKey} from './text-input.mjs';
-import {shortcutGroups,preferenceDefaults,normalizeSettingsBundle,readSettingsBundle,saveSettingsBundle} from './paint-preferences.mjs';
+import {studioSettings} from './studio-settings.mjs';
+import {portableSettings,fields,studio} from './studio-runtime.mjs';
+import {preferenceDefaults,normalizeSettingsBundle,readSettingsBundle,saveSettingsBundle} from './paint-preferences.mjs';
 import {createSearchPicker,searchTerms,filterSearch} from './search-picker.mjs';
 import {menuShortcut} from './menu-shortcut.mjs';
 import {setSelectValue,enhanceSelectMenu} from './paint-select.mjs';
 import {menuFocusIndex} from './uv-selection-geometry.mjs';
 
 const $=id=>document.getElementById(id);
-export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSettingsBundle(localStorage,raw),refresh,historyUsage,storageLabel='设置保存在此浏览器'}){
+export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSettingsBundle(localStorage,raw),refresh,historyUsage,recovery,storageLabel='设置保存在此浏览器'}){
   document.querySelector('#settings-title+small').textContent='阿拉克涅 · '+APP_VERSION;
   const dialog=$('settings-dialog'),form=$('settings-form'),error=$('settings-error');
-  for(const {label,keys,actions} of shortcutGroups){
-    const section=$('settings-shortcuts'),title=document.createElement('h3');
-    title.textContent=label;section.insertBefore(title,section.querySelector('dl'));
-    for(const [id,name] of actions){
-      const row=document.createElement('label'),select=document.createElement('select');
-      select.dataset.group='bindings';select.dataset.setting=id;
-      select.setAttribute('aria-label',label+' · '+name);
-      select.replaceChildren(...keys.map(key=>new Option(menuShortcut(key),key)));
-      row.append(name,select);section.insertBefore(row,section.querySelector('dl'));
-    }
-  }
+  const custom=studioSettings(form,changed,recovery);
   const controls=[...form.querySelectorAll('[data-setting]')];
   const tabs=[...dialog.querySelectorAll('[data-settings-tab]')];
   const sections=[...dialog.querySelectorAll('[data-settings-section]')];
   const status=$('settings-save-state');
+  const showStatus=(zh,en)=>{status.textContent=studio.locale==='en'?en:zh;};
+  const storageNotice=()=>showStatus(storageLabel,storageLabel==='保存策略由本机共享'?'Save policy shared on this device':storageLabel==='设置保存在本机'?'Saved on this device':'Saved in this browser');
   let draft=null,focusBefore=null,baseline=null,saving=false,opening=false;
   const message=text=>{error.textContent=text;};
   const defaults={...preferenceDefaults,autoSave:{enabled:true,minutes:5}};
@@ -50,6 +44,7 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
   let updates;
   function showTab(id){
     if(id==='updates')void (updates??=import('./updates.mjs').then(m=>m.setupUpdates())).then(refresh=>refresh());
+    custom.show(id);form.scrollTop=0;
     lastTab=id;try{localStorage.setItem('arachne-settings-category',id);}catch{}
     for(const tab of tabs){const active=tab.dataset.settingsTab===id;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
     for(const section of sections)section.hidden=section.dataset.settingsSection!==id;
@@ -79,6 +74,7 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
   }
   function populate(bundle){
     draft=structuredClone({version:2,preferences:bundle.preferences});
+    custom.keys.write(draft.preferences);
     draft.preferences.autoSave??={...defaults.autoSave};
     for(const control of controls){
       writeControl(control,group(draft.preferences,control)[control.dataset.setting]);
@@ -89,14 +85,17 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
     const next=structuredClone(draft);
     for(const control of controls)group(next.preferences,control)[control.dataset.setting]=
       control.type==='checkbox'?control.checked:(control===minutes||['range','number'].includes(control.type))?Number(control.value):control.value;
+    next.preferences.keymap=custom.keys.read();
     return normalizeSettingsBundle(next);
   }
   function changed(){
     updateReadouts();
-    if(form.matches(':invalid')){status.textContent='设置值超出范围或未填写';return;}
+    if(form.matches(':invalid')){showStatus('设置值超出范围或未填写','Check missing or invalid values');return;}
     try{
-      status.textContent=JSON.stringify(collect())===JSON.stringify(baseline)?storageLabel:'有未保存的更改';message('');
-    }catch(issue){status.textContent='请调整冲突的设置';message(issue.message);}
+      if(JSON.stringify(collect())===JSON.stringify(baseline))storageNotice();
+      else showStatus('有未保存的更改','Unsaved changes');
+      message('');
+    }catch(issue){showStatus('请调整冲突的设置','Resolve invalid settings');message(issue.message);}
   }
   for(const control of controls)for(const type of ['input','change'])control.addEventListener(type,changed);
   form.addEventListener('invalid',event=>{
@@ -118,7 +117,7 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
     if(!canOpen()||document.querySelector('dialog[open]'))return;
     focusBefore=document.activeElement;
     document.querySelectorAll('.paint-menu[open]').forEach(menu=>menu.open=false);
-    baseline=snapshot();populate(baseline);status.textContent=storageLabel;message(issue);showTab(lastTab);
+    baseline=snapshot();populate(baseline);storageNotice();message(issue);showTab(lastTab);
     dialog.showModal();tabs.find(tab=>tab.dataset.settingsTab===lastTab).focus();
   }
   const close=()=>{if(!saving)dialog.close();};
@@ -126,7 +125,7 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
   dialog.addEventListener('close',()=>{message('');if(focusBefore?.isConnected)focusBefore.focus({preventScroll:true});});
   dialog.addEventListener('cancel',event=>{if(saving)event.preventDefault();else message('');});
   document.addEventListener('keydown',event=>{
-    if(!compositionKey(event)&&(event.metaKey||event.ctrlKey)&&event.key===','){
+    if(!dialog.open&&!compositionKey(event)&&(event.metaKey||event.ctrlKey)&&event.key===','){
       event.preventDefault();event.stopImmediatePropagation();void open();
     }
   },true);
@@ -142,11 +141,11 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
   };
   $('reset-settings').onclick=()=>{
     populate({version:2,preferences:defaults});optIn.checked=false;
-    status.textContent='默认值已载入，保存后生效';message('');
+    showStatus('默认值已载入，保存后生效','Save to apply defaults');message('');
   };
   $('export-settings').onclick=()=>{
     try{
-      const bundle=collect(),url=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)+'\n'],{type:'application/json'}));
+      const bundle=portableSettings(collect()),url=URL.createObjectURL(new Blob([JSON.stringify(bundle,null,2)+'\n'],{type:'application/json'}));
       const link=document.createElement('a');link.href=url;link.download='arachne-settings.json';document.body.append(link);link.click();link.remove();
       setTimeout(()=>URL.revokeObjectURL(url),30000);message('');
     }catch(e){message(e.message);}
@@ -158,8 +157,9 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
       if(file.size>32768)throw Error('设置文件不能超过 32 KiB');
       const bundle=readSettingsBundle(JSON.parse(await file.text()));if(!dialog.open)return;
       legacyTools=bundle.version===1?bundle:null;importTools.hidden=!legacyTools;optIn.checked=false;
-      populate({preferences:{...bundle.preferences,autoSave:bundle.preferences.autoSave??baseline.preferences.autoSave}});
-      status.textContent='设置已导入，保存后生效';message('');
+      const clean=portableSettings(bundle,baseline.preferences.studio);
+      populate({preferences:{...clean.preferences,autoSave:bundle.preferences.autoSave??baseline.preferences.autoSave}});
+      showStatus('设置已导入，保存后生效','Save to apply imported settings');message('');
     }catch(e){if(dialog.open)message(e instanceof SyntaxError?'设置文件不是有效的 JSON':e.message);}
   };
   const shortcuts=[...form.querySelectorAll('.settings-shortcuts dt')];
@@ -168,26 +168,36 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
     value.textContent=value.textContent.split(' / ').map(part=>part.startsWith('Mod+')?menuShortcut(part):part).join(' / ');
     name.tabIndex=-1;
   }
-  const synonyms={historyLimit:'撤销 重做 undo history',enabled:'草稿 恢复 自动保存 autosave',minutes:'定时 分钟 自动保存',
+  const synonyms={device:'渲染设备 CPU render',gpuMiB:'VRAM 贴图显存',copies:'崩溃恢复 草稿 备份',template:'默认工程',pressure:'数位板 笔压',historyLimit:'撤销 重做 undo history',enabled:'草稿 恢复 自动保存 autosave',minutes:'定时 分钟 自动保存',
     autoDetail:'4K 高清 预览',detailDelay:'停笔 延迟 4K',laptopViews:'数字键 视角 笔记本',invertZoom:'鼠标 滚轮'};
   const entries=[...controls.map(el=>({el,title:el.getAttribute('aria-label')||el.labels[0].textContent.trim(),
-    aliases:synonyms[el.dataset.setting]||''})),...shortcuts.map(el=>({el,title:el.textContent,aliases:el.nextElementSibling.textContent}))];
+    aliases:synonyms[el.dataset.setting]||''})),...custom.keys.rows,...shortcuts.filter(el=>!custom.keys.rows.some(row=>row.title===el.textContent)).map(el=>({el,title:el.textContent,aliases:el.nextElementSibling.textContent}))];
   entries.push({el:$('settings-updates').querySelector('h2'),title:'软件更新',aliases:'版本 锁定 回滚 渠道 升级 update'});
+  for(const entry of entries){
+    const f=fields.find(x=>x.id===entry.el.dataset.setting);
+    if(f)entry.aliases+=' '+f.en+' '+(f.choices?.flat().join(' ')||'');
+  }
+  for(const el of $('settings-updates').querySelectorAll('input:not([type=file]),select,[data-update],#update-open')){
+    const title=el.closest('label')?.firstChild.textContent.trim()||el.closest('label')?.textContent.trim()||el.textContent.trim();
+    entries.push({el,title,aliases:el.id+' '+(el.tagName==='SELECT'?el.textContent:'')});
+  }
   const search=$('settings-search'),results=$('settings-results'),notice=$('settings-search-message');
   function clearSearch(){search.value='';results.replaceChildren();results.hidden=true;notice.textContent='';search.setAttribute('aria-expanded','false');search.removeAttribute('aria-activedescendant');}
   const picker=createSearchPicker({input:search,list:results,message:notice,onSelect:index=>{
-    const el=entries[index].el;
+    const entry=entries[index],el=entry.el;
+    entry.show?.();
     clearSearch();showTab(el.closest('section').dataset.settingsSection);
-    const target=el.disabled?el.closest('label'):el.closest('.custom-select')?.querySelector('button')||el;
+    if(el.closest('details'))el.closest('details').open=true;
+    const target=el.hidden?el.closest('section').querySelector('h2'):el.disabled?(el.closest('label')||el.closest('section').querySelector('h2')):el.closest('.custom-select')?.querySelector('button')||el;
     if(target.tagName==='LABEL')target.tabIndex=-1;
     target.focus();target.scrollIntoView({block:'nearest'});
   }});
   search.oninput=()=>{
     const terms=searchTerms(search.value);
     if(!terms.length){clearSearch();return;}
-    const matches=filterSearch(entries,terms,entry=>[entry.title,entry.aliases,entry.el.dataset.group==='bindings'?entry.el.value:'',
+    const matches=filterSearch(entries,terms,entry=>[entry.title,entry.title==='重命名'?'改名':'',entry.aliases,entry.el.dataset.key||'',entry.el.dataset.key?menuShortcut(entry.el.dataset.key):'',
       entry.el.closest('section').querySelector('h2').textContent].join(' '));
-    picker.setItems(matches.map(entry=>({value:String(entries.indexOf(entry)),content:[document.createTextNode(entry.title+' · '+(entry.el.matches('dt')?entry.aliases:entry.el.closest('section').querySelector('h2').textContent))]})),'没有匹配的设置');
+    picker.setItems(matches.map(entry=>({value:String(entries.indexOf(entry)),content:[document.createTextNode(entry.title+'　'+(entry.el.matches('dt')?entry.aliases:entry.el.closest('section').querySelector('h2').textContent))]})),'没有匹配的设置');
   };
   dialog.addEventListener('keydown',event=>{
     if(compositionKey(event))return;
@@ -198,10 +208,10 @@ export function setupPaintSettings({snapshot,apply,canOpen,save=raw=>saveSetting
     const label=control.closest('label'),row=document.createElement('div'),reset=document.createElement('button');
     row.className='settings-field';label.before(row);row.append(label,reset);
     reset.type='button';reset.className='settings-reset-field';reset.textContent='↺';
-    reset.title='恢复默认 · '+entries.find(entry=>entry.el===control).title;
+    reset.title='恢复默认 '+entries.find(entry=>entry.el===control).title;
     reset.setAttribute('aria-label',reset.title);
     reset.onclick=()=>{writeControl(control,group(defaults,control)[control.dataset.setting]);changed();};
   }
-  for(const select of form.querySelectorAll('select'))enhanceSelectMenu(select);
+  for(const select of form.querySelectorAll('select[data-setting]'))enhanceSelectMenu(select);
   return {open};
 }

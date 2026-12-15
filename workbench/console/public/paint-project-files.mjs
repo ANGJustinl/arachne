@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {syncSelectMenu} from './paint-select.mjs';
 import {projectTemplates} from './project-templates.mjs';
 import {fillWorkingSpaces} from './image-color-spaces.mjs';
@@ -360,7 +361,7 @@ export function setupProjectFiles({canOpen,create,restore,notice,activateTemplat
     }
   });
 
-  function show(which,files,format,initialTemplate='general'){
+  function show(which,files,format,initialTemplate=studio.template){
     if(!canOpen())return;
     const menu=document.querySelector('.paint-menu[open]');
     if(menu){menu.open=false;menu.querySelector('summary')?.focus();}

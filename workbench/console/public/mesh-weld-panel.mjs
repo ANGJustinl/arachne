@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 // The selection belongs to the mesh before the weld. Re-evaluate that same
 // recipe step when its settings change, even after the viewport reloads the GLB.
 export function createWeldPanel(stage,{origin,request,preview,undo}){
@@ -77,7 +78,7 @@ export function createWeldPanel(stage,{origin,request,preview,undo}){
     open(operation){
       const {id,revision}=origin();
       session={id,revision,start:revision,operation,index:undefined};
-      field('mm').value='.1';field('mm').dispatchEvent(new Event('range-ui'));
+      field('mm').value=String(studio.weld);field('mm').dispatchEvent(new Event('range-ui'));
       field('centroid').checked=true;field('useUnselected').checked=false;field('sharpEdges').checked=false;
       panel.hidden=false;panel.open=true;update();
     },

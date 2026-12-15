@@ -45,13 +45,13 @@
   border:0;border-top:1px solid var(--chrome-line);background:transparent;
 }
 
-#settings-dialog{width:min(720px,calc(100vw - 24px));height:min(520px,calc(100dvh - 24px))}
+#settings-dialog{width:min(780px,calc(100vw - 24px));height:min(670px,calc(100dvh - 24px));max-width:calc(100vw / var(--studio-scale,1) - 16px);max-height:calc(100dvh / var(--studio-scale,1) - 16px)}
 #settings-dialog>header>div{gap:10px;min-width:0}
-.settings-body{grid-template-columns:124px minmax(0,1fr)}
+.settings-body{grid-template-columns:144px minmax(0,1fr)}
 .settings-body>nav{gap:2px;padding:8px 6px;border-right:1px solid var(--chrome-line);background:transparent}
 #settings-dialog .settings-body>nav>button{min-height:var(--chrome-control);padding:3px 10px;background:transparent;font-weight:400}
 #settings-dialog .settings-body>nav>button:hover{background:var(--chrome-item-hover)}
-#settings-dialog .settings-body>nav>button[aria-selected=true]{background:var(--chrome-item-selected);color:#eee}
+#settings-dialog .settings-body>nav>button[aria-selected=true]{background:var(--studio-accent,#4772b3);color:#fff}
 .settings-transfer{gap:2px;padding-top:12px}
 #settings-dialog .settings-transfer button{min-height:26px;padding:3px 6px;background:transparent;font-size:12px;white-space:nowrap}
 #settings-dialog .settings-transfer button:hover{background:var(--chrome-item-hover)}

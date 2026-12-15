@@ -1629,7 +1629,9 @@ impl Stack {
             side * 32768usize.div_ceil(side).max((2 * halo).min(64))
         };
         let capacity = total.min(tile_size + 2 * margin);
-        let worker_limit = (1_048_576 / capacity).clamp(1, 8);
+        let requested = std::env::var("ARACHNE_BAKE_THREADS").ok()
+            .and_then(|value| value.parse::<usize>().ok()).filter(|n| *n > 0).unwrap_or(8);
+        let worker_limit = (1_048_576 / capacity).clamp(1, 8).min(requested);
         let mut pixels = vec![[0; STRIDE]; length];
         let needs_graph = self.graph.is_some()
             || self

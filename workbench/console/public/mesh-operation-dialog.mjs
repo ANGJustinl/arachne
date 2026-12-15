@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {enhanceSelectMenu} from './paint-select.mjs';
 import {modelTemplates} from './model-templates.mjs';
 export const objectEditLabels={
@@ -51,7 +52,7 @@ export function createMeshOperationDialog({request,preview,focus}){
         type==='bevel'||type==='inset'?0.000001:undefined);
     }
     if(type==='weld'){
-      numeric('mm','合并距离（局部 mm）',op.mm??.1,'any',0);
+      numeric('mm','合并距离（局部 mm）',op.mm??studio.weld,'any',0);
       const centroid=document.createElement('input');centroid.type='checkbox';centroid.checked=op.centroid===true;
       field('centroid','向质心合并',centroid);
       const checkbox=document.createElement('input');

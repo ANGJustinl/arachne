@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {createContextActions,chromeButton} from './area-chrome.mjs';
 import {snapLabels} from './model-snap-target.mjs';
 
@@ -8,7 +9,7 @@ const fields=[
 ];
 
 export function snapOptions(saved){
-  const options={enabled:saved?.enabled===true,target:Object.hasOwn(snapLabels,saved?.target)?saved.target:'increment'};
+  const options={enabled:saved?.enabled===undefined?studio.snap:saved.enabled===true,target:Object.hasOwn(snapLabels,saved?.target)?saved.target:'increment'};
   for(const [key,,,choices,fallback] of fields)options[key]=choices.includes(saved?.[key])?saved[key]:fallback;
   return options;
 }

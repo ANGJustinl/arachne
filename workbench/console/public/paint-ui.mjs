@@ -1,3 +1,6 @@
+import {applyStudio,studio} from './studio-runtime.mjs';
+import {setupLanguage} from './studio-language.mjs';
+import {installKeymap} from './studio-keymap.mjs';
 import {createCliFollow} from './cli-follow.mjs';
 import {materialView,projectDocument,targetMaterialEdit} from './material-focus.mjs';
 import {imageColorSpaces} from './image-color-spaces.mjs';
@@ -63,10 +66,17 @@ import {setupMaterialLayerStack} from './material-layer-stack.mjs';
 import {createMaterialProperties} from './material-properties-panel.mjs';
 
 const $=id=>document.getElementById(id);
-for(const key of document.querySelectorAll('.app-menus kbd[data-shortcut]'))key.textContent=menuShortcut(key.dataset.shortcut);
+function syncMenuShortcuts(){
+  const names={'Mod+S':'save','Mod+Z':'undo','Mod+Shift+Z':'redo'};
+  for(const key of document.querySelectorAll('.app-menus kbd[data-shortcut]')){
+    const binding=key.dataset.shortcut;
+    key.textContent=menuShortcut(preferences.keymap['global.'+names[binding]]??binding);
+  }
+}
 const [desktopSettings,desktopWorkspace]=await Promise.all([connectPaintSettings(window,localStorage),connectDesktopWorkspace(window)]);
 let preferences=desktopSettings?.initial?.preferences||loadPreferences(localStorage);
 applyAppearance(preferences);
+applyStudio(preferences,document.documentElement);
 const names={...Object.fromEntries(paintChannels.map(k=>[k,channelSpecs[k].name])),x:'横向中心',y:'纵向中心',scale:'缩放',rotation:'旋转角度'};
 const geometryStatusNodes={status:$('model-geometry-status'),retry:$('model-geometry-retry'),log:$('model-geometry-log')};
 geometryStatusNodes.retry.onclick=()=>run(async()=>{await post('model-prepare');liveView.refresh();});
@@ -153,6 +163,7 @@ function renderDrawingLayerSettings(){
 }
 const areaViews={modeling:'three',material:'split',drawing:'uv',animation:'three'};
 let workArea='modeling',modelWireframe=false;
+installKeymap(()=>preferences,()=>workArea);
 view=areaViews[workArea];
 let marqueeArmed=false,modelMarquee=null;
 const workbenchSessionKey='arachne-paint-session-v1';
@@ -2197,13 +2208,16 @@ const paintLayout=setupPaintLayout({surfaceIsEditing:()=>surfaceTools.isEditing(
 const paintDisplay=setupPaintDisplay(viewport,surfaceTools.isEditing);
 const settingsSnapshot=()=>({version:2,preferences:{...preferences,autoSave:{...autoSave}}});
 function syncBrushShortcutTitles(area){
-  const keys=preferences.bindings;
+  const keys={...preferences.bindings};
+  for(const name of ['brush','eraser','hand'])keys[name]=preferences.keymap['drawing.'+name]??keys[name];
   $('surface-orbit').title=area==='drawing'?'抓手 · '+keys.hand:'查看模型 · H';
   $('surface-paint').title=area==='drawing'?'画笔 · '+keys.brush+' · Shift 拖动直线':'三维画笔 · B';
   $('uv-eraser-tool').title='橡皮擦 · '+keys.eraser+' · Shift 拖动直线';
 }
 function applySettings(bundle,tools){
-  preferences=bundle.preferences;setNavigationPreferences(preferences);applyAppearance(preferences);workspaceMotion.setMotion(preferences.motion);
+  if(bundle.preferences.studio.agentAccess!==preferences.studio.agentAccess)uiFlow?.close();
+  preferences=bundle.preferences;applyStudio(preferences,document.documentElement);setNavigationPreferences(preferences);applyAppearance(preferences);workspaceMotion.setMotion(preferences.motion);
+  syncMenuShortcuts();
   syncBrushShortcutTitles(workArea);
   const policy=preferences.autoSave??autoSave;
   if(policy.enabled!==autoSave.enabled||policy.minutes!==autoSave.minutes)nextAutoSave=0;
@@ -2221,6 +2235,13 @@ setupPaintSettings({
   apply:applySettings,
   save:desktopSettings.save,
   refresh:refreshSettings,
+  recovery:async token=>{
+    if(!doc)return null;
+    const id=doc.id;
+    const data=await api(route()+'/recovery',token?{version:token}:undefined);
+    if(doc?.id!==id)throw Error('当前工程已切换，请重新打开设置');
+    return data;
+  },
   historyUsage:()=>doc?api(route()+'/history-usage'):null,
   storageLabel:desktopSettings.desktop?'设置保存在本机':'保存策略由本机共享'
 });
@@ -2449,6 +2470,12 @@ taskMonitor=setupTaskMonitor({project:()=>doc,jobs:()=>jobs,busy:()=>busy,canOpe
 });
 const rememberedWorkbench=restoreWorkbenchSession();
 const launchParams=new URLSearchParams(location.search);
+const startWithTemplate=!studio.resume&&!studio.welcome&&!launchParams.size;
+setupLanguage();
+document.addEventListener('click',e=>{
+  if(e.target?.matches?.('input[type=file]'))window.webkit?.messageHandlers?.arachne?.postMessage({
+    type:'picker',kind:e.target.accept.includes('.arcd')?'projects':'assets'});
+},true);
 // Only a CLI-issued launch link opts this page into agent control.
 // load() replaces the URL. Never keep the ticket in history or preferences.
 const agentTicket=/^#agent=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
@@ -2466,7 +2493,7 @@ await run(async()=>{
       return;
     }catch(error){await welcome.refresh(error.message);return;}
   }
-  const id=launchParams.has('project')?launchParams.get('project'):rememberedWorkbench.projectId||launchParams.get('starter');
+  const id=launchParams.has('project')?launchParams.get('project'):(studio.resume&&rememberedWorkbench.projectId)||launchParams.get('starter');
   let problem='';
   if(id){
     const restoring=!launchParams.has('project')||launchParams.get('welcome')==='1'||
@@ -2479,14 +2506,20 @@ await run(async()=>{
   }
   render();
   void refreshRecentProjects();
+  if(startWithTemplate)return;
   void welcome.refresh(problem);
 });
+if(!doc&&startWithTemplate){
+  await newProjectFromTemplate.start(studio.template);
+  if(!doc)void welcome.refresh();
+}
 if(!doc)render();
-else if((!launchParams.has('project')&&!launchParams.has('composition'))||launchParams.get('welcome')==='1')welcome.show(true);
+else if((studio.welcome&&!launchParams.has('project')&&!launchParams.has('composition'))||launchParams.get('welcome')==='1')welcome.show(true);
 const requestedArea=preferences.startupArea==='last'?rememberedWorkbench.workArea:preferences.startupArea;
 if(!areaSystem&&doc&&Object.hasOwn(areaViews,requestedArea))selectWorkArea(requestedArea);
 areaSystem?.sync();
-if(agentTicket&&areaSystem&&doc?.id===launchParams.get('project')){
+if(agentTicket&&areaSystem&&doc?.id===launchParams.get('project')&&studio.agentAccess!=='off'&&
+    (studio.agentAccess!=='ask'||window.confirm('允许智能体在当前工作台查询和操作界面吗？'))){
   const generation=projectGeneration;
   try{
     const {connectFlow}=await import('./ui-session.mjs');

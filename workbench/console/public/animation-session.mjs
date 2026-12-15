@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {pbrStride} from './material-frame.mjs';
 import {createExposure} from './uv-selection-geometry.mjs';
 import {poseKeys,applyPose} from './animation-edit.mjs';
@@ -41,11 +42,11 @@ export async function readAnimationPaint(id,body,size,signal){
 export function createSession(project,getView,error){
   let bindingEdit=false;
   let frame=1,clip=blankClip(),current={kind:'camera',target:'view'},draft=null;
-  let mode='orbit',parent='',pose=[],id,revision,playing=false,loop=true,raf=0,disposed=false;
+  let mode='orbit',parent='',pose=[],id,revision,playing=false,loop=studio.loop,raf=0,disposed=false;
   let generation=0,playback=0,controller,exporting=false,cancelled=false,writing=false,previousView,focus='',missing='';
-  let auto=false,tool='',trail=false,batch,paintKey='',resolved,rest,readyTargets;
+  let auto=studio.autoKey,tool='',trail=false,batch,paintKey='',resolved,rest,readyTargets;
   let selection=new Set(),clipboard=[],preCut,posePreview=null;
-  let joints=new Set(),snap='off';
+  let joints=new Set(),snap=studio.frameSnap;
   let inactiveCache,filter='';
   const audio=soundtrack();
   const listeners=new Set(),doc=()=>project.document;
@@ -112,7 +113,7 @@ export function createSession(project,getView,error){
     }
     parent=track()?.parent||'';
     const near=track()?.keys.findLast(k=>k.frame<=frame)??track()?.keys[0];
-    mode=near?.interpolation??(current.kind==='camera'?'orbit':'smooth');
+    mode=near?.interpolation??(studio.interpolation!=='auto'?studio.interpolation:current.kind==='camera'?'orbit':'smooth');
   }
   async function display(){
     const view=getView(),d=doc();

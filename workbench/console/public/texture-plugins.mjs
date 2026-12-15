@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 // Trusted, source-registered plugins. Never load a module named by an imported project.
 import {textureLayout,tileMap} from './texture-layout.mjs';
 import {paintChannels} from './paint-channels.mjs';
@@ -56,7 +57,7 @@ export function mountTexturePlugins(body,host,plugins=texturePlugins){
     line.className='texture-line';button.type='button';button.textContent=plugin.label;
     button.dataset.flow='texture.'+plugin.id;line.append(button);body.append(line);
     button.onclick=async()=>{
-      if(opening||host.busy()||!host.read())return;
+      if(plugin.id==='camo'&&!studio.camo||opening||host.busy()||!host.read())return;
       opening=true;
       active?.abort();
       active=new AbortController();

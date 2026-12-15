@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {APP_VERSION} from './app-version.mjs';
 import {projectTemplates} from './project-templates.mjs';
 import {bindRecentActions,projectDate,recentProjects} from './paint-project-picker.mjs';
@@ -14,7 +15,7 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
   for(const [key,{label,icon,hint}] of Object.entries(projectTemplates)){
     const button=document.createElement('button');
     button.type='button';button.textContent=label;
-    button.dataset.icon=icon;button.title=hint;
+    button.dataset.icon=icon;button.title=hint;button.dataset.template=key;
     button.onclick=()=>{dismiss();void newProject.start(key);};
     byId('welcome-templates').append(button);
   }
@@ -41,6 +42,9 @@ export function setupProjectWelcome({list,open,current,canOpen,newProject}){
 
   async function refresh(problem='',startup=false){
     const token=++request;
+    const templates=byId('welcome-templates');
+    const first=templates.querySelector('[data-template="'+studio.template+'"]');
+    if(first)templates.prepend(first);
     startupView=startup;
     error.textContent=problem;
     items.replaceChildren();

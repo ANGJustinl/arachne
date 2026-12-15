@@ -84,6 +84,9 @@ struct Cli {
     /// 精简 JSON，列表只保留定位信息，省略冗长验证明细
     #[arg(long, global = true)]
     brief: bool,
+    /// 忽略本机默认输出格式，使用此命令的原始输出
+    #[arg(long, global = true, conflicts_with_all = ["brief", "json"])]
+    default_output: bool,
     /// 工程 ID、登记工程目录或 project.json。默认从当前目录向上查找
     #[arg(long, global = true, value_name = "ID_OR_PATH")]
     project: Option<String>,
@@ -858,6 +861,22 @@ fn delegate_update() -> Result<Option<ExitCode>, Box<dyn std::error::Error>> {
     Ok(Some(ExitCode::from(status.code().unwrap_or(1) as u8)))
 }
 
+// Read only the normalized local profile. Explicit flags always win, and a
+// missing or damaged profile never prevents offline commands from running.
+fn output_preference(cli: &Cli) -> Option<String> {
+    if cli.json || cli.brief || cli.default_output {
+        return None;
+    }
+    let root = cli.data_dir.clone()
+        .or_else(|| env::var_os("ARACHNE_DATA_DIR").map(PathBuf::from))
+        .or_else(|| local_workbench::user_root().ok().map(|p| p.join("data")))?;
+    if !root.join("workbench-settings.json").is_file() {
+        return None;
+    }
+    let profile = arachne_project_transaction::storage_value(&root, "load-settings", Value::Null).ok()?;
+    profile.pointer("/settings/preferences/studio/cliOutput")?.as_str().map(str::to_owned)
+}
+
 fn main() -> ExitCode {
     match delegate_update() {
         Ok(Some(code)) => return code,
@@ -876,7 +895,9 @@ fn main() -> ExitCode {
     };
     let checking = matches!(&cli.command, Command::Check(_) | Command::Draw(_) | Command::Ui(_));
     let projected = matches!(&cli.command, Command::Material(Material::Layers{query,..}|Material::Inspect{query,..}) if !query.fields.is_empty());
-    let short = cli.brief;
+    let preference = output_preference(&cli);
+    let short = cli.brief || preference.as_deref() == Some("brief");
+    let json_output = json_output || short || preference.as_deref() == Some("json");
     match run(cli) {
         Ok(value) => {
             let value = if short {

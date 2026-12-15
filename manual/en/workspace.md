@@ -81,3 +81,15 @@ Use the editor-type button at the top left of any area to choose UV 编辑器 or
 **Resume PNG sequences**　After interruption, repeat the export with the same project revision, camera and settings on the same site in the same browser. Clearing site data or storage pressure can remove saved frames. Split ZIP files larger than 1 GiB into shorter frame ranges.
 
 **CLI**　With the workbench running, use `arachne animation --project ID --json` to read the clip. Add `--frame 24` to sample frame 24. Use `arachne animation --project ID --from clip.json` to replace the entire clip in one undoable edit. Keep any tracks you want to retain in that file.
+
+{{development}}
+
+## Personalize the workbench
+
+Open Preferences in the top bar and search by name or key. Modeling, illustration and texturing presets fill in several preferences. Save to apply them. English covers preferences, main menus and workspace tabs. Some tools still use Chinese.
+
+- **Keymap**　Choose a workspace, click a binding and press the new combination. Escape cancels capture. Resolve duplicate bindings before saving. Presets cover common shortcuts. Export your settings before replacing a custom keymap.
+- **Navigation and drawing**　Try zoom to cursor, auto depth or trackball rotation. Set minimum pressure and test your pen under Tablet. Enable the relevant pressure controls on your brush too.
+- **System and paths**　The GPU budget affects real-time texture previews. Restart the workbench to apply preview memory, disk cache and bake thread limits. Cache and temporary subfolders stay under local data. The browser manages web downloads. External tool paths can be copied into local configuration and never launch programs automatically.
+- **Recovery**　Set Backup copies above zero to retain previous versions on future saves. Choose a draft or a saved version and select Recover a Copy to keep the original intact. These snapshots reference project assets. Export an archive for portability. The history budget is a soft limit that retains at least five available steps.
+- **Automation**　Restrict agent UI sessions to queries, require confirmation or disable connections. These controls apply only to UI collaboration. Set the default CLI format to JSON or brief JSON, or override it per command with `--json`, `--brief` or `--default-output`. Importing settings keeps device paths, permissions, follow mode and CLI output preferences local.

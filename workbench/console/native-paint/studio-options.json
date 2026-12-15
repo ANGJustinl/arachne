@@ -1,0 +1,83 @@
+[
+  {"id":"interface","zh":"界面","en":"Interface","fields":[
+    {"id":"scale","zh":"界面缩放(%)","en":"UI scale (%)","value":100,"range":[75,150]},
+    {"id":"font","zh":"字号(px)","en":"Text size (px)","value":13,"range":[11,18]},
+    {"id":"icon","zh":"图标大小(px)","en":"Icon size (px)","value":16,"range":[12,24]},
+    {"id":"welcome","zh":"启动时显示开始界面","en":"Show splash on startup","value":true},
+    {"id":"resume","zh":"恢复上次工程","en":"Resume last project","value":true},
+    {"id":"template","zh":"首选工程模板","en":"Preferred template","value":"general","choices":[["general","常规","General"],["modeling","建模","Modeling"],["material","材质制作","Material"],["texture","纹理绘制","Texturing"],["drawing","二维绘制","Drawing"],["product","产品渲染","Product"]]}
+  ]},
+  {"id":"theme","zh":"主题","en":"Themes","fields":[
+    {"id":"accent","zh":"强调色","en":"Accent","value":"#4772b3","kind":"color"},
+    {"id":"outline","zh":"活动物体轮廓","en":"Active outline","value":"#ffa34f","kind":"color"},
+    {"id":"grid","zh":"网格颜色","en":"Grid","value":"#858585","kind":"color"},
+    {"id":"background","zh":"视口背景","en":"Viewport background","value":"#292929","kind":"color"},
+    {"id":"backgroundTop","zh":"渐变顶部","en":"Gradient top","value":"#484848","kind":"color"}
+  ]},
+  {"id":"language","zh":"语言","en":"Language","fields":[
+    {"id":"locale","zh":"界面语言","en":"Interface language","value":"zh","choices":[["zh","简体中文","Chinese"],["en","English","English"]]},
+    {"id":"tips","zh":"工具提示","en":"Tooltips","value":"auto","choices":[["auto","跟随界面","Automatic"],["zh","简体中文","Chinese"],["en","English","English"],["off","关闭","Off"]]}
+  ]},
+  {"id":"editing","zh":"编辑","en":"Editing","fields":[
+    {"id":"snap","zh":"启用建模吸附","en":"Enable snapping","value":false},
+    {"id":"weld","zh":"合并距离 (mm)","en":"Merge distance (mm)","value":0.1,"range":[0.000001,1000,0.000001]},
+    {"id":"extend","zh":"框选默认追加","en":"Extend box selection","value":false},
+    {"id":"inPlace","zh":"原位复制（不进入移动）","en":"Duplicate in place","value":false}
+  ]},
+  {"id":"animation","zh":"动画","en":"Animation","fields":[
+    {"id":"interpolation","zh":"新关键帧插值","en":"Interpolation","value":"auto","choices":[["auto","按通道","Automatic"],["linear","线性","Linear"],["smooth","平滑","Smooth"]]},
+    {"id":"autoKey","zh":"自动插入关键帧","en":"Auto keying","value":false},
+    {"id":"loop","zh":"循环播放","en":"Loop playback","value":true},
+    {"id":"frameSnap","zh":"拖动吸附","en":"Snap frames","value":"off","choices":[["off","整帧","Frames"],["markers","时间标记","Markers"],["seconds","整秒","Seconds"],["playhead","播放头","Playhead"]]}
+  ]},
+  {"id":"tablet","zh":"输入设备","en":"Tablet","fields":[
+    {"id":"pressure","zh":"压感曲线","en":"Pressure curve","value":"normal","choices":[["normal","线性","Linear"],["soft","柔和","Soft"],["firm","偏硬","Firm"]]},
+    {"id":"threshold","zh":"起笔压力(%)","en":"Minimum pressure (%)","value":0,"range":[0,90]},
+    {"id":"stabilizer","zh":"笔迹防抖(%)","en":"Stabilization (%)","value":0,"range":[0,90]}
+  ]},
+  {"id":"input","zh":"视图导航","en":"Navigation","fields":[
+    {"id":"cursorZoom","zh":"向鼠标位置缩放","en":"Zoom to cursor","value":false},
+    {"id":"depth","zh":"自动深度","en":"Auto depth","value":false},
+    {"id":"orbitSpeed","zh":"旋转灵敏度(%)","en":"Orbit speed (%)","value":100,"range":[10,300]},
+    {"id":"zoomSpeed","zh":"缩放灵敏度(%)","en":"Zoom speed (%)","value":100,"range":[10,300]},
+    {"id":"panSpeed","zh":"平移灵敏度(%)","en":"Pan speed (%)","value":100,"range":[10,300]},
+    {"id":"trackpad","zh":"双指滚动","en":"Trackpad","value":"zoom","choices":[["zoom","缩放","Zoom"],["pan","平移","Pan"],["orbit","旋转","Orbit"]]},
+    {"id":"orbit","zh":"旋转方式","en":"Orbit method","value":"turntable","choices":[["turntable","转盘","Turntable"],["trackball","轨迹球","Trackball"]]}
+  ]},
+  {"id":"shortcuts","zh":"快捷键","en":"Keymap","fields":[
+
+  ]},
+  {"id":"preview","zh":"系统与性能","en":"System","fields":[
+    {"id":"gpuMiB","zh":"贴图显存预算(MiB)","en":"GPU texture budget (MiB)","value":256,"range":[32,8192]},
+    {"id":"ramMiB","zh":"预览内存缓存(MiB)","en":"Preview memory (MiB)","value":48,"range":[0,4096]},
+    {"id":"diskMiB","zh":"贴图磁盘缓存(MiB)","en":"Disk cache (MiB)","value":1024,"range":[0,65536]},
+    {"id":"device","zh":"默认出图设备","en":"Render device","value":"auto","choices":[["auto","自动","Automatic"],["cpu","软件渲染","CPU"]]},
+    {"id":"threads","zh":"烘焙线程上限（0 自动）","en":"Bake threads (0 auto)","value":0,"range":[0,8]}
+  ]},
+  {"id":"paths","zh":"文件路径","en":"File Paths","fields":[
+    {"id":"projects","zh":"工程文件夹","en":"Project files","value":"","kind":"path"},
+    {"id":"exports","zh":"渲染输出","en":"Render output","value":"","kind":"path"},
+    {"id":"assets","zh":"素材文件夹","en":"Asset files","value":"","kind":"path"},
+    {"id":"cache","zh":"缓存子目录","en":"Cache subfolder","value":"","kind":"folder"},
+    {"id":"temp","zh":"临时子目录","en":"Temporary subfolder","value":"","kind":"folder"}
+  ]},
+  {"id":"saving","zh":"保存与恢复","en":"Save & Recovery","fields":[
+    {"id":"copies","zh":"正式保存备份数","en":"Backup copies","value":0,"range":[0,20]},
+    {"id":"historyMiB","zh":"历史容量(MiB，0不限)","en":"History MiB (0 unlimited)","value":0,"range":[0,65536]}
+  ]},
+  {"id":"plugins","zh":"插件与工具","en":"Extensions","fields":[
+    {"id":"camo","zh":"启用Camo Translator","en":"Enable Camo Translator","value":true},
+    {"id":"blender","zh":"Blender路径","en":"Blender path","value":"","kind":"path"},
+    {"id":"imageEditor","zh":"图像编辑器路径","en":"Image editor","value":"","kind":"path"},
+    {"id":"translator","zh":"贴图转换器路径","en":"Translator path","value":"","kind":"path"}
+  ]},
+  {"id":"automation","zh":"AI与自动化","en":"Automation","fields":[
+    {"id":"agentAccess","zh":"智能体工作台连接","en":"Agent UI access","value":"ticket","choices":[["ticket","凭授权链接","Ticket"],["ask","每次询问","Ask"],["read","只允许查询","Query only"],["off","禁止连接","Disabled"]]},
+    {"id":"cliOutput","zh":"命令行默认输出","en":"Default CLI output","value":"auto","choices":[["auto","按命令决定","Automatic"],["json","JSON","JSON"],["brief","精简 JSON","Brief JSON"]]},
+    {"id":"follow","zh":"启动后跟随CLI修改","en":"Follow CLI on startup","value":false},
+    {"id":"logCount","zh":"操作记录条数(0关闭)","en":"Activity log size","value":20,"range":[0,200]}
+  ]},
+  {"id":"updates","zh":"更新中心","en":"Updates","fields":[
+
+  ]}
+]

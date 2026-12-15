@@ -1,3 +1,4 @@
+import {positionPopup} from './popup-position.mjs';
 import {deliverySizes} from './paint-delivery-options.mjs';
 import {renderLimits} from './render-limits.mjs';
 import {enhanceSelectMenu,syncSelectMenu} from './paint-select.mjs';
@@ -87,8 +88,8 @@ export function createResolutionPicker(button,settings,signal){
   const position=()=>{
     if(!panel.matches(':popover-open'))return;
     const rect=button.getBoundingClientRect();
-    panel.style.left=fitMenuAxis(rect.right-panel.offsetWidth,innerWidth,panel.offsetWidth)+'px';
-    panel.style.top=chromeMenuTop(rect.top,rect.bottom,panel.offsetHeight,innerHeight)+'px';
+    const {width,height}=panel.getBoundingClientRect();
+    positionPopup(panel,fitMenuAxis(rect.right-width,innerWidth,width),chromeMenuTop(rect.top,rect.bottom,height,innerHeight));
   };
   panel.addEventListener('beforetoggle',event=>{
     if(event.target!==panel)return;

@@ -24,7 +24,7 @@ const downloads=new Set();
 const clipboardImageLimit=24*1024*1024;
 const isNodeClipboard=text=>typeof text==='string'&&text.length<=128*1024&&text.startsWith('arachne-material-nodes/v1\n');
 let service,starting,main,origin,checkingClose=false,closing=false,quitStarted=false,quitReady=false;
-let state={},windowSaveTimer;
+let state={},windowSaveTimer,folders={};
 
 function sameOrigin(value){
   try{const url=new URL(value);return url.origin===origin&&!url.username&&!url.password;}catch{return false;}
@@ -104,6 +104,23 @@ function bindTitleMenus(win){
     }
     return {icon:icons.get(key)};
   }
+  ipcMain.handle('arachne:choose-path',async(event,key)=>{
+    if(win.isDestroyed()||!win.isFocused()||event.sender!==win.webContents||
+      event.senderFrame!==win.webContents.mainFrame||!sameOrigin(event.senderFrame?.url))return null;
+    const directory=['projects','exports','assets'].includes(key);
+    if(!directory&&!['blender','imageEditor','translator'].includes(key))return null;
+    const result=await dialog.showOpenDialog(win,{properties:[directory?'openDirectory':'openFile'],defaultPath:folders[key]});
+    return result.canceled?null:result.filePaths[0];
+  });
+  ipcMain.on('arachne:folders',(event,input)=>{
+    if(!main||main.isDestroyed()||event.sender!==main.webContents||event.senderFrame!==main.webContents.mainFrame||
+       !sameOrigin(event.senderFrame?.url))return;
+    folders={};
+    for(const key of ['projects','exports','assets']){
+      const value=input?.[key];
+      if(typeof value==='string'&&/^[a-z]:[\\/]/i.test(value)&&value.length<=1024)folders[key]=value;
+    }
+  });
   ipcMain.on('arachne:file-command',(event,label)=>{
     if(win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||
        !sameOrigin(event.senderFrame?.url))return;
@@ -189,6 +206,8 @@ function configureSession(){
       if(typeof state.downloadFolder==='string'&&path.isAbsolute(state.downloadFolder)&&
          fs.statSync(state.downloadFolder,{throwIfNoEntry:false})?.isDirectory())preferred=state.downloadFolder;
     }catch{}
+    const override=folders[filename.toLowerCase().endsWith('.arcd')?'projects':'exports'];
+    if(override)preferred=override;
     const options={title:'保存文件',defaultPath:path.join(preferred,filename)};
     const parent=BrowserWindow.fromWebContents(contents);
     let target;

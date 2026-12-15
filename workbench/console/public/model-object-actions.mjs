@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {objectEditLabels} from './mesh-operation-dialog.mjs';
 import {showAssignMaterial} from './assign-material.mjs';
 
@@ -64,6 +65,7 @@ export function createObjectActions({read,project,bridge,view,menu,setMode,focus
         return showAssignMaterial({doc:project.document,current,objects:nodes.length,faces:needs?s.elementCount:0,
           slot:option,focus,signal,action:options=>{Object.assign(operation,options);return save();}});
       }else if(type===copy||type===faces){
+        if(studio.inPlace)return save([0,0,0]);
         const started=modeler.beginDuplicate(operation,read().lastPointer,offset=>void save(offset).catch(onError));
         if(!started)throw Error('请在可见的三维视口中复制所选网格');
       }else await save();

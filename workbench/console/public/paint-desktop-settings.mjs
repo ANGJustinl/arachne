@@ -1,5 +1,11 @@
 import {loadPreferences,normalizeSettingsBundle,preferenceDefaults,preferenceKey,saveSettingsBundle} from './paint-preferences.mjs';
 
+const machineKeys=['diskMiB','ramMiB','cache','temp','copies','historyMiB','threads','cliOutput'];
+function mergePolicy(local,shared){
+  const studio={...preferenceDefaults.studio,...local.studio};
+  for(const key of machineKeys)studio[key]=shared.studio?.[key]??preferenceDefaults.studio[key];
+  return {...local,historyLimit:shared.historyLimit,studio};
+}
 const endpoint='/api/desktop-settings';
 export const policyRevisionKey='arachne-settings-revision';
 
@@ -23,7 +29,7 @@ export async function connectPaintSettings(window,storage){
     if(!profile||fetched.revision>=profile.revision)profile=fetched;
     const saved=profile.settings?.preferences;
     if(!saved)return bundle(local);
-    const prefs=desktop?{...saved}:{...local,historyLimit:saved.historyLimit};
+    const prefs=desktop?{...saved}:mergePolicy(local,saved);
     prefs.autoSave=saved.autoSave??local.autoSave;
     return bundle(prefs);
   }
@@ -31,8 +37,7 @@ export async function connectPaintSettings(window,storage){
     const next=normalizeSettingsBundle(input);
     if(!profile)await refresh(next.preferences);
     const stored=profile.settings;
-    const prefs=desktop?next.preferences:{...(stored?.preferences??preferenceDefaults),
-      historyLimit:next.preferences.historyLimit,autoSave:next.preferences.autoSave};
+    const prefs=desktop?next.preferences:{...mergePolicy(stored?.preferences??preferenceDefaults,next.preferences),autoSave:next.preferences.autoSave};
     const before=desktop?null:storage.getItem(preferenceKey);
     if(!desktop)saveSettingsBundle(storage,next);
     try{

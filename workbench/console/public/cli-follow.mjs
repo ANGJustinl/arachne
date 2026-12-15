@@ -1,3 +1,4 @@
+import {studio,recordActivity} from './studio-runtime.mjs';
 // A session belongs to a single open project and is opt-in on each page.
 // Navigation never writes project data. Only the newest *committed* revision
 // can move the view, including when a prior model is still loading.
@@ -23,6 +24,10 @@ export function createCliFollow({button,notice,read,blocked,refresh,areas,undo,r
     }
   }
   button.onclick=()=>toggle(!enabled);
+  if(studio.follow)toggle(true);
+  window.addEventListener('studio-changed',({detail:{previous}})=>{
+    if(previous.follow!==studio.follow)toggle(studio.follow);
+  });
   function takeOver(event){
     if(!enabled||event.composedPath().includes(button)&&
        (event.type==='pointerdown'||['Enter',' '].includes(event.key)))return;
@@ -107,6 +112,7 @@ export function createCliFollow({button,notice,read,blocked,refresh,areas,undo,r
     }
     generation++;
     const target=receipt={...data,area:material?'material':data.area};
+    recordActivity('r'+target.revision+' '+(target.summary||target.area));
     if(material){
       const values=data.changes.map(({field,before,after})=>
         (channelNames[field.split('.')[1]]??field)+' '+before+' → '+after);

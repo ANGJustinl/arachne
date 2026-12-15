@@ -80,3 +80,41 @@
 #settings-updates .settings-field{display:block}
 #settings-updates .settings-field label{padding-right:34px}
 #archive-preview img{width:106px;height:106px;border-radius:6px}
+
+/* Compact preference groups and keyboard capture. */
+:root[data-custom-icon=true] :is(.area-header,.paint-menubar,.editor-toolbar,.paint-toolbar,.area-content) button>svg{
+  width:var(--studio-icon);height:var(--studio-icon);max-width:100%;max-height:100%
+}
+#settings-form .studio-row[hidden]{display:none}
+#settings-dialog .settings-body>nav{scrollbar-width:thin}
+#settings-dialog .settings-body>nav button{white-space:nowrap}
+#settings-dialog .settings-body>nav{padding:10px 7px;gap:2px}
+#settings-dialog .settings-body>nav>button{flex:none;min-height:28px;padding:4px 12px;font-size:var(--paint-font-ui,13px)}
+#settings-dialog .settings-body>nav>button[aria-selected=true]{background:var(--studio-accent,#4772b3);color:white}
+#settings-tab-editing,#settings-tab-preview,#settings-tab-plugins{margin-top:10px}
+#settings-dialog .settings-transfer{padding-top:10px}
+#settings-dialog #settings-form{padding:18px 22px}
+#settings-form .settings-field>label{margin:0;min-height:34px;gap:12px}
+#settings-form .settings-field{align-items:center;margin-bottom:6px}
+#settings-form .settings-field>label.settings-check{gap:8px;margin:0}
+#settings-form .studio-row[hidden]{display:none}
+#settings-form .studio-path{display:flex;gap:5px}
+#settings-form .studio-path button{flex:none;padding:3px 8px}
+#settings-form .settings-field input:not([type=checkbox],[type=color]){min-width:0;min-height:26px;width:100%;padding:4px 8px}
+#settings-form .settings-field input[type=number]{text-align:right;font-variant-numeric:tabular-nums}
+#settings-form .settings-hint{margin:6px 0 12px;line-height:1.55}
+#settings-form h2{margin-bottom:14px}
+#settings-form h3{margin:16px 0 6px;font-size:13px;color:#acacac}
+#settings-form .studio-row{display:flex;gap:10px;margin:10px 0}
+#settings-form .studio-row select{min-width:0;flex:1;padding:6px 9px;background:#323232;border:none}
+.studio-binding{display:grid;grid-template-columns:1fr 1.4fr 26px;gap:8px;align-items:center;margin-bottom:3px;font-size:var(--paint-font-ui,13px)}
+#settings-form .studio-binding button{min-height:27px;padding:4px 8px;border:0}
+#settings-form .studio-binding button.custom{background:var(--studio-accent)}
+#settings-form .studio-binding button:disabled{visibility:hidden}
+#settings-form .pressure-test{position:relative;isolation:isolate;background:#151515;text-align:center;line-height:88px;touch-action:none;user-select:none;border-radius:6px;overflow:hidden}
+.pressure-test>div{position:absolute;inset:0;width:0;background:var(--studio-accent);z-index:-1}
+.studio-log{white-space:pre-wrap;overflow-wrap:anywhere}
+#settings-shortcuts details{margin-top:14px}
+#settings-shortcuts summary{margin-bottom:10px;cursor:pointer}
+:root[data-camo=false] [data-flow="texture.camo"]{display:none}
+#settings-dialog #save-settings,.paint-menubar .area-switch button[aria-pressed=true]:hover{background:var(--studio-accent)}

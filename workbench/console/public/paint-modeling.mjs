@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {recordedGesture,traceTransform} from './ui-gesture.mjs';
 import * as THREE from 'three';
 import {duplicatePreview} from './model-duplicate-preview.mjs';
@@ -629,6 +630,7 @@ export function createPaintModeling(report, project = {}) {
   }
 
   function boxSelect(rect,action){
+    if(studio.extend&&action==='replace')action='extend';
     if(!active||gesture||saving||gizmo.dragging||(mode==='edit'&&(!object||topologyState==='loading')))return false;
     if(!moveKernelReady()){error='无法加载框选计算';notify();return false;}
     const camera=context.getCamera();

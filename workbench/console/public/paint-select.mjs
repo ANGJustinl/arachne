@@ -1,3 +1,4 @@
+import {positionPopup,popupScale} from './popup-position.mjs';
 import {compositionKey} from './text-input.mjs';
 import {menuFocusIndex,menuColumnRow,selectMenuWidth,selectMenuPosition,menuScrollOffset} from './uv-selection-geometry.mjs';
 
@@ -19,12 +20,13 @@ function closeMenu(restoreFocus=false){
 function positionMenu(wrapper,menu,contentWidth){
   const rect=wrapper.getBoundingClientRect(),style=getComputedStyle(menu),gap=parseFloat(style.getPropertyValue('--select-menu-gap'))||6;
   if(!rect.width||!rect.height){closeMenu();return;}
-  const width=selectMenuWidth(rect.width,innerWidth,parseFloat(style.getPropertyValue('--select-menu-width'))||contentWidth,gap);
-  menu.style.width=Math.round(width)+'px';
+  const scale=popupScale(menu);
+  const width=selectMenuWidth(rect.width,innerWidth,parseFloat(style.getPropertyValue('--select-menu-width'))*scale||contentWidth,gap);
+  menu.style.width=width/scale+'px';
   const preferredHeight=parseFloat(style.getPropertyValue('--select-menu-height'))||0;
   const alignRight=style.getPropertyValue('--select-menu-align').trim()==='right';
-  const {left,top,maxHeight}=selectMenuPosition(rect,width,menu.scrollHeight,preferredHeight,innerWidth,innerHeight,gap,alignRight);
-  menu.style.maxHeight=maxHeight+'px';menu.style.left=left+'px';menu.style.top=top+'px';
+  const {left,top,maxHeight}=selectMenuPosition(rect,width,menu.scrollHeight*scale,preferredHeight*scale,innerWidth,innerHeight,gap,alignRight);
+  menu.style.maxHeight=maxHeight/scale+'px';positionPopup(menu,left,top);
 }
 
 function openMenu(select,wrapper,button){

@@ -33,7 +33,8 @@ import {viewportManifest,startViewport,viewportFile,viewportTopology,viewportTop
 import {callProjectStorage,projectSnapshot,stopProjectStorage} from "./project-transaction.mjs";
 import {acquireServiceProfile} from './service-owner.mjs';
 import {exportChannel} from './texture-export.mjs';
-import {historySnapshotUsage} from './store.mjs';
+import {historySnapshotUsage,forkProject} from './store.mjs';
+import {readMachinePolicy,managedDirectory,copies,recoverySnapshot} from './studio-storage.mjs';
 
 const meshMapQueue=createGeometryQueue(),meshMapShutdown=new AbortController();
 let cliMaterialQueue=Promise.resolve();
@@ -160,7 +161,7 @@ async function receivePaintArchive(req,inspect=false){
   importingPaintArchive=true;
   let scratch;
   try{
-    scratch=await fs.promises.mkdtemp(path.join(DATA,'.paint-import-'));
+    scratch=await fs.promises.mkdtemp(path.join(managedDirectory(DATA,readMachinePolicy(DATA).temp,'scratch'),'.paint-import-'));
     const archive=path.join(scratch,'delivery.zip');
     await stageRawUpload(req.iterator({destroyOnReturn:false}),archive,maxPaintArchive,paintArchiveSizeError);
     return inspect?await inspectPaint(archive):await restorePaint(archive,scratch);
@@ -486,6 +487,23 @@ const server=http.createServer(async(req,res)=>{
     // Read the revision once the body is available.
     const paintWrite=action==='paint'&&req.method==='POST';
     const paintInput=paintWrite?await body(req,operation==='assets'?64*1024*1024+65536:undefined):undefined;
+    if(action==='paint'&&operation==='recovery'&&parts.length===5){
+      const dir=projectDir(id);
+      if(req.method==='GET'){
+        const draft=fs.statSync(path.join(dir,'project-draft.json'),{throwIfNoEntry:false});
+        send(res,200,{draft:draft?.mtimeMs??null,versions:copies(dir)});return;
+      }
+      if(!paintWrite||![local,`http://localhost:${PORT}`].includes(req.headers.origin)){
+        send(res,403,{error:'请在本机工作台恢复工程'});return;
+      }
+      const version=paintInput?.version;
+      if(version==='draft'&&!fs.lstatSync(path.join(dir,'project-draft.json'),{throwIfNoEntry:false})?.isFile())
+        throw Error('恢复草稿已不存在');
+      const snapshot=version==='draft'?read(id):recoverySnapshot(dir,id,version);
+      if(snapshot.workflowType!=='pbr_paint')throw Error('无法恢复此工程');
+      const restored=await forkProject(id,snapshot,(snapshot.name||'工程').slice(0,72)+' (恢复副本)',{copyPaintAssets:true});
+      send(res,201,{id:restored.id,name:restored.name});return;
+    }
     if(action==='paint'&&operation==='save-checkpoint'&&parts.length===5){
       if(req.method==='GET')send(res,200,readProjectCheckpoint(id));
       else if(paintWrite)send(res,200,saveProjectCheckpoint(id,paintInput?.revision,paintInput?.name));

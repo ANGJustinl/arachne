@@ -1,3 +1,4 @@
+import {positionPopup} from './popup-position.mjs';
 import {workspaceIcons} from './workspace-icons.mjs';
 import {chromeMenuTop,fitMenuAxis,menuFocusIndex} from './uv-selection-geometry.mjs';
 
@@ -78,11 +79,10 @@ export function chromeMenu(menu,content){
   const items=()=>[...content.querySelectorAll('button:enabled,a[href],input:enabled,select:enabled')].filter(item=>item.tabIndex>=0&&item.getClientRects().length);
   const focusEnd=last=>{const visible=items();visible.at(last?-1:0)?.focus();};
   const state={content,point:null,focusOnOpen:null,position(){
-    const r=menu.getBoundingClientRect(),height=content.getBoundingClientRect().height;
-    const x=state.point?.x??r.right-content.offsetWidth;
-    content.style.left=fitMenuAxis(x,innerWidth,content.offsetWidth)+'px';
-    const y=state.point?.y;
-    content.style.top=(y===undefined?chromeMenuTop(r.top,r.bottom,height,innerHeight):fitMenuAxis(y,innerHeight,height))+'px';
+    const r=menu.getBoundingClientRect(),{width,height}=content.getBoundingClientRect();
+    const x=state.point?.x??r.right-width,y=state.point?.y;
+    positionPopup(content,fitMenuAxis(x,innerWidth,width),
+      y===undefined?chromeMenuTop(r.top,r.bottom,height,innerHeight):fitMenuAxis(y,innerHeight,height));
     if(state.focusOnOpen){focusEnd(state.focusOnOpen==='last');state.focusOnOpen=null;}
   }};menuPositions.set(menu,state);
   summary?.addEventListener('pointerdown',()=>{state.point=null;});
@@ -217,7 +217,7 @@ export function createContextActions(label,onError,menuClass,parent){
     function position(){
       const {width,height}=menu.getBoundingClientRect(),rect=anchor?.getBoundingClientRect();
       const x=rect?(rect.right+width<=innerWidth?rect.right:rect.left-width):event.clientX;
-      menu.style.left=fitMenuAxis(x,innerWidth,width)+'px';menu.style.top=fitMenuAxis(rect?rect.top-4:event.clientY,innerHeight,height)+'px';
+      positionPopup(menu,fitMenuAxis(x,innerWidth,width),fitMenuAxis(rect?rect.top-4:event.clientY,innerHeight,height));
     }
     rows(actions);
     show(event,()=>{

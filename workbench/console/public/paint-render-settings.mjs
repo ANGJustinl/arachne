@@ -1,3 +1,4 @@
+import {studio} from './studio-runtime.mjs';
 import {fillPngSpaceSelect} from './render-limits.mjs';
 import {defaultExrSpace,fillExrSpaceSelect} from './render-exr-color.mjs';
 import {textureExportPresets} from './texture-export-presets.mjs';
@@ -37,7 +38,12 @@ export function setupPaintRenderSettings({
   function readLocalDeliveryPreferences(){
     try{return JSON.parse(localStorage.getItem(deliveryPreferenceKey));}catch{return null;}
   }
-  const renderPreferences=createRenderPreferences(readLocalDeliveryPreferences());
+  const stored=readLocalDeliveryPreferences();
+  const renderPreferences=createRenderPreferences({...stored,device:stored?.device??studio.device});
+  window.addEventListener('studio-changed',({detail:{previous}})=>{
+    if(previous.device===studio.device)return;
+    changeDeliveryPreferences(()=>renderPreferences.setLocal({...renderPreferences.local(),device:studio.device}));
+  });
   const workingDeliveryPreferences=()=>renderPreferences.read(project());
 
   const renderSettingsListeners=new Set();
