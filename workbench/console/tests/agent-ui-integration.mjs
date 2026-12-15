@@ -115,7 +115,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base + '/paint.html?project=' + project);
-  await page.waitForFunction(() => !!document.querySelector('.area-content'));
+  await page.waitForSelector('.editor-area[data-editor]');
   // Open the agent editor from the Window menu and make it the active area.
   await page.locator('#open-agent').evaluate(node => node.click());
   await page.waitForSelector('.editor-area[data-editor="agent"] .agent-panel');
