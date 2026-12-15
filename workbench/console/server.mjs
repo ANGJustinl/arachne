@@ -230,6 +230,13 @@ const server=http.createServer(async(req,res)=>{
     if(![`127.0.0.1:${PORT}`,`localhost:${PORT}`].includes(req.headers.host)){send(res,403,{error:'仅限本地访问'});return;}
     if(req.headers.origin&&![local,`http://localhost:${PORT}`].includes(req.headers.origin)){send(res,403,{error:'拒绝跨来源访问'});return;}
     const url=new URL(req.url,local);
+    if(url.pathname.startsWith('/api/plugins/camo/')){
+      if(req.method!=='POST'||req.headers.origin!=='http://'+req.headers.host){
+        send(res,403,{error:'请从当前工作台打开 Camo Translator'});return;
+      }
+      const {camoRequest}=await import('./camo-service.mjs');
+      send(res,200,await camoRequest(req,url,body,currentProjectRevision));return;
+    }
     if(req.method==='GET'&&url.pathname==='/api/startup-composition'){
       if(!startupComposition||req.headers['x-arachne-composition']!=='1'){
         send(res,404,{error:'本次启动未指定动画合成'});return;

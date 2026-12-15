@@ -1,0 +1,9 @@
+{
+  "workspace": "D:/CamoWork",
+  "cli": "D:/Tools/CamoTranslator/camo-translator-cli.exe",
+  "game_root": "D:/steam/steamapps/common/War Thunder",
+  "arachne_cli": "D:/arachne/workbench/console/arachne.exe",
+  "arachne_data": "D:/arachne/workbench/console/data",
+  "arachne_port": 8766,
+  "blender": "D:/Tools/Blender/blender.exe"
+}
