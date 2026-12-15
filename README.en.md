@@ -133,7 +133,7 @@ The evaluation tracks geometry errors, texture seams, blind ratings, cache hits,
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](workbench/console/package.json)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-555555?style=flat-square&logo=rust&logoColor=white)](workbench/console/native-paint/Cargo.toml)
 
-Run the commands for your platform from the repository root. You can skip this section if you installed the desktop app.
+Run the commands for your platform from the repository root. On Linux, see [Build from source and verify the CLI on Ubuntu](docs/development.en.md#linux). You can skip this section if you installed the desktop app.
 
 #### Apple Silicon macOS
 
@@ -154,6 +154,6 @@ npm.cmd run setup:win
 npm.cmd run start:win
 ```
 
-Open the [local workbench](http://127.0.0.1:8766/). Final renders require a separate Chromium installation. OIDN denoising is optional. [Rendering dependencies and batch previews](docs/development.en.md)　[Workbench and packaging guide (Chinese)](WORKBENCH.zh-CN.md)
+Open the [local workbench](http://127.0.0.1:8766/). Final renders require Chromium or Chrome. OIDN denoising is optional. [Rendering dependencies and batch previews](docs/development.en.md)　[Workbench and packaging guide (Chinese)](WORKBENCH.zh-CN.md)
 
 [Back to top](#arachne)　[CLI reference (Chinese)](docs/cli-modeling.md)　[GPL-3.0-only](LICENSE)　[Third-party notices](THIRD_PARTY.md)

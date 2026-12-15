@@ -133,7 +133,7 @@ arachne material preview --project PROJECT_ID --all-slots --channel all --size 2
 [![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](workbench/console/package.json)
 [![Rust 1.89+](https://img.shields.io/badge/Rust-1.89%2B-555555?style=flat-square&logo=rust&logoColor=white)](workbench/console/native-paint/Cargo.toml)
 
-在仓库根目录执行对应平台的命令。使用桌面安装包的用户可以跳过本节。
+在仓库根目录执行对应平台的命令。Linux 用户请参阅 [Ubuntu 源码启动与 CLI 验证](docs/development.zh-CN.md#linux)。使用桌面安装包的用户可以跳过本节。
 
 #### Apple Silicon macOS
 
@@ -154,6 +154,6 @@ npm.cmd run setup:win
 npm.cmd run start:win
 ```
 
-启动后打开[本机工作台](http://127.0.0.1:8766/)。正式出图需要额外安装 Chromium，OIDN 降噪可选。[渲染依赖与批量预览](docs/development.zh-CN.md)　[工作台与打包说明](WORKBENCH.zh-CN.md)
+启动后打开[本机工作台](http://127.0.0.1:8766/)。正式出图需要 Chromium 或 Chrome，OIDN 降噪可选。[渲染依赖与批量预览](docs/development.zh-CN.md)　[工作台与打包说明](WORKBENCH.zh-CN.md)
 
 [返回顶部](#阿拉克涅-arachne)　[命令行参考](docs/cli-modeling.md)　[GPL-3.0-only](LICENSE)　[第三方声明](THIRD_PARTY.md)
