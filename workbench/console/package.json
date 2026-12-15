@@ -19,6 +19,7 @@
     "verify:demo": "node tests/demo-integration.mjs",
     "verify:welcome": "node tests/project-welcome-integration.mjs",
     "verify:native-render": "node tests/native-render-integration.mjs",
+    "verify:slot-cli": "node tests/texture-sets-integration.mjs --slot-cli",
     "verify:texture-sets": "node tests/texture-sets-integration.mjs",
     "verify:image-embedded": "node tests/image-embedded-integration.mjs",
     "verify:image-size": "node tests/image-size-integration.mjs",
