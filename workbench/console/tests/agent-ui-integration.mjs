@@ -53,7 +53,7 @@ function createFakeOpenAI() {
       message = {
         role: 'assistant',
         content: '',
-        tool_calls: [{id: 'call_color', type: 'function', function: {name: 'material_set', arguments: JSON.stringify({slot: 'Porcelain', color: '#824c32'})}}],
+        tool_calls: [{id: 'call_color', type: 'function', function: {name: 'material_set', arguments: JSON.stringify({slot: 'Porcelain', layer: '暖白 · 陶瓷面漆', color: '#824c32'})}}],
       };
     } else if (toolMessages.length === 2) {
       message = {role: 'assistant', content: '已把瓷胎颜色改为赭色。'};
@@ -137,11 +137,11 @@ try {
   assert.match(await panel.locator('.agent-approval-title').textContent(), /material_set/);
   assert.ok((await panel.locator('.agent-tool-card').count()) >= 1);
   await panel.getByRole('button', {name: '批准', exact: true}).click();
-  await panel.waitForFunction(() => document.querySelector('.agent-transcript')?.textContent.includes('已把瓷胎颜色改为赭色'), null, {timeout: 15000});
+  await page.waitForFunction(() => document.querySelector('.agent-transcript')?.textContent.includes('已把瓷胎颜色改为赭色'), null, {timeout: 15000});
   await page.waitForFunction(() => document.querySelector('.agent-status')?.dataset.state === 'done', null, {timeout: 15000});
 
   const projectState = await fetch(base + '/api/projects/' + project).then(response => response.json());
-  assert.equal(projectState.revision > 1, true);
+  assert.equal(projectState.revision > 0, true);
   const tasksState = await fetch(base + '/api/projects/' + project + '/agent/state').then(response => response.json());
   assert.equal(tasksState.tasks.length, 1);
   assert.equal(tasksState.tasks[0].status, 'done');

@@ -232,7 +232,7 @@ export function createAgentTools({workbench, bridge, cliPath = '', dataDir = '',
     },
     {
       name: 'material_set',
-      description: '修改指定材质槽/图层的颜色、金属度或粗糙度（对应 arachne material set，返回改动与验收回执）。会写入工程，通常需要用户审批。',
+      description: '修改指定材质槽/图层的颜色、金属度或粗糙度（对应 arachne material set，返回改动与验收回执；必须用 layer 或 layerId 指定图层）。会写入工程，通常需要用户审批。',
       parameters: {
         type: 'object',
         properties: {

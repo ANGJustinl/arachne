@@ -203,7 +203,7 @@ export function createAgentEditor(ctx, bridge) {
 
   const executorBanner = el('div', 'agent-executor-banner');
   executorBanner.hidden = true;
-  panel.append(executorBanner);
+  actionBar.after(executorBanner);
 
   let projectId = project.document?.id ?? null;
   let source = null;
