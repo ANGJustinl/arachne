@@ -84,6 +84,11 @@ if material_crease_angles_kernel() is not None:
     with patch('tests.paint_mask_generators_reference.material_crease_angles_kernel',return_value=None):
         reference=crease_angles(sample)
     np.testing.assert_array_equal(result,reference)
+    # The former vector reference missed 20 degrees, and glibc 2.39's
+    # single-precision acos returned 122.000015 degrees on the second pair.
+    for degrees in (20,122):
+        pair=2*(degrees-1)
+        np.testing.assert_array_equal(result[::-1][pair:pair+2,0],[-degrees,-degrees])
     assert np.count_nonzero(result)>300
     assert not np.any(result[::-1][needs_no_crease:])
 if material_edge_wear_kernel() is not None:
