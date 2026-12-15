@@ -60,6 +60,8 @@ $check
 
 ## 回归测试
 
-在示例目录用 `python -m unittest discover -s tests -v` 运行 Python 测试。测试包括真实 stdio 握手、工具发现、校验和 PNG 输出。验证 DDS 调用参数时使用替代回执。可选的 `python tests/panel_smoke.py ../..` 还需要 Python Playwright、Chromium 和已安装工作台依赖的源码树。
+在示例目录用 `python -m unittest discover -s tests -v` 运行 Python 测试。测试包括真实 stdio 握手、工具发现、校验和 PNG 输出。验证 DDS 调用参数时使用替代回执。
 
 在 workbench/console 运行 `node --test tests/camo-bridge.test.mjs`。测试覆盖单通道与四通道、共享底色、额外瓦片、修订变化和取消操作，不要求游戏环境。
+
+Windows desktop 工作流还会在 Chromium 中打开纹理集面板，用模拟工程验证修订冲突、ZIP 下载和 Python 贴图像素。本地复现需要先安装工作台依赖、构建绘制内核并安装 Playwright Chromium。在 workbench/console 中设置 `$env:ARACHNE_CAMO_SMOKE='1'` 和 `$env:PYTHON=$py` 后再运行同一条 Node 测试命令。

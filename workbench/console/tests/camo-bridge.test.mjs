@@ -48,3 +48,76 @@ test('Camo refuses local and server revision drift and honors cancellation',asyn
   await assert.rejects(run(()=>doc),/修订/);
   await assert.rejects(run(()=>doc,AbortSignal.abort()),{name:'AbortError'});
 });
+
+// The Windows desktop job already provides Chromium, the paint kernel and Pillow.
+// Run the same fixture locally with ARACHNE_CAMO_SMOKE=1.
+if(process.env.ARACHNE_CAMO_SMOKE==='1'||
+   (process.env.GITHUB_ACTIONS==='true'&&process.env.GITHUB_WORKFLOW==='Windows desktop')){
+  test('Camo panel exports a ZIP that the Python adapter can read',{timeout:90000},async t=>{
+    const {chromium}=await import('playwright-core');
+    const {readFile,mkdtemp,rm}=await import('node:fs/promises');
+    const {execFileSync}=await import('node:child_process');
+    const {fileURLToPath}=await import('node:url');
+    const {join}=await import('node:path');
+    const {tmpdir}=await import('node:os');
+    const example=fileURLToPath(new URL('../../../examples/camo-translator/',import.meta.url));
+    const tmp=await mkdtemp(join(tmpdir(),'camo-'));
+    t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:3}));
+    const python=(...args)=>execFileSync(process.env.PYTHON||'python',['-X','utf8',...args],
+      {cwd:example,encoding:'utf8',timeout:15000,windowsHide:true});
+    python('example.py',tmp);
+    const browser=await chromium.launch();
+    t.after(()=>browser.close());
+    const page=await browser.newPage();
+    page.setDefaultTimeout(15000);
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    let revision=8;
+    const html=`<!doctype html><meta charset="utf-8">
+      <script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/addons/"}}</script>
+      <div id="panel"></div><script type="module">
+      import {texturePanel} from './texture-panel.mjs';
+      const tiles=[1001,1002].map((number,i)=>({number,color:i?'#0d9488':'#ef4444',
+        maps:{metallic:{color:'#141414'},roughness:{color:'#727272'},normal:{color:'#8040ed'}}}));
+      const doc={id:'demo',revision:7,source:{material:'Swatch',format:'glb'},
+        paint:{textureSets:{},textureLayout:{Swatch:{size:512,tiles}}}};
+      texturePanel(document.querySelector('#panel'),{document:doc},{busy:()=>false}).sync('Swatch');
+      </script>`;
+    await page.route('**/*',async route=>{
+      const {pathname}=new URL(route.request().url());
+      if(pathname==='/')return route.fulfill({contentType:'text/html',body:html});
+      if(pathname==='/api/projects/demo')return route.fulfill({json:{revision}});
+      let file;
+      if(/^\/[\w-]+\.(mjs|wasm)$/.test(pathname))file='../public'+pathname;
+      if(['/three.module.js','/three.core.js'].includes(pathname))file='../node_modules/three/build'+pathname;
+      if(pathname==='/addons/libs/fflate.module.js')file='../node_modules/three/examples/jsm/libs/fflate.module.js';
+      if(!file)return route.abort();
+      return route.fulfill({body:await readFile(new URL(file,import.meta.url)),
+        contentType:file.endsWith('.wasm')?'application/wasm':'text/javascript'});
+    });
+    await page.goto('https://camo.test/');
+    await page.locator('[data-flow="texture.expand"]').click();
+    await page.getByRole('button',{name:'Camo Translator',exact:true}).click();
+    await page.locator('dialog input[type=file]').setInputFiles(join(tmp,'projects','Swatches','prepare-report.json'));
+    await page.locator('dialog [data-full]').check();
+    const build=page.locator('dialog [data-build]');
+    await build.click();
+    await page.locator('dialog [role=status]').filter({hasText:'无法确认'}).waitFor();
+    revision=7;
+    const [download]=await Promise.all([page.waitForEvent('download'),build.click()]);
+    await download.saveAs(join(tmp,'inbox','panel.zip'));
+    const action=(name,...args)=>JSON.parse(python('bridge.py','--settings',join(tmp,'demo.json'),
+      name,'Swatches','panel.zip',...args));
+    const check=action('check');
+    assert.equal(check.png_count,8);
+    assert.equal(check.revision,7);
+    const output=action('png','--check-id',check.check_id);
+    const pixels=python('-c',`from PIL import Image
+from pathlib import Path
+import json,sys
+print(json.dumps([Image.open(Path(sys.argv[1])/("Painter_Swatch_"+key+".png")).getpixel((4,4))[:3]
+                  for key in ["BaseColor.1001","BaseColor.1002","Normal.1001"]]))`,output.png);
+    assert.deepEqual(JSON.parse(pixels),[[239,68,68],[13,148,136],[128,191,237]]);
+    assert.deepEqual(errors,[]);
+  });
+}
