@@ -1,5 +1,6 @@
 import {instanceTargets} from './material-focus.mjs';
 import {menuShortcut} from './menu-shortcut.mjs';
+import {compositionKey} from './text-input.mjs';
 import {maskEffectLabels,maskEffectLimit,newMaskEffect} from './paint-mask-effects.mjs';
 import {createContextActions} from './area-chrome.mjs';
 import {layerParent,paintAnchorSources,hasMaterialMask as hasLayerMask} from './paint-layer-tree.mjs';
@@ -198,6 +199,15 @@ export function setupMaterialLayerMenus(ctx,{
   }
   $('delete-material-layer').onclick=()=>{void deleteCurrentMaterialTarget();};
   $('layers').addEventListener('keydown',event=>{
+    if(event.key==='F2'){
+      if(event.defaultPrevented||compositionKey(event)||event.metaKey||event.ctrlKey||event.altKey||event.shiftKey||
+         event.target.closest('input,select,textarea,.custom-select,[contenteditable]'))return;
+      if(session.selection.size===1&&startLayerRename(session.selected)){
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if(event.key!=='Delete'&&event.key!=='Backspace')return;
     if(event.target.closest('input,select,textarea'))return;
     event.preventDefault();event.stopPropagation();
