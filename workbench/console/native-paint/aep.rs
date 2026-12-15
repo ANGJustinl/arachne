@@ -43,6 +43,22 @@ fn id(s: &str) -> bool {
         && s.bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
+fn check_tint(args: &Value) -> Result<()> {
+    let slot = args["slot"].as_str().ok_or("缺少纹理集")?;
+    let ids = args["layers"].as_array().ok_or("缺少图层列表")?;
+    let mut seen = BTreeSet::new();
+    if slot.trim().is_empty()
+        || !(1..=MAX_EDITS).contains(&ids.len())
+        || !ids.iter().all(|v| {
+            v.as_str()
+                .is_some_and(|id| !id.is_empty() && seen.insert(id))
+        })
+    {
+        return Err("请选择同一纹理集的 1 到 128 个不同图层".into());
+    }
+    Ok(())
+}
+const MAX_EDITS: usize = 128;
 fn version(s: &str) -> bool {
     s.split('.').count() == 3
         && s.split('.')
@@ -107,6 +123,15 @@ impl Manifest {
             {
                 return Err("命令名或参数声明无效".into());
             }
+            // Built-in actions have a fixed ABI. RPC parameters belong to the author.
+            if c.kind == "tint"
+                && (c.parameters.len() != 3
+                    || [("slot", "string"), ("layers", "array"), ("color", "color")]
+                        .iter()
+                        .any(|(key, ty)| c.parameters.get(*key).map(String::as_str) != Some(*ty)))
+            {
+                return Err("调色命令需要声明 slot、layers 和 color 参数".into());
+            }
             let allowed = match c.kind.as_str() {
                 "inspect" => self.permissions.contains("material.read"),
                 "tint" => {
@@ -163,12 +188,21 @@ fn check(input: Value) -> Result<Value> {
         {
             return Err("插件参数不符合命令声明，请用 plugin inspect 查看参数".into());
         }
+        if c.kind == "tint" {
+            check_tint(&input["args"])?;
+        }
     }
     let mut ops = vec![];
     if let Some(edits) = input.get("edits") {
         let list: Vec<Edit> = serde_json::from_value(edits.clone())?;
-        if !m.permissions.contains("material.write") || list.is_empty() || list.len() > 128 {
+        if !m.permissions.contains("material.write") || list.is_empty() || list.len() > MAX_EDITS {
             return Err("未授权或图层修改数量无效".into());
+        }
+        let mut targets = BTreeSet::new();
+        for e in &list {
+            if e.slot.trim().is_empty() || e.id.is_empty() || !targets.insert((&e.slot, &e.id)) {
+                return Err("同一批修改需要指定不同的图层，请合并同一图层的字段".into());
+            }
         }
         for e in list {
             let mut values = json!({});
@@ -210,7 +244,16 @@ fn check(input: Value) -> Result<Value> {
     Ok(json!({"operations":ops}))
 }
 pub fn run() -> Result<()> {
-    let req = serde_json::from_reader(std::io::stdin().lock().take(8 * 1024 * 1024))?;
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    let mut buf = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(LIMIT + 1)
+        .read_to_end(&mut buf)?;
+    if buf.len() as u64 > LIMIT {
+        return Err("插件请求超过 8 MiB".into());
+    }
+    let req = serde_json::from_slice(&buf)?;
     serde_json::to_writer(std::io::stdout().lock(), &check(req)?)?;
     Ok(())
 }

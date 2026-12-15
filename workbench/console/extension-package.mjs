@@ -6,7 +6,6 @@ import {createPublicKey,sign,verify} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {RELEASE_TAG} from './public/app-version.mjs';
 import {asset,ensure,sha,readJson} from './update-format.mjs';
-import {request} from './update-transfer.mjs';
 import {paintToolsExecutable} from './paint-tools.mjs';
 
 export const limit=32*1024**2;
@@ -44,6 +43,7 @@ export function unpack(bytes){
     signer=sha(pub.export({format:'der',type:'spki'}));
   }
   const {manifest,files}=JSON.parse(payload);
+  ensure(manifest&&typeof manifest==='object'&&!Array.isArray(manifest),'插件缺少清单');
   ensure(files&&typeof files==='object'&&!Array.isArray(files)&&Object.keys(files).length<=128,'插件文件列表无效');
   const seen=new Set();
   for(const [name,b64] of Object.entries(files)){
@@ -69,46 +69,6 @@ export function nativePolicy(input,signal){
     });
     child.stdin.on('error',()=>{});child.stdin.end(JSON.stringify(input));
   });
-}
-export function sourceUrl(value){
-  const m=/^github:([\w.-]+)\/([\w.-]+)\/([\w.-]+)$/.exec(value);
-  const url=new URL(m?'https://github.com/'+m[1]+'/'+m[2]+'/releases/latest/download/'+m[3]:value);
-  ensure(url.protocol==='https:'&&!url.username&&!url.password&&!url.hash,'请输入 HTTPS 链接或 github:作者/仓库/文件');
-  return url.href;
-}
-// Partial packages are reusable only with a strong ETag. No HTTP response
-// becomes active before package validation and explicit local approval.
-export async function download(source,dir,signal,fetcher=request){
-  const url=sourceUrl(source);
-  await fs.mkdir(dir,{recursive:true,mode:0o700});
-  const file=path.join(dir,sha(url)+'.partial'),tag=file+'.etag';
-  const etag=await fs.readFile(tag,'utf8').catch(()=>'');
-  let start=/^"[^"\r\n]+"$/.test(etag)?(await fs.stat(file).catch(()=>null))?.size||0:0;
-  let res;
-  if(start){
-    res=await fetcher(url,signal,{Range:'bytes='+start+'-','If-Range':etag}).catch(e=>{
-      if(e.status!==416)throw e;
-    });
-    if(res&&res.status!==200&&!(res.status===206&&res.headers.get('etag')===etag&&
-        res.headers.get('content-range')?.startsWith('bytes '+start+'-'))){
-      await res.body?.cancel();res=null;
-    }
-  }
-  if(!res)res=await fetcher(url,signal,{});
-  if(res.status===200)start=0;
-  else ensure(start&&res.status===206,'续传响应不匹配');
-  let total=start;
-  const out=await fs.open(file,start?'a':'w',0o600);
-  try{
-    await fs.writeFile(tag,res.headers.get('etag')||'');
-    for await(const bytes of res.body){
-      total+=bytes.length;ensure(total<=limit,'插件包过大');
-      await out.writeFile(bytes);
-    }
-  }finally{await out.close();}
-  const data=await fs.readFile(file,'utf8');
-  await fs.rm(file,{force:true});await fs.rm(tag,{force:true});
-  return data;
 }
 export async function bundled(root,id,key){
   const manifest=await readJson(path.join(root,'extensions',id,'manifest.json'));

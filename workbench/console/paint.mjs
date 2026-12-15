@@ -803,10 +803,11 @@ async function restoreSlotMaps(doc,revision,operation){
 
 // The AEP policy only emits updates to existing layers, never asset imports.
 export async function previewLayerChanges(doc,operations){
-  const registered=doc.source.format==='glb'?await renderSceneObjects(doc):undefined;
+  const secondary=operations.some(o=>o.name!==doc.source.material);
+  const registered=secondary&&doc.source.format==='glb'?await renderSceneObjects(doc):undefined;
   return applyOperations(structuredClone(doc),operations,registered,{compact:true});
 }
-export async function runPaintCommands(doc,body,{receipt=false,deferred=false}={}){
+export async function runPaintCommands(doc,body,{receipt=false,deferred=false,signal}={}){
   if(receipt&&Array.isArray(body.operations)&&body.operations.length===1&&body.operations[0]?.op==='restoreSlotMaps')
     return restoreSlotMaps(doc,body.revision,body.operations[0]);
   if(receipt&&Array.isArray(body.operations)&&body.operations.some(o=>o?.op==='fittedText'))
@@ -819,6 +820,7 @@ export async function runPaintCommands(doc,body,{receipt=false,deferred=false}={
   const seeds=usesScene?await prepareTextureSetMaps(doc,body,registered):undefined;
   const created=receipt?[]:undefined;
   try{
+    signal?.throwIfAborted();
     const saved=editPaint(usesScene?read(doc.id):doc,body,registered,seeds,{deferred:deferred&&!receipt,created});
     return receipt?{revision:saved.revision,createdLayers:created}:saved;
   }finally{

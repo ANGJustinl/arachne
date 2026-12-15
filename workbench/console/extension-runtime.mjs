@@ -52,12 +52,15 @@ async function rpc(entry,pkg,method,params,signal,prepare){
       child.on('error',reject);
       child.on('close',code=>{
         signal.removeEventListener('abort',cancel);
-        if(signal.aborted||code||n>4*1024*1024)return reject(Error(signal.aborted?'插件任务已取消':code===124?'插件超时':'插件进程退出异常或回执过大'));
+        if(signal.aborted)return reject(Error('插件任务已取消'));
+        if(n>4*1024*1024)return reject(Error('插件回执超过 4 MiB'));
+        if(code!==0)return reject(Error(code===124?'插件超时':'插件进程退出异常'));
         resolve(Buffer.concat(chunks));
       });
     });
-    const reply=JSON.parse(out);
-    ensure(reply.jsonrpc==='2.0'&&reply.id===id,'插件回执与任务不匹配');
+    let reply;
+    try{reply=JSON.parse(out);}catch{throw Error('插件未返回有效的 JSON 回执');}
+    ensure(reply?.jsonrpc==='2.0'&&reply.id===id,'插件回执与任务不匹配');
     if(reply.error)throw Error(String(reply.error.message).slice(0,400));
     ensure(reply.result&&typeof reply.result==='object'&&!Array.isArray(reply.result),'插件缺少执行结果');
     return reply.result;
@@ -73,6 +76,8 @@ export async function executeExtension(manager,input,{read,notify,host,signal,or
   if(input.packageDigest!==undefined)ensure(input.packageDigest===entry.digest,'插件版本已变更，请重新打开面板');
   const t=performance.now(),manifest=entry.manifest,official=manager.isOfficial(id);
   const policy={manifest,official,command:name,args};
+  // A stored grant is bound to the original package, including declarative actions.
+  const pkg=official?null:await manager.bytes(entry);
   await nativePolicy(policy,signal);
   const def=manifest.commands.find(c=>c.id===name);
   const doc=read(project);
@@ -90,14 +95,14 @@ export async function executeExtension(manager,input,{read,notify,host,signal,or
   if(def.kind==='inspect')data={slots};
   else if(def.kind==='tint'){
     const slot=slots.find(s=>s.name===args.slot);
-    ensure(slot&&args.layers.length===new Set(args.layers).size,'纹理集不存在或重复选择图层');
+    ensure(slot,'纹理集不存在');
     edits=args.layers.map(id=>{
       const l=slot.layers.find(l=>l.id===id);
       ensure(l?.kind==='fill'&&l.channels?.color!==false&&!l.mapped.includes('color'),'请选择可编辑的底色填充层');
       return {slot:slot.name,id,color:args.color};
     });
   }else if(def.kind==='rpc'){
-    const pkg=await manager.bytes(entry);current();
+    current();
     const params={args,slots,project,revision:doc.revision,preview};
     const result=await rpc(entry,pkg,command,params,signal,async dir=>{
       if(manifest.permissions.includes('texture.read')&&args.tiles){
@@ -122,7 +127,7 @@ export async function executeExtension(manager,input,{read,notify,host,signal,or
     });
     if(!preview){
       const request={revision:doc.revision,operations};
-      result=await runPaintCommands(doc,request,{receipt:true});
+      result=await runPaintCommands(doc,request,{receipt:true,signal});
       notify(project,request,result,doc.source.material);
     }
   }else current();

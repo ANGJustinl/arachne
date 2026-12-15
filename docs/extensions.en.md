@@ -31,6 +31,12 @@ Use `plugin enable ID`, `disable`, `update`, `rollback` and `remove`. Updates fe
 
 Verify signer fingerprints independently with the author. A signature proves control of the key. **Native programs require separate trust for each version and can access files and the network as your OS account. Preview prevents host edits but cannot prevent external program side effects.**
 
+### Recovery
+
+Retry interrupted downloads. The workbench checks the range and expected length. To repair a damaged or missing package, select the same payload with the same signing identity. This preserves activation, version locks and trust.
+
+If local extension records cannot be read, extensions pause and projects remain accessible. In Settings → Extensions, choose **Back up and reset extensions**. The previous directory remains under `.extensions.backup-<id>` in the local data folder. Reinstall and approve third-party extensions separately.
+
 ## Authoring
 
 See the [isolated tint panel](../examples/plugins/tint), [Python palette reader](../examples/plugins/swatches) and [Rust validator](../workbench/console/native-paint/aep.rs). Set `api` to 1. Use three numeric version components. IDs start with a lowercase letter and may contain lowercase letters, digits and hyphens. Commands are addressed as `plugin.command`. All declared `parameters` are required. Types are `string`, `number`, `boolean`, `array` and `color`.
@@ -54,7 +60,7 @@ Ship a standalone program for the target OS, using `.exe` on Windows. For Python
 {"jsonrpc":"2.0","id":"123","result":{"colors":{"#3274b6":2}}}
 ```
 
-Return up to 128 `result.edits` entries such as `{"slot":"Porcelain","id":"LAYER_ID","visible":true,"roughness":0.42}`. Allowed properties are `color`, `roughness`, `metallic`, `opacity` and `visible`. Rust validates the batch for a single preview or undoable commit. For PNGs declare a `tiles` array parameter and pass `[{"slot":"Porcelain","tile":1001,"channel":"color"}]`. Chromium renders the requested maps. Each `params.tiles[].file` is relative to the temporary working directory. Files are removed after the invocation. The limit is 32 PNGs totaling 512 MiB.
+Return up to 128 `result.edits` entries such as `{"slot":"Porcelain","id":"LAYER_ID","visible":true,"roughness":0.42}`. Combine changes to the same layer in a slot into one entry. Allowed properties are `color`, `roughness`, `metallic`, `opacity` and `visible`. Rust validates the batch for a single preview or undoable commit. For PNGs declare a `tiles` array parameter and pass `[{"slot":"Porcelain","tile":1001,"channel":"color"}]`. Chromium renders the requested maps. Each `params.tiles[].file` is relative to the temporary working directory. Files are removed after the invocation. The limit is 32 PNGs totaling 512 MiB.
 
 ### Packaging and checks
 

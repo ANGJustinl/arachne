@@ -5,6 +5,8 @@ import {ensure} from './update-format.mjs';
 export async function extensionService({root,data,origin,read,revision,body,send,notify}){
   const manager=await openExtensions(root,data);
   const busy=new Map();
+  const switching=new Set();
+  const switches=new Set(['approve','restore','rollback','enable','disable','remove']);
   async function host(command,context){
     if(command==='video.inspect')return context.doc.composition??null;
     if(command.startsWith('camo.')){
@@ -20,6 +22,7 @@ export async function extensionService({root,data,origin,read,revision,body,send
     const abort=new AbortController(),{signal}=abort;
     res.once('close',()=>{if(!res.writableEnded)abort.abort();});
     const input=await body(req,40*1024*1024);
+    ensure(input&&typeof input.action==='string','无效的插件请求');
     if(input.action==='panel'){
       const entry=manager.get(input.id)?.active;
       ensure(ui&&entry&&entry.digest===input.packageDigest&&manager.enabled(input.id)&&entry.manifest.panel,'面板未启用');
@@ -28,6 +31,7 @@ export async function extensionService({root,data,origin,read,revision,body,send
     }
     if(input.action==='run'){
       const id=String(input.command).split('.')[0];
+      ensure(!switching.has(id)&&!switching.has('*'),'正在切换插件，请稍后再试');
       ensure(!busy.has(id),'插件任务正在运行');
       busy.set(id,abort);
       try{
@@ -40,9 +44,18 @@ export async function extensionService({root,data,origin,read,revision,body,send
     if(input.action==='cancel'){
       busy.get(input.id)?.abort();return send(res,200,{cancelled:busy.has(input.id)});
     }
-    if(!['list','inspect'].includes(input.action))ensure(!busy.has(input.id),'请先停止插件任务');
-    const result=await manager.manage(input,ui,signal);
-    if(!res.destroyed)send(res,200,result);
+    // Reserve the affected component before the first await. Downloads only
+    // stage a package and must not block an already approved version.
+    const global=input.action==='setup'||input.action==='recover';
+    const key=global?'*':switches.has(input.action)?input.id:null;
+    if(key){
+      ensure(!switching.has(key)&&(global?busy.size===0:!busy.has(key)),'请先等待插件操作完成');
+      switching.add(key);
+    }
+    try{
+      const result=await manager.manage(input,ui,signal);
+      if(!res.destroyed)send(res,200,result);
+    }finally{if(key)switching.delete(key);}
   }
   return {handle,enabled:manager.enabled,moduleFile:manager.moduleFile,camoAdapter:manager.camoAdapter};
 }

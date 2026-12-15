@@ -1,6 +1,7 @@
 // Exercise the public binary with a private store and no browser or UI ticket.
 import assert from 'node:assert/strict';
-import {spawn,execFileSync} from 'node:child_process';
+import {spawn,execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {once} from 'node:events';
 import fs from 'node:fs/promises';
 import net from 'node:net';
@@ -15,63 +16,98 @@ const probe=net.createServer().listen(0,'127.0.0.1');
 await once(probe,'listening');
 const port=probe.address().port,base='http://127.0.0.1:'+port;
 await new Promise(resolve=>probe.close(resolve));
-const python=execFileSync(pythonExecutable(),['-c','import sys;print(sys.executable)'],{encoding:'utf8'}).trim();
+const exec=promisify(execFile);
+const python=(await exec(pythonExecutable(),['-c','import sys;print(sys.executable)'],{encoding:'utf8'})).stdout.trim();
+const browserTest=process.argv.includes('--browser');
+if(browserTest){
+  const dir=path.join(tmp.path,'.extensions');
+  await fs.mkdir(dir);
+  await fs.writeFile(path.join(dir,'registry.json'),'{"installed":');
+}
+async function openCenter(page,project){
+  await page.goto(base+'/paint.html?project='+project);
+  await page.locator('#open-settings:enabled').click();
+  await page.locator('#settings-tab-plugins').click();
+}
 const server=spawn(process.execPath,['server.mjs','--port',String(port)],{
-  stdio:'inherit',env:{...process.env,ARACHNE_PLUGIN_PYTHON:python,ARACHNE_ALLOW_EXTERNAL_DATA:'1',ARACHNE_DATA_DIR:tmp.path}
+  stdio:['pipe','inherit','inherit'],env:{...process.env,ARACHNE_SERVICE_STDIN:'1',ARACHNE_PLUGIN_PYTHON:python,ARACHNE_ALLOW_EXTERNAL_DATA:'1',ARACHNE_DATA_DIR:tmp.path}
 });
 const done=once(server,'close');
 const bin=path.resolve(process.platform==='win32'?'arachne.exe':'arachne');
-const cli=(...args)=>JSON.parse(execFileSync(bin,
-  [...args,'--data-dir',tmp.path,'--json'],{encoding:'utf8',timeout:180000,stdio:'pipe'}));
+// Do not block socket cleanup or Playwright while the CLI renders large tiles.
+const cli=async(...args)=>JSON.parse((await exec(bin,
+  [...args,'--data-dir',tmp.path,'--json'],{encoding:'utf8',timeout:180000,windowsHide:true})).stdout);
 try{
   for(let i=0;i<160;i++){
     if(await fetch(base+'/api/health').then(r=>r.ok,()=>false))break;
+    assert.ok(i<159&&server.exitCode===null,'工作台启动失败');
     await delay(125);
   }
   const plugin=(...args)=>cli('plugin',...args);
   const ui=async input=>{
-    const r=await fetch(base+'/api/extensions',{method:'POST',headers:{Origin:base,'X-Arachne-Panel':'extensions','Content-Type':'application/json'},body:JSON.stringify(input)});
+    const r=await fetch(base+'/api/extensions',{method:'POST',headers:{Connection:'close',Origin:base,'X-Arachne-Panel':'extensions','Content-Type':'application/json'},body:JSON.stringify(input)});
     const res=await r.json();if(!r.ok)throw Error(res.error);return res;
   };
-  const {project}=cli('project','open',path.resolve('../../examples/m01/M-01.arcd'));
+  const {project}=await cli('project','open',path.resolve('../../examples/m01/M-01.arcd'));
   const read=()=>fetch(base+'/api/projects/'+project).then(r=>r.json());
+  if(browserTest){
+    assert.equal((await plugin('list')).damaged,true);
+    const before=await read();
+    const {chromium}=await import('playwright-core');
+    const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+    try{
+      const page=await browser.newPage();
+      page.on('dialog',d=>d.accept());
+      await openCenter(page,project);
+      await page.getByRole('button',{name:'备份并重建插件记录'}).click();
+      await page.locator('[data-plugin="video"]').waitFor();
+      assert.equal((await plugin('list')).damaged,false);
+      assert.deepEqual(await read(),before);
+      console.log('PASS M-01 opens with corrupt registry and UI recovery preserves the project');
+    }finally{await browser.close();}
+  }
   const sample=async(id,version='1.0.0')=>{
     const folder=path.resolve('../../examples/plugins',id),file=path.join(tmp.path,id+version+'.arcplugin');
     const m=JSON.parse(await fs.readFile(path.join(folder,'manifest.json')));
     const pkg=await makePackage({...m,version},folder,[m.panel??m.executable]);
     await fs.writeFile(file,pkg);
-    assert.equal(plugin('install',file).pending,true);
-    assert.equal(plugin('inspect',id).pending.token,undefined);
+    assert.equal((await plugin('install',file)).pending,true);
+    assert.equal((await plugin('inspect',id)).pending.token,undefined);
     const {pending}=await ui({action:'inspect',id});
     return {action:'approve',id,token:pending.token};
   };
   const first=await sample('tint');
-  assert.throws(()=>plugin('enable','tint'));
+  await assert.rejects(plugin('enable','tint'));
   await ui(first);
   const run=(key,...args)=>plugin('run',key,'--project',project,...args);
   const before=await read();
-  const slot=run('tint.layers').data.slots[0];
+  const slot=(await run('tint.layers')).data.slots[0];
   const layers=slot.layers.filter(l=>l.kind==='fill'&&l.channels.color&&!l.mapped.includes('color')).slice(0,2).map(l=>l.id);
   assert.equal(layers.length,2);
   const file=path.join(tmp.path,'args.json');
   await fs.writeFile(file,JSON.stringify({slot:slot.name,layers,color:'#3274b6'}));
   const tint=(...args)=>run('tint.apply','--from',file,...args);
-  const proof=tint('--preview');
+  const installed=await plugin('inspect','tint');
+  const packageFile=path.join(tmp.path,'.extensions','packages',installed.digest+'.arcplugin');
+  await fs.writeFile(packageFile,'{}');
+  await assert.rejects(tint('--preview'),/摘要/);
+  assert.equal((await plugin('install',path.join(tmp.path,'tint1.0.0.arcplugin'))).repaired,true);
+  const proof=await tint('--preview');
   assert.equal(proof.changes.length,2);assert.deepEqual(await read(),before);
-  const applied=tint('--if-revision',String(before.revision));
+  const applied=await tint('--if-revision',String(before.revision));
   assert.equal(applied.revision,before.revision+1);
   const edited=await read();
   for(const id of layers)assert.equal(edited.paint.layers.find(l=>l.id===id).values.color.toLowerCase(),'#3274b6');
-  assert.throws(()=>tint('--if-revision',String(before.revision)));
-  cli('project','undo','--project',project);assert.deepEqual((await read()).paint,before.paint);
+  await assert.rejects(tint('--if-revision',String(before.revision)));
+  await cli('project','undo','--project',project);assert.deepEqual((await read()).paint,before.paint);
   await ui(await sample('tint','1.1.0'));
-  plugin('rollback','tint');assert.equal(plugin('inspect','tint').manifest.version,'1.0.0');
-  plugin('disable','tint');assert.throws(()=>tint('--preview'));plugin('enable','tint');
+  await plugin('rollback','tint');assert.equal((await plugin('inspect','tint')).manifest.version,'1.0.0');
+  await plugin('disable','tint');await assert.rejects(tint('--preview'));await plugin('enable','tint');
   const grant=await sample('swatches');
   await assert.rejects(ui(grant),/单独授权/);
-  await ui({...grant,trust:plugin('inspect','swatches').pending.digest});
-  assert.ok(Object.keys(run('swatches.count').data.colors).length);
-  assert.ok(run('camo.textures').data.slots.length);
+  await ui({...grant,trust:(await plugin('inspect','swatches')).pending.digest});
+  assert.ok(Object.keys((await run('swatches.count')).data.colors).length);
+  assert.ok((await run('camo.textures')).data.slots.length);
   // Verify a third-party reader receives a rendered PNG, not a project path or raw document.
   const reader={api:1,id:'reader',name:'Read PNG',version:'1.0.0',permissions:['process','texture.read'],
     executable:'reader.py',commands:[{id:'read',label:'Dimensions',kind:'rpc',parameters:{tiles:'array'}}]};
@@ -89,18 +125,18 @@ print(json.dumps({"jsonrpc":"2.0","id":req["id"],"result":{"size":struct.unpack(
   const {pending}=await ui({action:'inspect',id:'reader'});
   await ui({action:'approve',id:'reader',token:pending.token,trust:pending.digest});
   await fs.writeFile(file,JSON.stringify({tiles:[{slot:slot.name,tile:1001,channel:'color'}]}));
-  const dimensions=run('reader.read','--from',file).data.size;
+  const dimensions=(await run('reader.read','--from',file)).data.size;
   assert.ok(dimensions[0]>0&&dimensions[0]===dimensions[1]);
   console.log('PASS RPC texture',dimensions);
   await ui({action:'remove',id:'reader'});
   assert.equal((await fetch(base+'/composition-studio.mjs')).status,200);
-  plugin('disable','video');
+  await plugin('disable','video');
   assert.ok(!(await fetch(base+'/composition-studio.mjs')).ok);
   await ui({action:'remove',id:'video'});
-  assert.equal(plugin('inspect','video').installed,false);
+  assert.equal((await plugin('inspect','video')).installed,false);
   await ui({action:'restore',id:'video'});
-  assert.equal(plugin('inspect','video').enabled,true);
-  if(process.argv.includes('--browser')){
+  assert.equal((await plugin('inspect','video')).enabled,true);
+  if(browserTest){
     const {chromium}=await import('playwright-core');
     const browser=await chromium.launch({args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     try{
@@ -116,8 +152,7 @@ print(json.dumps({"jsonrpc":"2.0","id":req["id"],"result":{"size":struct.unpack(
       const capture=async(label,locator=page)=>{
         if(process.env.AEP_SHOTS)await locator.screenshot({path:path.join(process.env.AEP_SHOTS,label+'.png')});
       };
-      await show(project);
-      await page.locator('#open-settings').click();await page.locator('#settings-tab-plugins').click();
+      await openCenter(page,project);
       await page.locator('[data-plugin="tint"]').waitFor();
       await capture('center',page.locator('#settings-dialog'));
       await page.locator('[data-plugin="tint"]').getByRole('button',{name:'打开'}).click();
@@ -130,28 +165,28 @@ print(json.dumps({"jsonrpc":"2.0","id":req["id"],"result":{"size":struct.unpack(
       await frame.getByText(/已应用/).waitFor();
       await page.locator('.extension-dialog header button').click();
       if(process.env.AEP_FILM){
-        const film=cli('project','open',process.env.AEP_FILM).project;
-        const shots=()=>cli('composition','--project',film).composition;
-        const original=shots();
+        const film=(await cli('project','open',process.env.AEP_FILM)).project;
+        const shots=async()=>(await cli('composition','--project',film)).composition;
+        const original=await shots();
         await show(film);
         await page.locator('#tracks .clip').first().waitFor();
         await page.waitForTimeout(800);
         await capture('film');
         await page.goto('about:blank');
-        plugin('disable','video');
+        await plugin('disable','video');
         await show(film);
         await page.locator('#extension-notice').waitFor();
         assert.equal(await page.locator('#tracks .clip').count(),0);
         const archive=path.join(tmp.path,'without-editors.arcd');
-        cli('project','save','--project',film,'--output',archive);
-        const reopened=cli('project','open',archive).project;
-        plugin('enable','video');
+        await cli('project','save','--project',film,'--output',archive);
+        const reopened=(await cli('project','open',archive)).project;
+        await plugin('enable','video');
         await show(reopened);await page.locator('#tracks .clip').first().waitFor();
-        assert.deepEqual(cli('composition','--project',reopened).composition,original);
+        assert.deepEqual((await cli('composition','--project',reopened)).composition,original);
         console.log('PASS film',original.shots.length,'shots and all media references preserved');
       }
       assert.deepEqual(errors,[]);
     }finally{await browser.close();}
   }
   console.log('PASS M-01 approval, preview, edit, revision, undo, update, rollback, trusted RPC, component removal and restore');
-}finally{server.kill();await done;}
+}finally{server.stdin.end();await done;}

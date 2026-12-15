@@ -5,7 +5,8 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import {createTestRun} from './test-run-directory.mjs';
 import {openExtensions} from '../extension-manager.mjs';
-import {components,download,makePackage,nativePolicy,releaseExtensions,sourceUrl,stagePackages,unpack} from '../extension-package.mjs';
+import {download,sourceUrl} from '../extension-download.mjs';
+import {components,makePackage,nativePolicy,releaseExtensions,stagePackages,unpack} from '../extension-package.mjs';
 const root=path.resolve(import.meta.dirname,'..');
 const manifest={api:1,id:'demo',version:'1.0.0',permissions:['material.read'],name:'Demo',commands:[{id:'inspect',kind:'inspect',label:'Inspect'}]};
 
@@ -106,4 +107,87 @@ test('AEP full and lean staging, independent signed component restore and legacy
   assert.deepEqual(await minimal.moduleFile('composition-studio.mjs'),bytes);
   await minimal.manage({action:'remove',id:'video'},true);
   await assert.rejects(minimal.moduleFile('composition-studio.mjs'));
+});
+test('AEP validates built-in arguments and rejects ambiguous batches before preview',async()=>{
+  const tint=JSON.parse(await fs.readFile(path.resolve(root,'../../examples/plugins/tint/manifest.json')));
+  const args={slot:'Base',layers:['one'],color:'#2277ee'};
+  const check=patch=>nativePolicy({manifest:tint,command:'apply',args:{...args,...patch}});
+  await check({});
+  for(const layers of [[],[''],[1],['one','one'],Array.from({length:129},(_,i)=>String(i))])
+    await assert.rejects(check({layers}),/不同图层/);
+  const edit={slot:'Base',id:'one',visible:false};
+  await assert.rejects(nativePolicy({manifest:tint,edits:[edit,edit]}),/不同的图层/);
+  const result=await nativePolicy({manifest:tint,edits:[edit,{...edit,slot:'Other'}]});
+  assert.equal(result.operations.length,2);
+  delete tint.commands.find(c=>c.kind==='tint').parameters;
+  await assert.rejects(nativePolicy({manifest:tint}),/调色命令/);
+});
+
+test('AEP preserves unreadable records and never activates grants during recovery',async()=>{
+  await using run=await createTestRun('extension-recovery-');
+  const base=path.join(run.path,'.extensions');
+  const row={enabled:true,active:{manifest,digest:'f'.repeat(64),source:'local'}};
+  for(const raw of ['{"installed":', 'null', '{"installed":[]}', JSON.stringify({
+    installed:{wrong:row},pending:{},sources:[]
+  })]){
+    await fs.mkdir(base);
+    await fs.writeFile(path.join(base,'registry.json'),raw);
+    await fs.writeFile(path.join(base,'preserve'),'original');
+    const manager=await openExtensions(root,run.path);
+    assert.ok(manager.list().damaged);
+    assert.ok(manager.list().plugins.every(p=>!p.enabled));
+    await assert.rejects(manager.manage({action:'recover'}));
+    await assert.rejects(manager.manage({action:'restore',id:'video'},true));
+    assert.equal(await fs.readFile(path.join(base,'registry.json'),'utf8'),raw);
+    const {backup}=await manager.manage({action:'recover'},true);
+    assert.equal(await fs.readFile(path.join(run.path,backup,'registry.json'),'utf8'),raw);
+    assert.equal(await fs.readFile(path.join(run.path,backup,'preserve'),'utf8'),'original');
+    assert.equal(manager.list().damaged,false);
+    assert.equal((await openExtensions(root,run.path)).get('demo'),undefined);
+  }
+});
+
+test('AEP rejects stale review actions and repairs matching bytes without changing grants',async()=>{
+  await using run=await createTestRun('extension-repair-');
+  const manager=await openExtensions(root,run.path);
+  const stage=async version=>{
+    const raw=await makePackage({...manifest,version},root,[]);
+    await manager.manage({action:'install',package:raw});
+    const pending=manager.list().plugins.find(p=>p.id==='demo').pending;
+    return {raw,...pending};
+  };
+  const first=await stage('1.0.0'),second=await stage('1.0.1');
+  await assert.rejects(manager.manage({action:'reject',id:'demo',token:first.token},true),/已变化/);
+  await assert.rejects(manager.manage({action:'approve',id:'demo',token:first.token},true));
+  await manager.manage({action:'approve',id:'demo',token:second.token},true);
+  await manager.manage({action:'disable',id:'demo'});
+  await manager.manage({action:'lock',id:'demo'},true);
+  const before=structuredClone(manager.get('demo'));
+  const file=path.join(manager.base,'packages',second.digest+'.arcplugin');
+  await fs.writeFile(file,second.raw.replace('Demo','Fail'));
+  await assert.rejects(manager.manage({action:'enable',id:'demo'}),/摘要/);
+  const repair=await manager.manage({action:'install',package:second.raw});
+  assert.equal(repair.repaired,true);
+  assert.deepEqual(manager.get('demo'),before);
+  await manager.bytes(before.active);
+  await assert.rejects(manager.manage({action:'install',package:second.raw}),/已安装/);
+  await assert.rejects(manager.manage({action:'install',package:first.raw}),/锁定/);
+});
+
+test('AEP never treats a truncated range as complete and rejects unsolicited partial responses',async()=>{
+  await using run=await createTestRun('extension-length-');
+  const dl=fetcher=>download('https://example.invalid/plugin',run.path,new AbortController().signal,fetcher);
+  const etag='"a"';
+  const response=(text,range)=>new Response(text,{status:206,headers:{etag,'content-range':range}});
+  await assert.rejects(dl(async()=>new Response('abc',{headers:{etag,'content-length':'10'}})),/不完整/);
+  await assert.rejects(dl(async()=>response('d','bytes 3-9/10')),/不完整/);
+  const complete=await dl(async(url,s,h)=>{
+    assert.equal(h.Range,'bytes=4-');
+    return response('efghij','bytes 4-9/10');
+  });
+  assert.equal(complete,'abcdefghij');
+  await assert.rejects(dl(async()=>response('abc','bytes 0-2/10')),/完整响应/);
+  await assert.rejects(dl(async()=>new Response('abc',{headers:{etag,'content-length':'10'}})),/不完整/);
+  await assert.rejects(dl(async(url,s,h)=>response('z',h.Range?'bytes 2-2/3':'bytes 0-0/1')),/完整响应/);
+  assert.equal(await dl(async()=>new Response('replacement')),'replacement');
 });

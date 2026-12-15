@@ -51,6 +51,7 @@ export async function connectExtensions(hooks){
   });
   try{
     const list=await request({action:'list'});
+    if(list.damaged)host.report(tr('插件记录无法读取，可在设置中备份并重建。','Extension records are unreadable. Back up and reset them in Settings.'));
     const options=list.plugins.filter(p=>p.bundled);
     if(list.setup&&options.length&&!location.search.includes('project=')){
       const dialog=el('dialog',null,'extension-dialog');
@@ -106,6 +107,18 @@ export async function showExtensionCenter(){
     const list=await request({action:'list'});
     if(n!==serial)return;
     sync(list);
+    if(list.damaged){
+      status.textContent=tr('本机插件记录无法读取。插件已暂停，工程不受影响。','Local extension records are unreadable. Extensions are paused. Your projects are unaffected.');
+      status.classList.add('error');
+      button(root,tr('备份并重建插件记录','Back up and reset extensions'),e=>{
+        if(!e.isTrusted||!confirm(tr('将原记录和插件包移到备份目录，恢复内置组件。第三方插件需要重新安装并授权。','Back up existing records and packages, then restore bundled components? Third-party extensions will require reinstallation and approval.')))return;
+        task(async()=>{
+          const {backup}=await request({action:'recover'});
+          host.report(tr('原插件目录已备份至 ','Previous extensions archived in ')+backup);
+        });
+      });
+      return;
+    }
     const bar=el('div',null,'extension-actions');root.prepend(bar);
     const file=el('input');file.type='file';file.accept='.arcplugin';file.hidden=true;
     file.onchange=()=>task(async()=>{
@@ -157,7 +170,7 @@ export async function showExtensionCenter(){
         },'primary');
         approve.disabled=native;
         if(trust)trust.onchange=()=>approve.disabled=!trust.checked;
-        button(actions,tr('放弃','Discard'),()=>call({action:'reject',id}));
+        button(actions,tr('放弃','Discard'),()=>call({action:'reject',id,token:q.token}));
       }
       const info=el('details');info.append(el('summary',tr('来源与权限','Source and permissions')));row.append(info);
       describe(info,p);

@@ -29,6 +29,11 @@ arachne plugin run tint.apply --project ID --from args.json --if-revision N --js
 - `plugin enable ID`、`disable`、`update`、`rollback` 和 `remove` 管理已装版本。更新重新读取原链接，本地文件请重新选择。安装、更新及卸载请求需在界面确认。保留一个回滚版本，回滚后锁定。卸载后清理不再引用的包。断线续传需要服务器支持范围请求和强 ETag。
 - 权限与版本记录留在本机数据目录的 `.extensions`，不随工程分享。第三方签名显示公钥指纹，请通过作者独立渠道核对。签名只说明持有该密钥的人签过这份内容。安装本机程序需逐版本额外信任。**受信任程序能以你的系统账户访问文件和网络，预览只阻止宿主提交工程修改，无法限制外部程序自身的行为。**
 
+### 插件异常时
+
+- 下载中断可重试，工作台会核对续传位置和长度。已安装的包损坏或丢失时，重新选择内容和签名相同的原包，可以修复文件并保持原有启用状态、锁定和授权。
+- 如果本机插件记录无法读取，工作台会暂停插件，仍可打开工程。前往「设置 → 插件与工具」，确认「备份并重建插件记录」。旧目录会保存在本机数据目录下的 `.extensions.backup-<编号>`。第三方插件需要重新安装并授权。
+
 ## 写插件
 
 参考 [批量调色面板](../examples/plugins/tint) 和 [Python 色板统计](../examples/plugins/swatches)。`manifest.json` 的 `api` 为 1，`version` 为三段数字，`id` 用小写字母开头，可含数字和连字符。命令使用局部 ID，公开名为 `插件ID.命令ID`。`parameters` 的所有参数必填，类型支持 `string`、`number`、`boolean`、`color` 和 `array`。完整校验规则见 [Rust 实现](../workbench/console/native-paint/aep.rs)。
@@ -52,7 +57,7 @@ arachne plugin run tint.apply --project ID --from args.json --if-revision N --js
 {"jsonrpc":"2.0","id":"123","result":{"colors":{"#3274b6":2}}}
 ```
 
-写入时返回 `result.edits` 数组，每项例如 `{"slot":"Porcelain","id":"图层ID","roughness":0.42,"visible":true}`。最多 128 项，通过 Rust 校验后一起预演或提交。纹理请求声明 `tiles` 数组参数，传入 `[{"slot":"Porcelain","tile":1001,"channel":"color"}]`。宿主用 Chromium 合成贴图，`params.tiles[].file` 指向临时工作目录中的 PNG，最多 32 张、共 512 MiB，调用结束清理。
+写入时返回 `result.edits` 数组，每项例如 `{"slot":"Porcelain","id":"图层ID","roughness":0.42,"visible":true}`。同一纹理集内每个图层只能出现一次，多个字段请写在同一项中。最多 128 项，通过 Rust 校验后一起预演或提交。纹理请求声明 `tiles` 数组参数，传入 `[{"slot":"Porcelain","tile":1001,"channel":"color"}]`。宿主用 Chromium 合成贴图，`params.tiles[].file` 指向临时工作目录中的 PNG，最多 32 张、共 512 MiB，调用结束清理。
 
 ### 打包和验证
 

@@ -2,10 +2,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {atomic,readJson,ensure} from './update-format.mjs';
-import {bundled,components,download,nativePolicy,unpack,sourceUrl} from './extension-package.mjs';
+import {idOK,loadRegistry,saveRegistry,archiveRegistry,collectPackages} from './extension-registry.mjs';
+import {download,sourceUrl} from './extension-download.mjs';
+import {bundled,components,nativePolicy,unpack} from './extension-package.mjs';
 
 const missing=e=>{if(e.code!=='ENOENT')throw e;};
-const idOK=id=>typeof id==='string'&&/^[a-z][a-z0-9-]{0,63}$/.test(id)&&id!=='constructor';
 const summary=entry=>entry&&({manifest:entry.manifest,digest:entry.digest,signer:entry.signer,source:entry.source});
 const portableSummary=entry=>({...summary(entry),trusted:!!entry.trusted});
 const token=()=>randomUUID();
@@ -13,7 +14,7 @@ const token=()=>randomUUID();
 // Only the owning service mutates the registry. Neither project archives nor
 // portable workspace preferences carry installation records or approvals.
 export async function openExtensions(root,data){
-  const base=path.join(data,'.extensions'),file=path.join(base,'registry.json');
+  const base=path.join(data,'.extensions');
   const cache=path.join(base,'downloads');
   const packagePath=digest=>{
     ensure(/^[a-f0-9]{64}$/.test(digest));
@@ -26,7 +27,7 @@ export async function openExtensions(root,data){
     const available=!catalog||await fs.access(path.join(root,'extensions',id+'.arcplugin')).then(()=>true,missing);
     defaults.set(id,{manifest,source:'bundled',digest:catalog?.[id]?.digest,signer:catalog?.[id]?.signer,available:!!available});
   }
-  let state=await readJson(file).catch(missing)??{installed:{},pending:{},sources:[]};
+  let {state,damaged}=await loadRegistry(base);
   let writing=false;
   // Host-owned packages track the active workbench build across upgrades and
   // rollbacks. Preserve explicit removal and disabled state in either direction.
@@ -50,10 +51,10 @@ export async function openExtensions(root,data){
     &&!(await fs.readdir(path.join(data,'projects')).catch(missing))?.some(id=>/^[a-f0-9-]{36}$/.test(id));
   const own=(obj,id)=>Object.hasOwn(obj,id)?obj[id]:undefined;
   const get=id=>own(state.installed,id)??(defaults.get(id)?.available?{active:defaults.get(id),enabled:true}:undefined);
-  const enabled=id=>!!get(id)?.enabled;
+  const enabled=id=>!damaged&&!!get(id)?.enabled;
   function list(ui=true){
     const ids=new Set([...defaults.keys(),...Object.keys(state.installed),...Object.keys(state.pending)]);
-    return {api:1,setup:setup&&!state.configured,sources:state.sources,plugins:[...ids].map(id=>{
+    return {api:1,damaged,setup:!damaged&&setup&&!state.configured,sources:state.sources,plugins:[...ids].map(id=>{
       const item=get(id),entry=item?.active,offer=defaults.get(id),pending=own(state.pending,id);
       if(!entry&&!offer&&!pending)return null;
       return {id,installed:!!entry,removeRequested:!!item?.removeRequested,enabled:enabled(id),bundled:!!offer?.available,official:!!offer,download:catalog?.[id]?.url,
@@ -90,8 +91,17 @@ export async function openExtensions(root,data){
     if(defaults.has(id))ensure(signer&&catalog?.[id]?.digest===digest,'官方组件必须签名且与本次发行的摘要一致');
     await nativePolicy({manifest,official:defaults.has(id)},signal);
     const old=get(id);
+    if(old?.active?.digest===digest){
+      // Only restore the exact bytes already approved. No new trust, activation,
+      // history entry or rollback changes are needed for a repaired package.
+      ensure(old.active.signer===signer&&old.active.source!=='bundled','已安装此版本，签名或来源不同');
+      const intact=await bytes(old.active).then(()=>true,()=>false);
+      ensure(!intact,'已安装这个版本');
+      signal.throwIfAborted();
+      await atomic(packagePath(digest),JSON.parse(raw));
+      return {id,version:manifest.version,digest,repaired:true};
+    }
     ensure(!old?.locked,'版本已锁定');
-    ensure(!old?.active||old.active.digest!==digest,'已安装这个版本');
     ensure(!old?.active?.signer||signer,'已签名插件不能降级到无签名版本');
     // A changed signature must never overwrite an installed rollback package.
     for(const saved of [old?.active,old?.previous]){
@@ -138,7 +148,9 @@ export async function openExtensions(root,data){
           delete row.removeRequested;
           delete next.pending[id];break;
         }
-        case 'reject':delete next.pending[id];break;
+        case 'reject':
+          ensure(ui&&pending&&input.token===pending.token,'待确认版本已变化，请刷新插件中心');
+          delete next.pending[id];break;
         case 'restore':
           ensure(ui&&defaults.get(id)?.available,'没有可用的内置副本');
           row.active=defaults.get(id);row.enabled=true;delete row.previous;delete row.locked;break;
@@ -165,13 +177,9 @@ export async function openExtensions(root,data){
       else if(action!=='reject')next.installed[id]=row;
     }
     signal.throwIfAborted();
-    await atomic(file,next);state=next;
-    // Reclaim only unreferenced packages. Keep one independently verified rollback.
-    const live=new Set([...Object.values(state.pending),...Object.values(state.installed).flatMap(i=>[i.active,i.previous])].map(e=>e?.digest));
-    for(const f of await fs.readdir(path.join(base,'packages')).catch(()=>[])){
-      if(/^[a-f0-9]{64}\.arcplugin$/.test(f)&&!live.has(f.slice(0,64)))
-        await fs.rm(path.join(base,'packages',f),{force:true}).catch(()=>{});
-    }
+    await saveRegistry(base,next);
+    state=next;
+    await collectPackages(base,state);
     return receipt??{id,action,enabled:enabled(id),...(action==='remove'&&!ui?{pending:true,message:'请在插件中心确认卸载'}:{})};
   }
   async function manage(input,ui=false,signal=new AbortController().signal){
@@ -183,6 +191,13 @@ export async function openExtensions(root,data){
     if(writing)throw Error('正在处理另一项插件操作');
     writing=true;
     try{
+      if(damaged){
+        ensure(ui&&action==='recover','插件记录损坏，请先在设置中备份并重建');
+        signal.throwIfAborted();
+        const backup=await archiveRegistry(base);
+        damaged=false;
+        return {backup};
+      }
       if(action==='catalog'){
         ensure(ui&&state.sources.includes(input.source));
         const entries=JSON.parse(await download(input.source,cache,signal));
